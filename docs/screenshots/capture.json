@@ -1,0 +1,50 @@
+[
+  {
+    "name": "portal",
+    "url": "https://mangoecosystem.ru/",
+    "status": 200,
+    "title": "Mango Ecosystem",
+    "kind": "public anonymous UI",
+    "date": "2026-12-03"
+  },
+  {
+    "name": "mango-id",
+    "url": "https://id.mangoecosystem.ru/realms/mango-ecosystem/account/",
+    "status": 200,
+    "title": "Вход Mango ID",
+    "kind": "public anonymous UI",
+    "date": "2026-12-03"
+  },
+  {
+    "name": "socialnet",
+    "url": "https://social.mangoecosystem.ru/login",
+    "status": 200,
+    "title": "socialnet",
+    "kind": "public anonymous UI",
+    "date": "2026-12-03"
+  },
+  {
+    "name": "messenger",
+    "url": "https://messenger.mangoecosystem.ru/web/",
+    "status": 200,
+    "title": "Mango Messenger · Web",
+    "kind": "public anonymous UI",
+    "date": "2026-12-03"
+  },
+  {
+    "name": "cloudbox",
+    "url": "https://cloud.mangoecosystem.ru/",
+    "status": 200,
+    "title": "CloudBox",
+    "kind": "public anonymous UI",
+    "date": "2026-12-03"
+  },
+  {
+    "name": "docs",
+    "url": "https://cloud.mangoecosystem.ru/docs/",
+    "status": 200,
+    "title": "Mango Docs",
+    "kind": "public anonymous UI",
+    "date": "2026-12-03"
+  }
+]

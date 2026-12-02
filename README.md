@@ -1,0 +1,29 @@
+# Mango Ecosystem
+
+Исходники общих компонентов Mango и инструкции запуска. Это публичный снимок подготовленных исходников; он не содержит рабочие БД, ключи, APK и резервные копии. Он не является автоматическим клоном рабочего VPS.
+
+**Начать: [подробный запуск отдельно и вместе](docs/RUNNING_RU.md).**
+
+![Mango Portal](docs/screenshots/portal.png)
+
+| Проект | Инструкция | Режим |
+| --- | --- | --- |
+| Общая инфраструктура | [Запуск](docs/RUNNING_RU.md) | Локальное ядро ID + Portal |
+| Mango ID | [Запуск](mango-id/docs/RUNNING_RU.md) | Отдельный IdP или единый вход |
+| Mango Portal | [Запуск](mango-portal/docs/RUNNING_RU.md) | Требует OIDC + Redis |
+| Mango Docs | [Запуск](mango-docs/docs/RUNNING_RU.md) | Отдельный стенд или расширение CloudBox |
+| Android Lab | [Запуск](mango-android-lab/docs/RUNNING_RU.md) | Агент + защищённый Portal |
+| Identity Sync | [Запуск](mango-identity-sync/docs/RUNNING_RU.md) | Дополнительный координатор логинов |
+| SocialNet | [Запуск](https://github.com/andrk774/socialnet/blob/master/docs/RUNNING_MODES_RU.md) | Отдельно / hybrid / ecosystem при наличии интеграции |
+| CloudBox | [Запуск](https://github.com/andrk774/cloudbox/blob/main/docs/RUNNING_MODES_RU.md) | Отдельно / hybrid / ecosystem при наличии интеграции |
+| Messenger | [Запуск](https://github.com/andrk774/mango-messenger/blob/main/docs/RUNNING_MODES_RU.md) | Отдельно / hybrid / ecosystem при наличии интеграции |
+| Mango Code | [Запуск](https://github.com/andrk774/mango-code/blob/main/docs/RUNNING_MODES_RU.md) | Собственная Gitea, единый Mango ID не подтверждён |
+| Mango IDE | [Запуск](https://github.com/andrk774/mango-ide/blob/main/docs/RUNNING_MODES_RU.md) | Локальный редактор |
+
+## Состав публикации
+
+Включены исходники портала, аккаунт-темы/генератора Mango ID, Docs, лабораторного агента и координатора логинов. Производственные скрипты с привязкой к конкретному VPS, частные настройки, бинарные провайдеры Keycloak и результаты с пользовательскими данными исключены. Сервисы в собственных репозиториях не скопированы сюда.
+
+Свежие анонимные скриншоты сняты 3 декабря 2026; закрытые демонстрационные экраны подписаны отдельно. [Галерея и происхождение](docs/SCREENSHOTS.md). [Проверки и ограничения](docs/VALIDATION.md).
+
+Существующие уведомления о лицензиях сторонних компонентов сохранены. Новый общий лицензионный режим на чужие компоненты не назначается; Mango Docs сохраняет исходную LICENSE. Рабочие секреты не входят в поставку.

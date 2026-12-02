@@ -1,0 +1,25 @@
+{
+  "name": "mango-portal",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js",
+    "check": "node --check src/server.js",
+    "test:design": "node test/design-check.mjs",
+    "test:lab": "node test/lab-browser.mjs"
+  },
+  "dependencies": {
+    "jose": "6.2.18",
+    "openid-client": "6.9.1",
+    "redis": "6.4.0",
+    "undici": "8.14.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1"
+  }
+}

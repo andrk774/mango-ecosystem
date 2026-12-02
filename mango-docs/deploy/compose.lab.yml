@@ -1,0 +1,116 @@
+name: mango-docs-lab
+
+services:
+  db:
+    image: postgres:17.12-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.5
+    environment:
+      POSTGRES_DB: mangodocs
+      POSTGRES_USER: mangodocs
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_password
+    command: [postgres, -c, shared_buffers=32MB, -c, max_connections=40]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./private/pg_password:/run/secrets/pg_password:ro
+    networks:
+      lab: {ipv4_address: 172.31.50.2}
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U mangodocs -d mangodocs"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "2"}
+
+  office:
+    image: onlyoffice/documentserver:10.0.0@sha256:ca17889f10b11141cc6441836aebdd2835cf3e1b49681b2fd6e155c94b7850b3
+    restart: unless-stopped
+    cpus: 2.0
+    mem_limit: 3g
+    shm_size: 256m
+    cap_drop: [NET_RAW]
+    stop_grace_period: 60s
+    entrypoint: [/bin/bash, /opt/mango-docs/office-entrypoint.sh]
+    environment:
+      JWT_ENABLED: "true"
+      JWT_HEADER: Authorization
+      JWT_IN_BODY: "false"
+      WOPI_ENABLED: "false"
+      ALLOW_PRIVATE_IP_ADDRESS: "false"
+      ALLOW_META_IP_ADDRESS: "false"
+      NGINX_ACCESS_LOG: "false"
+    volumes:
+      - ./private/office_jwt:/run/secrets/office_jwt:ro
+      - ./office-entrypoint.sh:/opt/mango-docs/office-entrypoint.sh:ro
+      - office_data:/var/www/onlyoffice/Data
+      - office_logs:/var/log/onlyoffice
+      - office_cache:/var/lib/onlyoffice/documentserver/App_Data/cache/files
+    networks:
+      lab: {ipv4_address: 172.31.50.4}
+    healthcheck:
+      test: [CMD-SHELL, "curl -fsS http://127.0.0.1/healthcheck | grep -qx true"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 180s
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "2"}
+
+  docs:
+    profiles: [app]
+    image: alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+    restart: unless-stopped
+    user: "1000:1000"
+    cpus: 0.75
+    mem_limit: 512m
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    entrypoint: [/bin/sh, /opt/mango-docs/app-entrypoint.sh]
+    environment:
+      CB_LISTEN: :8080
+      CB_PUBLIC_URL: http://127.0.0.1:18081
+      CB_DOCS_PUBLIC_URL: http://127.0.0.1:18081
+      CB_DOCS_ENGINE_PUBLIC_URL: http://127.0.0.1:18082
+      CB_DOCS_ENGINE_URL: http://office:80
+      CB_DOCS_CALLBACK_BASE: http://docs:8080
+      CB_DATA_DIR: /data/blobs
+      CB_TMP_DIR: /data/tmp
+      CB_MAX_UPLOAD_MB: "100"
+      TZ: UTC
+    depends_on:
+      db: {condition: service_healthy}
+    volumes:
+      - ./bin/mango-docs:/usr/local/bin/mango-docs:ro
+      - ./app-entrypoint.sh:/opt/mango-docs/app-entrypoint.sh:ro
+      - ./private/pg_password:/run/secrets/pg_password:ro
+      - ./private/office_jwt:/run/secrets/office_jwt:ro
+      - ./private/app_secret:/run/secrets/app_secret:ro
+      - ./data:/data
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    networks:
+      lab: {ipv4_address: 172.31.50.3}
+    healthcheck:
+      test: [CMD-SHELL, "wget -qO- http://127.0.0.1:8080/healthz >/dev/null"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "2"}
+
+networks:
+  lab:
+    internal: true
+    ipam:
+      config: [{subnet: 172.31.50.0/24}]
+
+volumes:
+  pgdata:
+  office_data:
+  office_logs:
+  office_cache:

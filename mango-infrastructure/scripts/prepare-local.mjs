@@ -1,0 +1,14 @@
+import {mkdirSync,writeFileSync,existsSync,readFileSync} from 'node:fs';
+import {randomBytes,createHash} from 'node:crypto';
+import {realm} from '../../mango-id/scripts/realm.js';
+process.chdir(new URL('..',import.meta.url).pathname.replace(/^\/([A-Za-z]:)/,'$1'));
+mkdirSync('secrets',{recursive:true});mkdirSync('generated',{recursive:true});
+for(const name of ['db-admin','keycloak-db','bootstrap','portal-redis','mango-portal','socialnet-web','mango-messenger-web','cloudbox-web'])if(!existsSync('secrets/'+name))writeFileSync('secrets/'+name,randomBytes(36).toString('base64url'),{mode:0o600});
+const read=n=>readFileSync('secrets/'+n,'utf8').trim();
+const secrets=Object.fromEntries(['mango-portal','socialnet-web','mango-messenger-web','cloudbox-web'].map(n=>[n,read(n)]));
+const r=realm(secrets,{local:true});
+r.smtpServer={host:'mailpit',port:'1025',from:'no-reply@mango.localhost',fromDisplayName:'Mango ID',auth:'false',ssl:'false',starttls:'false'};
+r.clients.find(c=>c.clientId==='mango-messenger-web').attributes['post.logout.redirect.uris']='https://messenger.mango.localhost/web/';
+writeFileSync('generated/mango-realm.json',JSON.stringify(r,null,2),{mode:0o600});
+writeFileSync('generated/users.acl',`user default off\nuser portal on #${createHash('sha256').update(read('portal-redis')).digest('hex')} ~mango:portal:* +ping +get +getdel +set +del +incr +expire +sadd +srem +smembers +eval +llen +rpush +lpush +lpop +lrange +ltrim +client|setinfo\n`,{mode:0o600});
+console.log('Local-only secrets and realm prepared. Existing secrets preserved. No credentials printed.');

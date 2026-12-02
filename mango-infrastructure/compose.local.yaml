@@ -1,0 +1,116 @@
+name: mango-sso-audit
+x-logs: &logs
+  driver: json-file
+  options: {max-size: 10m, max-file: '3'}
+services:
+  db:
+    image: postgres:17.12-alpine
+    environment:
+      POSTGRES_USER: mango_db_admin
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_admin
+    secrets: [db_admin, keycloak_db]
+    volumes:
+      - identity_pg17:/var/lib/postgresql/data
+      - ./config/init-keycloak.sh:/docker-entrypoint-initdb.d/10-keycloak.sh:ro
+    networks: [identity]
+    healthcheck: {test: [CMD-SHELL, 'pg_isready -U mango_db_admin -d postgres'], interval: 5s, retries: 20}
+    mem_limit: 768m
+    logging: *logs
+  redis-critical:
+    image: redis:7.4.11-alpine
+    command: [redis-server, --aclfile, /run/secrets/redis_acl, --appendonly, 'yes', --appendfsync, everysec, --maxmemory, 128mb, --maxmemory-policy, noeviction]
+    secrets: [redis_acl]
+    volumes: [critical_redis:/data]
+    networks: [sessions]
+    mem_limit: 256m
+    logging: *logs
+  caddy:
+    image: caddy:2.10.2-alpine
+    ports: ['127.0.0.1:443:443']
+    volumes: [./config/Caddyfile.local:/etc/caddy/Caddyfile:ro, caddy_local:/data]
+    networks:
+      front:
+        ipv4_address: 172.29.231.2
+        aliases: [id.mango.localhost, mango.localhost, cloud.mango.localhost, social.mango.localhost, messenger.mango.localhost]
+    mem_limit: 192m
+    healthcheck:
+      test: [CMD-SHELL, 'test -s /data/caddy/pki/authorities/local/root.crt']
+      interval: 2s
+      retries: 30
+    logging: *logs
+  export-local-ca:
+    image: caddy:2.10.2-alpine
+    entrypoint: [/bin/sh, -ec]
+    command: ['cp /source/caddy/pki/authorities/local/root.crt /public/root.crt; chmod 755 /public; chmod 644 /public/root.crt']
+    volumes: [caddy_local:/source:ro, public_ca:/public]
+    networks: [identity]
+    depends_on: {caddy: {condition: service_healthy}}
+    mem_limit: 64m
+    logging: *logs
+  keycloak:
+    build: ../mango-id
+    entrypoint: [/bin/bash, -ec]
+    command: ['export KC_DB_PASSWORD="$$(cat /run/secrets/keycloak_db)"; export KC_BOOTSTRAP_ADMIN_PASSWORD="$$(cat /run/secrets/bootstrap)"; exec /opt/keycloak/bin/kc.sh start --optimized --import-realm']
+    environment:
+      KC_DB_URL: jdbc:postgresql://db:5432/mango_id
+      KC_DB_USERNAME: keycloak
+      KC_HOSTNAME: https://id.mango.localhost
+      KC_HTTP_ENABLED: 'true'
+      KC_PROXY_HEADERS: xforwarded
+      KC_PROXY_TRUSTED_ADDRESSES: 172.29.231.2
+      KC_BOOTSTRAP_ADMIN_USERNAME: mango-bootstrap
+      KC_TRUSTSTORE_PATHS: /local-ca/root.crt
+    secrets: [keycloak_db, bootstrap]
+    volumes: [./generated/mango-realm.json:/opt/keycloak/data/import/mango-ecosystem-realm.json:ro, public_ca:/local-ca:ro]
+    networks: [identity, front]
+    depends_on: {db: {condition: service_healthy}, export-local-ca: {condition: service_completed_successfully}}
+    healthcheck:
+      test: [CMD, /bin/bash, -ec, 'exec 3<>/dev/tcp/127.0.0.1/9000; printf "GET /health/ready HTTP/1.0\r\n\r\n" >&3; grep -q "200 OK" <&3']
+      interval: 10s
+      start_period: 120s
+      retries: 12
+    mem_limit: 1536m
+    logging: *logs
+  portal:
+    build: ../mango-portal
+    environment:
+      PUBLIC_URL: https://mango.localhost
+      OIDC_ISSUER: https://id.mango.localhost/realms/mango-ecosystem
+      OIDC_CLIENT_ID: mango-portal
+      OIDC_CLIENT_SECRET_FILE: /run/secrets/portal_client
+      OIDC_TRUSTED_IPS: 172.29.231.2
+      REDIS_URL: redis://portal@redis-critical:6379
+      REDIS_PASSWORD_FILE: /run/secrets/portal_redis
+      NODE_EXTRA_CA_CERTS: /local-ca/root.crt
+      APK_STORE_DIR: /app/apk-store
+      OPS_OWNER_SUBJECTS: ${OPS_OWNER_SUBJECTS:-}
+    secrets: [portal_client, portal_redis]
+    volumes: [public_ca:/local-ca:ro, portal_apks:/app/apk-store]
+    networks: [front, sessions]
+    depends_on: {keycloak: {condition: service_healthy}, redis-critical: {condition: service_started}}
+    mem_limit: 256m
+    logging: *logs
+  mailpit:
+    image: axllent/mailpit:v1.27.10
+    ports: ['127.0.0.1:58026:8025']
+    networks: [identity]
+    mem_limit: 128m
+    logging: *logs
+secrets:
+  db_admin: {file: ./secrets/db-admin}
+  keycloak_db: {file: ./secrets/keycloak-db}
+  bootstrap: {file: ./secrets/bootstrap}
+  portal_client: {file: ./secrets/mango-portal}
+  portal_redis: {file: ./secrets/portal-redis}
+  redis_acl: {file: ./generated/users.acl}
+volumes:
+  identity_pg17:
+  critical_redis:
+  caddy_local:
+  public_ca:
+  portal_apks:
+networks:
+  identity: {internal: true}
+  sessions: {internal: true}
+  front:
+    ipam: {config: [{subnet: 172.29.231.0/24}]}

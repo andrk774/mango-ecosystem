@@ -1,0 +1,15 @@
+{
+  "Listen": "127.0.0.1:8093",
+  "Origin": "https://id.example.org",
+  "Issuer": "https://id.example.org/realms/mango-ecosystem",
+  "KeycloakBase": "https://id.example.org",
+  "Realm": "mango-ecosystem",
+  "Client": "mango-username-coordinator",
+  "ClientSecret": "REPLACE_WITH_PRIVATE_SECRET",
+  "JournalDSN": "postgres://journal:REPLACE@127.0.0.1:5432/identity_journal?sslmode=require",
+  "Services": [
+    {"Name":"SocialNet","DSN":"postgres://coordinator:REPLACE@127.0.0.1:5432/socialnet?sslmode=require"},
+    {"Name":"Messenger","DSN":"postgres://coordinator:REPLACE@127.0.0.1:5432/messenger?sslmode=require"},
+    {"Name":"CloudBox","DSN":"postgres://coordinator:REPLACE@127.0.0.1:5432/cloudbox?sslmode=require"}
+  ]
+}

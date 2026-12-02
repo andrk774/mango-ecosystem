@@ -1,0 +1,51 @@
+name: mango-id
+services:
+  db:
+    image: postgres:17.12-alpine
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_admin_password
+    secrets: [db_admin_password, db_password]
+    volumes: [identity_pg17:/var/lib/postgresql/data, ./init-db.sh:/docker-entrypoint-initdb.d/10-keycloak.sh:ro]
+    networks: [identity]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U postgres -d postgres']
+      interval: 5s
+      retries: 20
+    mem_limit: 768m
+    restart: unless-stopped
+    logging: &logging {driver: json-file, options: {max-size: 10m, max-file: '3'}}
+  keycloak:
+    build: .
+    entrypoint: [/bin/bash, -ec]
+    command: ['export KC_DB_PASSWORD="$$(cat /run/secrets/db_password)"; export KC_BOOTSTRAP_ADMIN_PASSWORD="$$(cat /run/secrets/bootstrap_password)"; exec /opt/keycloak/bin/kc.sh start --optimized --import-realm']
+    environment:
+      KC_DB_URL: jdbc:postgresql://db:5432/mango_id
+      KC_DB_USERNAME: keycloak_owner
+      KC_HOSTNAME: https://id.mangoecosystem.ru
+      KC_HTTP_ENABLED: 'true'
+      KC_PROXY_HEADERS: xforwarded
+      KC_PROXY_TRUSTED_ADDRESSES: 172.30.10.2
+      KC_BOOTSTRAP_ADMIN_USERNAME: mango-bootstrap
+    secrets: [db_password, bootstrap_password]
+    volumes: [./generated:/opt/keycloak/data/import:ro]
+    networks: [identity, proxy]
+    depends_on: {db: {condition: service_healthy}}
+    healthcheck:
+      test: [CMD, /bin/bash, -ec, 'exec 3<>/dev/tcp/127.0.0.1/9000; printf "GET /health/ready HTTP/1.0\r\n\r\n" >&3; grep -q "200 OK" <&3']
+      interval: 20s
+      start_period: 120s
+      retries: 10
+    mem_limit: 1536m
+    restart: unless-stopped
+    logging: *logging
+secrets:
+  db_admin_password: {file: ./secrets/db_admin_password}
+  db_password: {file: ./secrets/db_password}
+  bootstrap_password: {file: ./secrets/bootstrap_password}
+volumes:
+  identity_pg17:
+networks:
+  identity: {internal: true}
+  proxy: {external: true, name: mango-proxy}
