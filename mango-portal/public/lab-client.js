@@ -1,8 +1,9 @@
+const adminURL=path=>(document.querySelector('meta[name=mango-admin-base]')?.content||'')+path;
 const $=s=>document.querySelector(s), csrf=$('meta[name=csrf-token]').content;
 let serial='',status=null,selectedJob='',shownScreen='',busy=false,uploading=false;
 const labels={screen:'Экран',info:'Устройство',logs:'Logcat',apps:'Приложения',install:'Установка APK',launch:'Запуск',key:'Кнопка',tap:'Касание',swipe:'Прокрутка'};
 const stages={queued:'в очереди',running:'выполняется',done:'готово',error:'ошибка'};
-async function api(path,body){const response=await fetch('/lab/api/'+path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json','X-CSRF-Token':csrf}:{},body:body?JSON.stringify(body):undefined});const data=await response.json();if(!response.ok)throw Error(data.error||'Ошибка запроса');return data;}
+async function api(path,body){const response=await fetch(adminURL('/lab/api/'+path),{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json','X-CSRF-Token':csrf}:{},body:body?JSON.stringify(body):undefined});const data=await response.json();if(!response.ok)throw Error(data.error||'Ошибка запроса');return data;}
 function notice(text){$('#notice').textContent=text;}
 function save(name,text,type='text/plain'){const url=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 async function command(action,extra={}){if(!serial)return;try{const {id}=await api('jobs',{serial,action,...extra});if(action!=='screen')selectedJob=id;notice('');await refresh();return id;}catch(e){notice(e.message);}}
@@ -18,7 +19,7 @@ function render(){
   document.querySelectorAll('[data-action],[data-key],#capture,#launch,#install').forEach(b=>b.disabled=!online||!serial||uploading);
   $('#screen-empty').hidden=!$('#screen').hidden;$('#screen-empty').textContent=serial?'Нажмите «Обновить экран»':'Выберите подключённое устройство';
   const screen=status.jobs.find(j=>j.serial===serial&&j.action==='screen'&&j.status==='done');
-  if(screen&&screen.id!==shownScreen&&Date.now()-screen.finished<60000){shownScreen=screen.id;$('#screen').src='/lab/api/screen?serial='+encodeURIComponent(serial)+'&v='+screen.id;$('#screen-time').textContent='Снимок: '+new Date(screen.finished).toLocaleTimeString();}
+  if(screen&&screen.id!==shownScreen&&Date.now()-screen.finished<60000){shownScreen=screen.id;$('#screen').src=adminURL('/lab/api/screen?serial='+encodeURIComponent(serial)+'&v='+screen.id);$('#screen-time').textContent='Снимок: '+new Date(screen.finished).toLocaleTimeString();}
   if(!online||!screen||Date.now()-screen.finished>=60000){$('#screen').hidden=true;$('#screen-empty').hidden=false;$('#screen-time').textContent='Нет свежего снимка экрана';}
   $('#jobs').replaceChildren();for(const j of status.jobs){const b=document.createElement('button');b.textContent=(labels[j.action]||j.action)+' · '+stages[j.status];b.onclick=()=>viewResult(j);$('#jobs').append(b);}
   const job=status.jobs.find(j=>j.id===selectedJob);if(job)viewResult(job);
@@ -36,7 +37,7 @@ $('#install').onclick=async()=>{
   if(!confirm('Установить '+file.name+' на '+serial+'? Существующая версия приложения может быть обновлена.'))return;
   const target=serial;uploading=true;render();const progress=$('#upload');progress.hidden=false;progress.value=0;
   try{
-    const meta=await new Promise((resolve,reject)=>{const xhr=new XMLHttpRequest();xhr.open('POST','/lab/api/apk');xhr.timeout=170000;xhr.setRequestHeader('X-CSRF-Token',csrf);xhr.setRequestHeader('Content-Type','application/octet-stream');xhr.upload.onprogress=e=>{if(e.lengthComputable)progress.value=e.loaded/e.total*100;};xhr.onload=()=>{try{const d=JSON.parse(xhr.responseText);if(xhr.status!==201)throw Error(d.error||'Загрузка не удалась');resolve(d);}catch(e){reject(e);}};xhr.onerror=()=>reject(Error('Ошибка сети при загрузке APK'));xhr.ontimeout=()=>reject(Error('Время загрузки APK истекло'));xhr.send(file);});
+    const meta=await new Promise((resolve,reject)=>{const xhr=new XMLHttpRequest();xhr.open('POST',adminURL('/lab/api/apk'));xhr.timeout=170000;xhr.setRequestHeader('X-CSRF-Token',csrf);xhr.setRequestHeader('Content-Type','application/octet-stream');xhr.upload.onprogress=e=>{if(e.lengthComputable)progress.value=e.loaded/e.total*100;};xhr.onload=()=>{try{const d=JSON.parse(xhr.responseText);if(xhr.status!==201)throw Error(d.error||'Загрузка не удалась');resolve(d);}catch(e){reject(e);}};xhr.onerror=()=>reject(Error('Ошибка сети при загрузке APK'));xhr.ontimeout=()=>reject(Error('Время загрузки APK истекло'));xhr.send(file);});
     const {id}=await api('jobs',{serial:target,action:'install',apk:meta.id});selectedJob=id;notice('APK передан. Ожидаем результат установки на телефон.');
   }catch(e){notice(e.message);}finally{uploading=false;progress.hidden=true;await refresh();}
 };

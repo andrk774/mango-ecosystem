@@ -1,0 +1,7 @@
+mango-socialnet:
+  id: mango-socialnet.v0
+  metrics: [accuracy]
+mango-socialnet.v0:
+  class: evals.elsuite.basic.match:Match
+  args:
+    samples_jsonl: socialnet.jsonl

@@ -197,6 +197,11 @@ func (s *Server) oidcBegin(w http.ResponseWriter, r *http.Request, linkUser int6
 		return
 	}
 	mobileChallenge, mobileState := r.URL.Query().Get("mobile_challenge"), r.URL.Query().Get("mobile_state")
+	returnTo, validReturn := oidcReturnTarget(r.URL.Query(), linkUser == 0 && mobileChallenge == "" && mobileState == "")
+	if !validReturn {
+		writeErr(w, http.StatusBadRequest, "invalid login destination")
+		return
+	}
 	if mobileChallenge != "" || mobileState != "" {
 		if linkUser != 0 || !strings.HasPrefix(r.URL.Path, "/api/auth/oidc/mango/") || !strings.HasPrefix(s.Cfg.PublicURL, "https://") || len(mobileChallenge) != 43 || !mobileValue.MatchString(mobileChallenge) || !mobileValue.MatchString(mobileState) {
 			writeErr(w, 400, "invalid mobile login")
@@ -218,6 +223,9 @@ func (s *Server) oidcBegin(w http.ResponseWriter, r *http.Request, linkUser int6
 		u = parsed.String()
 	}
 	val := state + "." + nonce + "." + verifier
+	if returnTo == "/docs/" {
+		val += ".docs"
+	}
 	if _, err := s.DB.ExecContext(r.Context(), `INSERT INTO oidc_transactions(state_hash,issuer,expires_at,link_user_id,link_session_hash,mobile_challenge,mobile_state) VALUES($1,$2,now()+interval '5 minutes',NULLIF($3,0),$4,$5,$6)`, secure.SHA256Hex(state), issuer, linkUser, linkSession, mobileChallenge, mobileState); err != nil {
 		writeErr(w, http.StatusServiceUnavailable, "cannot start authentication")
 		return
@@ -247,8 +255,8 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: oidcCookie, Value: "", Path: "/api/auth/oidc/", MaxAge: -1})
-	parts := strings.Split(c.Value, ".")
-	if len(parts) != 4 || !secure.Equal(parts[3], secure.HMAC(s.Cfg.Secret, "oidc|"+strings.Join(parts[:3], "."))) {
+	parts, returnTo, validCookie := parseOIDCFlowCookie(c.Value, s.Cfg.Secret)
+	if !validCookie {
 		failPage("неверное состояние входа")
 		return
 	}
@@ -313,7 +321,7 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.setSessionCookie(w, tok)
-	http.Redirect(w, r, "/", http.StatusFound)
+	http.Redirect(w, r, returnTo, http.StatusFound)
 }
 
 // ---------- профиль ----------

@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createStore,inspectApk,metadata} from '../src/app-store.js';
 import {storeBlock} from '../src/app-store-view.js';
-function apk(){const name=Buffer.from('AndroidManifest.xml'),data=Buffer.alloc(130);const local=Buffer.alloc(30);local.writeUInt32LE(0x04034b50);local.writeUInt32LE(data.length,18);local.writeUInt32LE(data.length,22);local.writeUInt16LE(name.length,26);const central=Buffer.alloc(46);central.writeUInt32LE(0x02014b50);central.writeUInt32LE(data.length,20);central.writeUInt32LE(data.length,24);central.writeUInt16LE(name.length,28);const end=Buffer.alloc(22);end.writeUInt32LE(0x06054b50);end.writeUInt16LE(1,8);end.writeUInt16LE(1,10);end.writeUInt32LE(central.length+name.length,12);end.writeUInt32LE(local.length+name.length+data.length,16);return Buffer.concat([local,name,data,central,name,end])}
+import {apkFixture as apk} from './apk-fixture.js';
 const app={id:'demo',title:'Demo',version:'1.0',description:'Test app',published:true};
 test('metadata rejects traversal, excessive text and non-boolean visibility',()=>{assert.throws(()=>metadata({...app,id:'../../a'}));assert.throws(()=>metadata({...app,published:'false'}));assert.throws(()=>metadata({...app,title:'x'.repeat(71)}))});
 test('cards escape names and disappear when the catalogue is disabled',()=>{assert.equal(storeBlock({enabled:false,apps:[app]}),'');const html=storeBlock({enabled:true,apps:[{...app,title:'<script>alert(1)</script>',size:10,url:'/safe'}]});assert(!html.includes('<script>'));assert(html.includes('&lt;script&gt;'))});

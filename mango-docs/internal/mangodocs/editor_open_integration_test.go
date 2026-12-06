@@ -129,3 +129,31 @@ func TestEditorOpenDocumentLockWaitBounds(t *testing.T) {
 		})
 	}
 }
+
+func TestReopenWaitsForPreviousFinalCallback(t *testing.T) {
+	f := newDocsSecurityFixture(t)
+	n := f.create()
+	first := f.open(f.owner, n.ID)
+	closed := f.call(f.owner, "DELETE", "/api/docs/sessions/"+first.Session, nil)
+	if closed.Code != http.StatusOK {
+		t.Fatalf("close: %d", closed.Code)
+	}
+	before := editorOpenWithContext(f, context.Background(), f.owner, n.ID)
+	if before.Code != http.StatusServiceUnavailable || before.Header().Get("Retry-After") != "1" {
+		t.Fatalf("reopen joined finalizing generation: %d %s", before.Code, before.Body)
+	}
+	var sessions int
+	if err := f.db.QueryRow(`SELECT count(*) FROM docs_sessions WHERE generation=$1`, first.Config.Document.Key).Scan(&sessions); err != nil || sessions != 1 {
+		t.Fatalf("rejected reopen inserted a session: %d %v", sessions, err)
+	}
+	docsAssertCallback(t, f.callback(first.Config.Document.Key, 4, ""), 0)
+	reopened := f.open(f.owner, n.ID)
+	if reopened.Config.Document.Key == first.Config.Document.Key {
+		t.Fatal("reused closed generation")
+	}
+	// A duplicate old close must not invalidate the new editor.
+	docsAssertCallback(t, f.callback(first.Config.Document.Key, 4, ""), 0)
+	if status := f.call(f.owner, "GET", "/api/docs/sessions/"+reopened.Session, nil); status.Code != http.StatusOK {
+		t.Fatalf("late callback revoked fresh session: %d %s", status.Code, status.Body)
+	}
+}

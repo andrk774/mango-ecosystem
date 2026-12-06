@@ -1,0 +1,8 @@
+mango/openai:
+  class: mango_ai_quality.provider:MangoCompletionFn
+  args:
+    provider: openai
+mango/anthropic:
+  class: mango_ai_quality.provider:MangoCompletionFn
+  args:
+    provider: anthropic

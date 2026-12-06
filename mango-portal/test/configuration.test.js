@@ -21,6 +21,14 @@ test('lab visibility requires opt-in, configured secret and recent nonfuture hea
  await redis.set(labConfigKey,'true');
  assert.equal((await labConfiguration(redis,token,now)).ready,true);
  assert.equal((await labConfiguration(redis,token,now)).devices,1);
+ for(const devices of [[],[{state:'unauthorized'}],[{state:'offline'}]]){
+  await redis.set('mango:portal:lab:agent',JSON.stringify({at:now,devices}));
+  const state=await labConfiguration(redis,token,now);
+  assert.equal(state.online,true);
+  assert.equal(state.ready,false);
+  assert.equal(state.devices,0);
+ }
+ await redis.set('mango:portal:lab:agent',JSON.stringify({at:now,devices:[{state:'device'}]}));
  assert.equal((await labConfiguration(redis,'',now)).ready,false);
  assert.equal((await labConfiguration(redis,token,now+15000)).ready,false);
  assert.equal((await labConfiguration(redis,token,now-1)).ready,false);
@@ -31,7 +39,8 @@ test('home hides management from visitors, and lab until ready',()=>{
  const options={};
  for(const user of [null,{isOps:false,labReady:true},{isOps:true,labReady:false}])assert(!page(user,'csrf',options).includes('href="/lab"'));
  assert(page({isOps:true,labReady:true},'csrf',options).includes('href="/lab"'));
- assert(page({isOps:true},'csrf',options).includes('href="/admin/configuration"'));
+ // Management moved to Mango ID; it stays absent from the public home even for owners.
+ assert(!page({isOps:true},'csrf',options).includes('href="/admin/configuration"'));
  assert(!page(null,'csrf',options).includes('href="/admin/configuration"'));
 });
 test('configuration authorizes writes, persists toggle, discards queue and disables lab commands',async()=>{

@@ -1,0 +1,7 @@
+mango-mango-docs:
+  id: mango-mango-docs.v0
+  metrics: [accuracy]
+mango-mango-docs.v0:
+  class: evals.elsuite.basic.match:Match
+  args:
+    samples_jsonl: mango-docs.jsonl
