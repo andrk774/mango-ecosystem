@@ -1,0 +1,7 @@
+mango-cloudbox:
+  id: mango-cloudbox.v0
+  metrics: [accuracy]
+mango-cloudbox.v0:
+  class: evals.elsuite.basic.match:Match
+  args:
+    samples_jsonl: cloudbox.jsonl

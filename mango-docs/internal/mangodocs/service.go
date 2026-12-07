@@ -272,6 +272,13 @@ func (s *Service) editor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
+	// A final callback may have committed a newer version while this request
+	// waited for the document lock. Read its current metadata under the lock.
+	perm, n, e = s.Storage.Access(ctx, u.ID, id)
+	if e != nil || n == nil || n.VersionID == nil {
+		problem(w, 403, "Файл недоступен")
+		return
+	}
 	blob, _, e := s.Storage.Open(ctx, perm.Owner, id, *n.VersionID)
 	if e != nil {
 		problem(w, 503, "Не удалось прочитать файл")
@@ -289,6 +296,21 @@ func (s *Service) editor(w http.ResponseWriter, r *http.Request) {
 	}
 	var key string
 	e = s.DB.QueryRowContext(ctx, `SELECT key FROM docs_generations WHERE file_id=$1 AND NOT closed`, id).Scan(&key)
+	if e == nil {
+		// Never attach a new editor to a generation whose last session has
+		// left. The engine's delayed final callback would revoke the newcomer
+		// just after the open response, producing an intermittent HTTP 403.
+		var active bool
+		if err := s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM docs_sessions WHERE generation=$1 AND NOT revoked AND expires_at>now())`, key).Scan(&active); err != nil {
+			problem(w, 503, "Не удалось проверить предыдущий сеанс")
+			return
+		}
+		if !active {
+			w.Header().Set("Retry-After", "1")
+			problem(w, 503, "Завершается сохранение предыдущего сеанса. Открываем документ повторно…")
+			return
+		}
+	}
 	if errors.Is(e, sql.ErrNoRows) {
 		key = randomID()
 		_, e = s.DB.ExecContext(ctx, `INSERT INTO docs_generations(key,file_id,version,source_secret) VALUES($1,$2,$3,$4)`, key, id, *n.VersionID, randomID())

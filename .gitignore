@@ -23,3 +23,12 @@
 **/bin/
 **/keycloak-libs/
 **/validator-classes/
+
+# Local publication artifacts and credentials
+/artifacts/
+/output/
+**/*.private.json
+**/*.private.env
+*.dpapi
+*.p12
+*.pfx

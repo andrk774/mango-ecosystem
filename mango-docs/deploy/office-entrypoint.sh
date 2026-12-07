@@ -14,5 +14,15 @@ data.setdefault('services', {}).setdefault('CoAuthoring', {})['request-filtering
     'allowIPAddressList': ['172.31.50.3'],
 }
 p.write_text(json.dumps(data, indent=2))
+# Slow connections must not restart the editor while its assets are still loading.
+# Keep a bounded startup deadline; the default 30 s can cause a reload loop.
+for kind in ('documenteditor', 'spreadsheeteditor', 'presentationeditor'):
+    page = Path('/var/www/onlyoffice/documentserver/web-apps/apps') / kind / 'main/index.html'
+    text = page.read_text()
+    old = "        }, 30000);\n\n        var require = {\n            waitSeconds: 30,"
+    new = "        }, 180000);\n\n        var require = {\n            waitSeconds: 180,"
+    if old not in text and new not in text:
+        raise RuntimeError('Unsupported editor loader: ' + kind)
+    page.write_text(text.replace(old, new))
 PY
 exec /app/ds/run-document-server.sh

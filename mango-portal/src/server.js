@@ -7,11 +7,19 @@ import {createClient} from 'redis';
 import {random, equal, httpsURL, secret, trustedFetch, validateLogout} from './security.js';
 import {page} from './view.js';
 import {opsAccess} from './ops-access.js';
+import {createOps} from './ops-history.js';
 import {createLab} from './lab.js';
 import {createStore} from './app-store.js';
 import {createConfiguration,labConfiguration} from './configuration.js';
+import {adminMount,adminOverview,mountAdminRequest} from './admin-console.js';
 
 const origin = httpsURL(process.env.PUBLIC_URL).origin;
+const consoleMode=process.env.ADMIN_CONSOLE==='true';
+const mount=consoleMode?adminMount:'';
+const publicOrigin=httpsURL(process.env.PORTAL_PUBLIC_URL||process.env.PUBLIC_URL).origin;
+const consoleDestination=process.env.ADMIN_CONSOLE_URL?httpsURL(process.env.ADMIN_CONSOLE_URL).href.replace(/\/$/,''):'';
+const sessionCookie=consoleMode?'__Host-mango_admin':'__Host-mango_portal';
+const bindingCookie=consoleMode?'__Host-mango_admin_oidc':'__Host-mango_oidc';
 const issuer = httpsURL(process.env.OIDC_ISSUER).href.replace(/\/$/,'');
 const clientId = process.env.OIDC_CLIENT_ID || 'mango-portal';
 const clientSecret = secret(process.env,'OIDC_CLIENT_SECRET');
@@ -35,7 +43,7 @@ async function provider() {
   }
   return config;
 }
-const prefix='mango:portal:';
+const prefix=consoleMode?'mango:portal:admin:':'mango:portal:';
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const sessionKey=id=>prefix+'session:'+hash(id);
 const indexKey=(kind,id)=>prefix+kind+':'+hash(issuer+'\0'+id);
@@ -51,54 +59,64 @@ async function revoke(s) {
   if(s.sid)await redis.sRem(indexKey('sid',s.sid),sessionKey(s.id));
 }
 // Keep Origin on same-origin forms; suppress callback query referrers.
-function urlPolicy(req) { return req.url?.startsWith('/auth/callback') ? 'no-referrer' : 'strict-origin'; }
+function urlPolicy(req) { return req.url?.startsWith(mount+'/auth/callback') ? 'no-referrer' : 'strict-origin'; }
 const opsOwners=new Set((process.env.OPS_OWNER_SUBJECTS||'').split(',').map(s=>s.trim()).filter(Boolean));
 const labAgentToken=process.env.LAB_AGENT_TOKEN_FILE?readFileSync(process.env.LAB_AGENT_TOKEN_FILE,'utf8').trim():'';
 const lab=createLab({redis,owners:opsOwners,origin,agentToken:labAgentToken});
-const store=createStore({directory:process.env.APK_STORE_DIR||'/var/lib/mango-apps',owners:opsOwners,origin});
+const store=createStore({directory:process.env.APK_STORE_DIR||'/var/lib/mango-apps',owners:opsOwners,origin,updateOrigin:httpsURL(process.env.SOCIALNET_UPDATE_ORIGIN||'https://social.mangoecosystem.ru').origin});
 const configuration=createConfiguration({redis,owners:opsOwners,origin,agentToken:labAgentToken});
+const ops=createOps({redis,owners:opsOwners,origin,readStatus:()=>JSON.parse(readFileSync('/run/mango-ops/status.json','utf8'))});
 const server = http.createServer(async (req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; form-action 'self' " + new URL(issuer).origin + "; base-uri 'none'; frame-ancestors 'none'");
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Referrer-Policy',urlPolicy(req));
   try {
+    const externalURL=new URL(req.url,origin);
+    if(externalURL.origin!==origin)return send(res,400,'Invalid origin','text/plain');
+    if(consoleMode&&!req.url.startsWith('/health/')){
+      if(!mountAdminRequest(req,res,{mount,origin,publicOrigin}))return send(res,404,'Страница не найдена','text/plain; charset=utf-8');
+    }
     const url=new URL(req.url,origin);
     if (url.origin!==origin) return send(res,400,'Invalid origin');
     if(url.pathname==='/health/live')return send(res,200,'ok','text/plain');
     if(url.pathname==='/health/ready'){await redis.ping();return send(res,200,'ok','text/plain');}
-    if(['/favicon.svg','/favicon.ico'].includes(url.pathname)&&req.method==='GET')return send(res,200,readFileSync(new URL('../public/favicon.svg',import.meta.url),'utf8'),'image/svg+xml');
+    if(['/favicon.svg','/favicon.ico'].includes(url.pathname)&&req.method==='GET')return send(res,200,readFileSync(new URL(consoleMode?'../public/mango-id.svg':'../public/favicon.svg',import.meta.url),'utf8'),'image/svg+xml');
     if(url.pathname==='/style.css'&&req.method==='GET')return send(res,200,readFileSync(new URL('../public/style.css',import.meta.url),'utf8'),'text/css');
-    const storeAssets={'/store.css':'text/css','/store.js':'text/javascript','/store-admin.js':'text/javascript','/configuration.css':'text/css','/configuration.js':'text/javascript'};
+    const storeAssets={'/store.css':'text/css','/store.js':'text/javascript','/store-admin.js':'text/javascript','/configuration.css':'text/css','/configuration.js':'text/javascript','/admin-console.css':'text/css','/ops.css':'text/css'};
     if(storeAssets[url.pathname]&&req.method==='GET')return send(res,200,readFileSync(new URL('../public'+url.pathname,import.meta.url),'utf8'),storeAssets[url.pathname]);
     const labAssets={'/lab.css':'text/css','/lab-client.js':'text/javascript','/lab-agent-guide.txt':'text/plain; charset=utf-8'};
     if(labAssets[url.pathname]&&req.method==='GET')return send(res,200,readFileSync(new URL('../public'+url.pathname,import.meta.url),'utf8'),labAssets[url.pathname]);
     if(url.pathname.startsWith('/lab/agent/')){await lab(req,res,url,null);return;}
     const jar=cookies(req);
+    if(!consoleMode&&consoleDestination){
+      if(['/admin/configuration','/admin/apps','/ops'].includes(url.pathname)&&req.method==='GET')return redirect(res,consoleDestination+url.pathname);
+      if(url.pathname.startsWith('/api/apps/admin')||url.pathname.startsWith('/api/configuration/'))return send(res,409,JSON.stringify({error:'Управление перенесено в Mango ID. Откройте новую панель.'}),'application/json; charset=utf-8');
+    }
     if(url.pathname==='/login'&&req.method==='GET') {
       await rate(req,'login'); const c=await provider();
       const state=random(), binding=random(), nonce=random(), verifier=oidc.randomPKCECodeVerifier();
       const next=['/lab','/ops','/admin/apps','/admin/configuration'].includes(url.searchParams.get('next'))?url.searchParams.get('next'):'/';
       await redis.set(prefix+'tx:'+hash(state),JSON.stringify({binding,nonce,verifier,next}),{EX:300,NX:true});
-      res.setHeader('Set-Cookie',cookie('__Host-mango_oidc',binding,300));
-      return redirect(res,oidc.buildAuthorizationUrl(c,{redirect_uri:origin+'/auth/callback',scope:'openid profile email',state,nonce,code_challenge:await oidc.calculatePKCECodeChallenge(verifier),code_challenge_method:'S256'}));
+      res.setHeader('Set-Cookie',cookie(bindingCookie,binding,300));
+      return redirect(res,oidc.buildAuthorizationUrl(c,{redirect_uri:origin+mount+'/auth/callback',scope:'openid profile email',state,nonce,code_challenge:await oidc.calculatePKCECodeChallenge(verifier),code_challenge_method:'S256'}));
     }
     if(url.pathname==='/auth/callback'&&req.method==='GET') {
       const state=url.searchParams.get('state');
       if(!state||state.length>128)throw new Error('Invalid transaction');
       const raw=await redis.getDel(prefix+'tx:'+hash(state));
       if(!raw)throw new Error('Expired transaction');const tx=JSON.parse(raw);
-      if(!equal(tx.binding,jar['__Host-mango_oidc']))throw new Error('Browser mismatch');
+      if(!equal(tx.binding,jar[bindingCookie]))throw new Error('Browser mismatch');
       const c=await provider();
-      const tokens=await oidc.authorizationCodeGrant(c,url,{pkceCodeVerifier:tx.verifier,expectedState:state,expectedNonce:tx.nonce,idTokenExpected:true});
+      const tokens=await oidc.authorizationCodeGrant(c,externalURL,{pkceCodeVerifier:tx.verifier,expectedState:state,expectedNonce:tx.nonce,idTokenExpected:true});
       const claims=tokens.claims();
       if(!claims?.sub)throw new Error('Missing subject');
       const id=random(); const s={id,sub:claims.sub,sid:claims.sid,issued:claims.iat,name:claims.name||claims.preferred_username||'Mango',csrf:random(),idToken:tokens.id_token};
       // Atomic logout cutoff check + insertion closes callback/backchannel race.
       const result=await redis.eval(`local a=tonumber(redis.call('GET',KEYS[1]) or '0'); local b=tonumber(redis.call('GET',KEYS[2]) or '0'); if math.max(a,b)>=tonumber(ARGV[1]) then return 0 end; redis.call('SET',KEYS[3],ARGV[2],'EX',28800); redis.call('SADD',KEYS[4],KEYS[3]); redis.call('EXPIRE',KEYS[4],28800); if ARGV[3]=='1' then redis.call('SADD',KEYS[5],KEYS[3]); redis.call('EXPIRE',KEYS[5],28800) end; return 1`,{keys:[indexKey('cut-sub',s.sub),indexKey('cut-sid',s.sid||''),sessionKey(id),indexKey('sub',s.sub),indexKey('sid',s.sid||'')],arguments:[String(s.issued),JSON.stringify(s),s.sid?'1':'0']});
       if(result!==1)throw new Error('Session logged out');
-      if(jar['__Host-mango_portal']){const previous=await redis.get(sessionKey(jar['__Host-mango_portal']));if(previous)await revoke(JSON.parse(previous));}
-      res.setHeader('Set-Cookie',[cookie('__Host-mango_portal',id,28800),cookie('__Host-mango_oidc','',0)]);
+      if(jar[sessionCookie]){const previous=await redis.get(sessionKey(jar[sessionCookie]));if(previous)await revoke(JSON.parse(previous));}
+      res.setHeader('Set-Cookie',[cookie(sessionCookie,id,28800),cookie(bindingCookie,'',0)]);
       return redirect(res,origin+(['/lab','/ops','/admin/apps','/admin/configuration'].includes(tx.next)?tx.next:'/'));
     }
     if(url.pathname==='/auth/backchannel-logout'&&req.method==='POST') {
@@ -110,25 +128,24 @@ const server = http.createServer(async (req,res)=>{
       if(result!==1)return send(res,400,'Logout replay','text/plain');
       return send(res,200,'ok','text/plain');
     }
-    const raw=jar['__Host-mango_portal']?await redis.get(sessionKey(jar['__Host-mango_portal'])):null;
+    const raw=jar[sessionCookie]?await redis.get(sessionKey(jar[sessionCookie])):null;
     const session=raw?JSON.parse(raw):null;
     if(session){session.isOps=opsAccess(session,opsOwners)===200;session.labReady=session.isOps&&(await labConfiguration(redis,labAgentToken)).ready;}
+    if(consoleMode&&url.pathname==='/'&&req.method==='GET'){
+      const access=opsAccess(session,opsOwners);
+      if(access===303)return redirect(res,'/login');
+      if(access!==200)return send(res,403,'Доступ к управлению запрещён','text/plain; charset=utf-8');
+      return send(res,200,adminOverview());
+    }
     if(await configuration(req,res,url,session))return;
     if(await store.route(req,res,url,session))return;
     if(await lab(req,res,url,session))return;
-    if(url.pathname==='/ops'&&req.method==='GET'){
-      const access=opsAccess(session,opsOwners);
-      if(access===303)return redirect(res,'/login');
-      if(access!==200)return send(res,403,'Доступ к мониторингу запрещён','text/plain; charset=utf-8');
-      const {opsPage}=await import('./ops-view.js');
-      let status;try{status=JSON.parse(readFileSync('/run/mango-ops/status.json','utf8'));}catch{status={};}
-      return send(res,200,opsPage(status));
-    }
+    if(await ops(req,res,url,session))return;
     if(url.pathname==='/logout'&&req.method==='POST') {
       const form=await body(req);
       if(!session||req.headers.origin!==origin||!equal(form.get('csrf'),session.csrf))return send(res,403,'Запрос отклонён');
-      await revoke(session);res.setHeader('Set-Cookie',cookie('__Host-mango_portal','',0));
-      try {return redirect(res,oidc.buildEndSessionUrl(await provider(),{id_token_hint:session.idToken,post_logout_redirect_uri:origin+'/'}));}catch{return redirect(res,origin);}
+      await revoke(session);res.setHeader('Set-Cookie',cookie(sessionCookie,'',0));
+      try {return redirect(res,oidc.buildEndSessionUrl(await provider(),{id_token_hint:session.idToken,post_logout_redirect_uri:origin+mount+'/'}));}catch{return redirect(res,origin+mount+'/');}
     }
     if(['/', '/about'].includes(url.pathname)&&req.method==='GET')return send(res,200,page(session,session?.csrf,{origin,issuer,path:url.pathname,catalog:await store.catalog(),lang:url.searchParams.get('lang')==='en'?'en':'ru'}));
     send(res,404,'Страница не найдена');

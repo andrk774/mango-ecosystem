@@ -8,8 +8,8 @@ export async function labConfiguration(redis,agentToken,now=Date.now()){
   let report;try{report=JSON.parse(await redis.get('mango:portal:lab:agent')||'null');}catch{}
   const recent=Number.isFinite(report?.at)&&report.at<=now&&now-report.at<15000;
   const online=configured&&recent;
-  return {enabled,configured,online,ready:enabled&&online,lastSeen:recent?report.at:null,
-    devices:online&&Array.isArray(report.devices)?report.devices.filter(d=>d?.state==='device').length:0};
+  const devices=online&&Array.isArray(report.devices)?report.devices.filter(d=>d?.state==='device').length:0;
+  return {enabled,configured,online,ready:enabled&&online&&devices>0,lastSeen:recent?report.at:null,devices};
 }
 export function configurationPage(csrf){return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="${e(csrf)}"><title>Конфигурация — Mango</title><link rel="stylesheet" href="/configuration.css"><script type="module" src="/configuration.js"></script></head><body>
 <header><a class="brand" href="/">🥭 Mango</a><nav aria-label="Навигация"><a href="/">Все сервисы</a><a href="/ops">Мониторинг</a><a href="/admin/configuration" aria-current="page">Конфигурация</a></nav></header>

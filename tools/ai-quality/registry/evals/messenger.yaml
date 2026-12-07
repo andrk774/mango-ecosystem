@@ -1,0 +1,7 @@
+mango-messenger:
+  id: mango-messenger.v0
+  metrics: [accuracy]
+mango-messenger.v0:
+  class: evals.elsuite.basic.match:Match
+  args:
+    samples_jsonl: messenger.jsonl
