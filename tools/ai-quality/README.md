@@ -17,9 +17,10 @@ python -m venv .venv
 Первый запуск tiktoken может скачать публичную таблицу токенизатора; текст файла остаётся локальным.
 
 ```powershell
-$aiPython = 'C:/dev/mango-ecosystem/tools/ai-quality/.venv/Scripts/python.exe'
-& $aiPython C:/dev/mango-messenger/scripts/ai-quality.py validate
-& $aiPython C:/dev/mango-messenger/scripts/ai-quality.py run --provider openai --model <model> --limit 3 --report result.json
+$aiPython = (Resolve-Path '.venv/Scripts/python.exe').Path
+$messengerRoot = Read-Host 'Путь к репозиторию mango-messenger'
+& $aiPython (Join-Path $messengerRoot 'scripts/ai-quality.py') validate
+& $aiPython (Join-Path $messengerRoot 'scripts/ai-quality.py') run --provider openai --model <model> --limit 3 --report result.json
 ```
 
 Для выполнения `run` нужен `OPENAI_API_KEY` либо `ANTHROPIC_API_KEY`. Каждый случай делает один платный запрос, без повторов, с пределом 512 выходных токенов и тайм-аутом 45 секунд. По умолчанию 3 случая, максимум 10. Это ограничение запросов и токенов, не денежный лимит провайдера.
