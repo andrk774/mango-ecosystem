@@ -9,6 +9,7 @@ import {page} from './view.js';
 import {opsAccess} from './ops-access.js';
 import {createOps} from './ops-history.js';
 import {createLab} from './lab.js';
+import {createLabIntegration} from './lab-integration.js';
 import {createStore} from './app-store.js';
 import {createConfiguration,labConfiguration} from './configuration.js';
 import {adminMount,adminOverview,mountAdminRequest} from './admin-console.js';
@@ -62,7 +63,9 @@ async function revoke(s) {
 function urlPolicy(req) { return req.url?.startsWith(mount+'/auth/callback') ? 'no-referrer' : 'strict-origin'; }
 const opsOwners=new Set((process.env.OPS_OWNER_SUBJECTS||'').split(',').map(s=>s.trim()).filter(Boolean));
 const labAgentToken=process.env.LAB_AGENT_TOKEN_FILE?readFileSync(process.env.LAB_AGENT_TOKEN_FILE,'utf8').trim():'';
-const lab=createLab({redis,owners:opsOwners,origin,agentToken:labAgentToken});
+const labOptions={redis,owners:opsOwners,origin,agentToken:labAgentToken,embedOrigins:process.env.LAB_EMBED_ORIGINS||''};
+const lab=createLab(labOptions);
+const labIntegration=createLabIntegration(labOptions);
 const store=createStore({directory:process.env.APK_STORE_DIR||'/var/lib/mango-apps',owners:opsOwners,origin,updateOrigin:httpsURL(process.env.SOCIALNET_UPDATE_ORIGIN||'https://social.mangoecosystem.ru').origin});
 const configuration=createConfiguration({redis,owners:opsOwners,origin,agentToken:labAgentToken});
 const ops=createOps({redis,owners:opsOwners,origin,readStatus:()=>JSON.parse(readFileSync('/run/mango-ops/status.json','utf8'))});
@@ -85,7 +88,7 @@ const server = http.createServer(async (req,res)=>{
     if(url.pathname==='/style.css'&&req.method==='GET')return send(res,200,readFileSync(new URL('../public/style.css',import.meta.url),'utf8'),'text/css');
     const storeAssets={'/store.css':'text/css','/store.js':'text/javascript','/store-admin.js':'text/javascript','/configuration.css':'text/css','/configuration.js':'text/javascript','/admin-console.css':'text/css','/ops.css':'text/css'};
     if(storeAssets[url.pathname]&&req.method==='GET')return send(res,200,readFileSync(new URL('../public'+url.pathname,import.meta.url),'utf8'),storeAssets[url.pathname]);
-    const labAssets={'/lab.css':'text/css','/lab-client.js':'text/javascript','/lab-agent-guide.txt':'text/plain; charset=utf-8'};
+    const labAssets={'/lab.css':'text/css','/lab-client.js':'text/javascript','/lab-integration.js':'text/javascript','/lab-agent-guide.txt':'text/plain; charset=utf-8'};
     if(labAssets[url.pathname]&&req.method==='GET')return send(res,200,readFileSync(new URL('../public'+url.pathname,import.meta.url),'utf8'),labAssets[url.pathname]);
     if(url.pathname.startsWith('/lab/agent/')){await lab(req,res,url,null);return;}
     const jar=cookies(req);
@@ -139,6 +142,7 @@ const server = http.createServer(async (req,res)=>{
     }
     if(await configuration(req,res,url,session))return;
     if(await store.route(req,res,url,session))return;
+    if(await labIntegration(req,res,url,session))return;
     if(await lab(req,res,url,session))return;
     if(await ops(req,res,url,session))return;
     if(url.pathname==='/logout'&&req.method==='POST') {

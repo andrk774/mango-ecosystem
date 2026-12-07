@@ -5,8 +5,9 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {equal} from './security.js';
 import {opsAccess} from './ops-access.js';
-import {labEnabled} from './configuration.js';
+import {labEnabled,labConfiguration} from './configuration.js';
 import {labPage,labGuidePage} from './lab-view.js';
+import {labParent,labFramePolicy} from './lab-integration.js';
 
 const prefix='mango:portal:lab:', idPattern=/^[a-f0-9-]{36}$/, serialPattern=/^[a-zA-Z0-9._:-]{1,100}$/;
 const maxAPK=150*1024*1024;
@@ -45,7 +46,7 @@ export async function labAvailable(redis,agentToken,now=Date.now()){
     return !!report&&Number.isFinite(report.at)&&report.at<=now&&now-report.at<15000;
   }catch{return false;}
 }
-export function createLab({redis,owners,origin,agentToken,directory=join(tmpdir(),'mango-lab-apks')}){
+export function createLab({redis,owners,origin,agentToken,embedOrigins='',directory=join(tmpdir(),'mango-lab-apks')}){
   const key=(s)=>prefix+s;
   const get=async s=>{const raw=await redis.get(key(s));return raw?JSON.parse(raw):null;};
   const put=(s,v,ttl=3600)=>redis.set(key(s),JSON.stringify(v),{EX:ttl});
@@ -114,13 +115,18 @@ export function createLab({redis,owners,origin,agentToken,directory=join(tmpdir(
     if(!path.startsWith('/lab'))return false;
     try{
       if(path.startsWith('/lab/agent/')){await agent(req,res,path.slice('/lab/agent'.length));return true;}
+      const embedded=path==='/lab'&&url.searchParams.has('embed');
+      const parent=embedded?labParent(url.searchParams.get('embed'),embedOrigins):null;
+      if(embedded&&!parent){json(res,403,{error:'Подключение лаборатории запрещено'});return true;}
       const access=opsAccess(session,owners);
       if(access!==200){if(path==='/lab'&&access===303){res.writeHead(303,{Location:'/login?next=/lab'});res.end();}else json(res,access===303?401:403,{error:'Доступ только администратору Mango'});return true;}
       const enabled=await labEnabled(redis);
+      if(embedded&&!(await labConfiguration(redis,agentToken)).ready){json(res,503,{error:'Лаборатория сейчас недоступна'});return true;}
       if(path==='/lab'&&req.method==='GET'&&!enabled){res.writeHead(303,{Location:'/admin/configuration'});res.end();return true;}
       if((path==='/lab'||path==='/lab/guide')&&req.method==='GET'){
         res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
-        res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(path==='/lab/guide'?labGuidePage():labPage(session.csrf));return true;
+        if(embedded){res.setHeader('Content-Security-Policy',labFramePolicy(parent));res.removeHeader('X-Frame-Options');}
+        res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(path==='/lab/guide'?labGuidePage():labPage(session.csrf,embedded));return true;
       }
       if(req.method==='POST'&&(req.headers.origin!==origin||!equal(req.headers['x-csrf-token'],session.csrf))){json(res,403,{error:'Запрос отклонён'});return true;}
       if(path==='/lab/api/status'&&req.method==='GET'){
