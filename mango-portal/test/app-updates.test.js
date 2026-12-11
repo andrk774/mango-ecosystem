@@ -10,7 +10,7 @@ import {apkFixture} from './apk-fixture.js';
 
 test('updates: published APK -> manifest/download; drafts retain release; channels, rollback rejection, access and deletion',async()=>{
  const directory=await mkdtemp(join(tmpdir(),'mango-updates-')),origin='https://mango.test',headers={Origin:origin,'X-CSRF-Token':'csrf','X-Test-Owner':'yes'};
- let store=createStore({directory,origin,owners:new Set(['owner']),updateOrigin:'https://social.test'});
+ let store=createStore({directory,origin,owners:new Set(['owner']),updateOrigin:'https://social.test',scan:async()=>{}});
  const server=http.createServer(async(req,res)=>{const handled=await store.route(req,res,new URL(req.url,origin),req.headers['x-test-owner']==='yes'?{sub:'owner',csrf:'csrf'}:null);if(!handled){res.writeHead(404);res.end()}});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
  const upload=(options={},published=true,id='socialnet')=>fetch(base+'/api/apps/admin/upload',{method:'POST',headers:{...headers,'X-App-Metadata':encodeURIComponent(JSON.stringify({id,title:'SocialNet',version:'incorrect manual version',description:'Changes',published}))},body:apkFixture({packageName:'com.socialnet.mobile',...options})});
@@ -28,7 +28,7 @@ test('updates: published APK -> manifest/download; drafts retain release; channe
   assert.equal((await upload({debug:false,versionCode:3})).status,400);
   assert.equal((await upload({debug:false,versionCode:3},true,'socialnet-release')).status,201);
   assert.equal((await(await fetch(base+'/static/downloads/android/release.json')).json()).versionCode,3);
-  store=createStore({directory,origin,owners:new Set(['owner']),updateOrigin:'https://social.test'});assert.equal((await(await latest()).json()).versionCode,2);
+  store=createStore({directory,origin,owners:new Set(['owner']),updateOrigin:'https://social.test',scan:async()=>{}});assert.equal((await(await latest()).json()).versionCode,2);
   assert.equal((await fetch(base+'/api/apps/admin/delete',{method:'POST',body:JSON.stringify({id:'socialnet'})})).status,401);
   assert.equal((await fetch(base+'/api/apps/admin/delete',{method:'POST',headers,body:JSON.stringify({id:'socialnet'})})).status,200);
   assert.equal((await latest()).status,404);assert.equal((await fetch(base+'/static/downloads/android/release.json')).status,200);

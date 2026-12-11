@@ -1,0 +1,13 @@
+# Merge after the portal's normal compose configuration. Start compose.yml first.
+services:
+  portal:
+    environment:
+      MANGO_ANTIVIRUS_MODE: required
+      MANGO_ANTIVIRUS_HOST: mango-antivirus
+      MANGO_ANTIVIRUS_PORT: '3310'
+    networks:
+      antivirus: {}
+networks:
+  antivirus:
+    external: true
+    name: mango-antivirus-private

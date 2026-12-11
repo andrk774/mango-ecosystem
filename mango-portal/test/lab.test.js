@@ -1,6 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import {mkdtemp,readdir,rm,readFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {AntivirusError} from '../src/antivirus.js';
+import {apkFixture} from './apk-fixture.js';
 import {createLab,validateCommand,validateDevices} from '../src/lab.js';
 import {parseDevices,inputArgs} from '../../mango-android-lab/agent.mjs';
 class MemoryRedis{
@@ -17,6 +22,28 @@ class MemoryRedis{
  async lRange(k,a,b){return (this.lists.get(k)||[]).slice(a,b+1);}
  async lTrim(k,a,b){this.lists.set(k,await this.lRange(k,a,b));}
 }
+test('lab publishes APK metadata only after scanning and removes denied or unscanned uploads',async()=>{
+ const directory=await mkdtemp(join(tmpdir(),'mango-lab-av-'));
+ const redis=new MemoryRedis(),origin='https://mango.test',bytes=apkFixture();let deny=null,scans=0;
+ await redis.set('mango:portal:lab:enabled','true');
+ const route=createLab({redis,directory,owners:new Set(['owner']),origin,agentToken:'a'.repeat(48),scan:async file=>{
+  scans++;assert.deepEqual(await readFile(file),bytes);if(deny)throw new AntivirusError(deny,'Scan unavailable');
+ }});
+ const server=http.createServer((req,res)=>route(req,res,new URL(req.url,origin),{sub:'owner',csrf:'csrf'}));
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const upload=()=>fetch('http://127.0.0.1:'+server.address().port+'/lab/api/apk',{method:'POST',headers:{Origin:origin,'X-CSRF-Token':'csrf'},body:bytes});
+ try{
+  for(const status of [422,503]){
+   deny=status;assert.equal((await upload()).status,status);
+   assert.deepEqual(await readdir(directory),[]);
+   assert.equal([...redis.values.keys()].filter(k=>k.startsWith('mango:portal:lab:apk:')).length,0);
+   assert.equal(await redis.get('mango:portal:lab:upload-lock'),null);
+  }
+  deny=null;const response=await upload();assert.equal(response.status,201);const saved=await response.json();
+  assert.equal(saved.size,bytes.length);assert(await redis.get('mango:portal:lab:apk:'+saved.id));
+  assert.deepEqual(await readdir(directory),[saved.id+'.apk']);assert.equal(scans,3);
+ }finally{await new Promise(r=>server.close(r));await rm(directory,{recursive:true,force:true});}
+});
 test('only bounded input commands reach adb; shell and invalid coordinates are rejected',()=>{
  for(const input of [{serial:'x; id',action:'screen'},{serial:'phone',action:'shell'},{serial:'phone',action:'key',key:26},{serial:'phone',action:'tap',x:2,y:0},{serial:'phone',action:'launch',package:'a.b;whoami'}])assert.throws(()=>validateCommand(input));
  assert.deepEqual(inputArgs({action:'tap',x:1,y:0},1080,2340),['shell','input','tap','1079','0']);

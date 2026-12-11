@@ -1,4 +1,5 @@
 import {mkdir,readFile,writeFile,rename,unlink,open,readdir,stat} from 'node:fs/promises';
+import {scanFile} from './antivirus.js';
 import {createReadStream} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
 import {pipeline} from 'node:stream/promises';
@@ -57,7 +58,7 @@ export async function inspectApk(path,{details=false}={}){
   return details?parsed:size;
  }finally{await f.close()}
 }
-export function createStore({directory,owners,origin,updateOrigin='https://social.mangoecosystem.ru'}){
+export function createStore({directory,owners,origin,updateOrigin='https://social.mangoecosystem.ru',scan=scanFile}){
  const index=join(directory,'catalog.json'),files=join(directory,'files');
  let busy=false;
  async function load(){try{const data=JSON.parse(await readFile(index,'utf8'));if(data.schema!==1||!Array.isArray(data.apps)||typeof data.enabled!=='boolean')throw Error('Invalid catalog');return data}catch(e){if(e.code==='ENOENT')return {schema:1,enabled:false,apps:[]};throw e}}
@@ -122,7 +123,7 @@ export function createStore({directory,owners,origin,updateOrigin='https://socia
      const f=await open(tmp,'wx',0o600);
      try{
       for await(const chunk of req){size+=chunk.length;if(size>MAX_APK)throw error(413,'Максимальный размер APK — 256 МБ.');if(used+size>MAX_STORAGE)throw error(413,'Хранилище APK заполнено. Удалите ненужный выпуск.');h.update(chunk);await f.writeFile(chunk)}
-      await f.sync();await f.close();const android=await inspectApk(tmp,{details:true});
+      await f.sync();await f.close();await scan(tmp);const android=await inspectApk(tmp,{details:true});
       const sha256=h.digest('hex'),previous=data.apps.find(a=>a.id===m.id);
       const app={...m,android,version:android.versionName||m.version,size,sha256,updatedAt:new Date().toISOString()};
       if(!app.version)throw error(400,'Укажите версию: в APK она задана ссылкой на ресурс.');

@@ -1,4 +1,5 @@
 import {randomUUID, createHash} from 'node:crypto';
+import {scanFile,AntivirusError} from './antivirus.js';
 import {mkdir, open, unlink, stat, readdir} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -45,7 +46,7 @@ export async function labAvailable(redis,agentToken,now=Date.now()){
     return !!report&&Number.isFinite(report.at)&&report.at<=now&&now-report.at<15000;
   }catch{return false;}
 }
-export function createLab({redis,owners,origin,agentToken,directory=join(tmpdir(),'mango-lab-apks')}){
+export function createLab({redis,owners,origin,agentToken,directory=join(tmpdir(),'mango-lab-apks'),scan=scanFile}){
   const key=(s)=>prefix+s;
   const get=async s=>{const raw=await redis.get(key(s));return raw?JSON.parse(raw):null;};
   const put=(s,v,ttl=3600)=>redis.set(key(s),JSON.stringify(v),{EX:ttl});
@@ -160,10 +161,10 @@ export function createLab({redis,owners,origin,agentToken,directory=join(tmpdir(
           const hash=createHash('sha256');let size=0,header=Buffer.alloc(0);
           for await(const part of req){size+=part.length;if(size>maxAPK)throw Error('APK слишком большой');if(header.length<4)header=Buffer.concat([header,part.subarray(0,4-header.length)]);hash.update(part);await handle.writeFile(part);}
           if(size!==length||header.toString('hex')!=='504b0304')throw Error('Ожидается APK в формате ZIP');
-          await handle.close();handle=null;const sha256=hash.digest('hex');await put('apk:'+id,{size,sha256});file=null;json(res,201,{id,size,sha256});
+          await handle.close();handle=null;await scan(file);const sha256=hash.digest('hex');await put('apk:'+id,{size,sha256});file=null;json(res,201,{id,size,sha256});
         }finally{await handle?.close();if(file)await unlink(file).catch(()=>{});await redis.del(key('upload-lock'));}return true;
       }
       json(res,404,{error:'Not found'});return true;
-    }catch(error){json(res,400,{error:error.message?.slice(0,250)||'Ошибка лаборатории'});return true;}
+    }catch(error){json(res,error instanceof AntivirusError?error.status:400,{error:error.message?.slice(0,250)||'Ошибка лаборатории'});return true;}
   };
 }
