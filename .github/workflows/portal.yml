@@ -1,0 +1,29 @@
+name: Portal checks
+on:
+  pull_request:
+    paths: ['mango-portal/**', 'infra/antivirus/**', '.github/workflows/portal.yml']
+  push:
+    branches: [main]
+    paths: ['mango-portal/**', 'infra/antivirus/**', '.github/workflows/portal.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: mango-portal
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+          cache: npm
+          cache-dependency-path: mango-portal/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run check
+      - run: npm test
+      - name: Build the production portal image
+        run: docker build -t mango-portal:ci .

@@ -12,7 +12,7 @@ test('metadata rejects traversal, excessive text and non-boolean visibility',()=
 test('cards escape names and disappear when the catalogue is disabled',()=>{assert.equal(storeBlock({enabled:false,apps:[app]}),'');const html=storeBlock({enabled:true,apps:[{...app,title:'<script>alert(1)</script>',size:10,url:'/safe'}]});assert(!html.includes('<script>'));assert(html.includes('&lt;script&gt;'))});
 test('APK checks reject ordinary files and missing manifests',async()=>{const root=await mkdtemp(join(tmpdir(),'mango-apk-'));try{const path=join(root,'test');await writeFile(path,'hello');await assert.rejects(inspectApk(path));const bytes=apk();await writeFile(path,bytes);assert.equal(await inspectApk(path),bytes.length);await writeFile(path,Buffer.from(bytes.toString('latin1').replaceAll('AndroidManifest.xml','XXXXXXXXXXXXXXXXXXX'),'latin1'));await assert.rejects(inspectApk(path))}finally{await rm(root,{recursive:true,force:true})}});
 test('HTTP lifecycle: authorization, CSRF, upload, visibility, persistence, ranges and deletion',async()=>{
- const root=await mkdtemp(join(tmpdir(),'mango-store-'));const owners=new Set(['owner']),origin='https://mango.test';let store=createStore({directory:root,owners,origin});
+ const root=await mkdtemp(join(tmpdir(),'mango-store-'));const owners=new Set(['owner']),origin='https://mango.test';let scanError=null,scans=0;const scan=async()=>{scans++;if(scanError)throw scanError};let store=createStore({directory:root,owners,origin,scan});
  const server=http.createServer(async(req,res)=>{const session=req.headers['x-test-role']==='owner'?{sub:'owner',csrf:'secret'}:req.headers['x-test-role']==='user'?{sub:'user',csrf:'secret'}:null;await store.route(req,res,new URL(req.url,origin),session)});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const url='http://127.0.0.1:'+server.address().port;
  const headers={'X-Test-Role':'owner','X-CSRF-Token':'secret',Origin:origin};
@@ -25,11 +25,18 @@ test('HTTP lifecycle: authorization, CSRF, upload, visibility, persistence, rang
   const upload=await fetch(url+'/api/apps/admin/upload',{method:'POST',headers:{...headers,'X-App-Metadata':encodeURIComponent(JSON.stringify(app))},body:apk()});assert.equal(upload.status,201);const saved=await upload.json();
   assert.equal((await (await fetch(url+'/api/apps')).json()).apps.length,0);
   assert.equal((await post('/api/apps/admin/settings',{enabled:true})).status,200);
-  store=createStore({directory:root,owners,origin});const publicData=await(await fetch(url+'/api/apps')).json();assert.equal(publicData.apps.length,1);
+  store=createStore({directory:root,owners,origin,scan});const publicData=await(await fetch(url+'/api/apps')).json();assert.equal(publicData.apps.length,1);
   const download=publicData.apps[0].url;assert.equal(saved.sha256,publicData.apps[0].sha256);
   const partial=await fetch(url+download,{headers:{Range:'bytes=0-3'}});assert.equal(partial.status,206);assert.equal((await partial.arrayBuffer()).byteLength,4);
   assert.equal((await fetch(url+download,{headers:{Range:'bytes=99999-'}})).status,416);
   assert.deepEqual(Buffer.from(await(await fetch(url+download)).arrayBuffer()),apk());
+  for(const status of [422,503]){
+   scanError=Object.assign(new Error('Scanner denied'),{status});
+   const blocked=await fetch(url+'/api/apps/admin/upload',{method:'POST',headers:{...headers,'X-App-Metadata':encodeURIComponent(JSON.stringify(app))},body:apk()});
+   assert.equal(blocked.status,status);assert.equal((await store.catalog()).apps[0].sha256,saved.sha256);
+   assert(!(await readdir(join(root,'files'))).some(f=>f.endsWith('.upload')));
+  }
+  scanError=null;assert.equal(scans,3);
   const broken=await fetch(url+'/api/apps/admin/upload',{method:'POST',headers:{...headers,'X-App-Metadata':encodeURIComponent(JSON.stringify(app))},body:'not an apk'});assert.equal(broken.status,400);
   assert.equal((await store.catalog()).apps[0].sha256,saved.sha256);assert(!(await readdir(join(root,'files'))).some(f=>f.endsWith('.upload')));
   await post('/api/apps/admin/settings',{enabled:false});assert.equal((await store.catalog()).apps.length,0);
