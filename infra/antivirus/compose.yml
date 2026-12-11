@@ -1,0 +1,37 @@
+services:
+  antivirus:
+    image: clamav/clamav:1.5@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56
+    container_name: mango-antivirus
+    restart: unless-stopped
+    mem_limit: 3g
+    cpus: 2
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      FRESHCLAM_CHECKS: "12"
+    volumes:
+      - signatures:/var/lib/clamav
+      - ./clamd.conf:/etc/clamav/clamd.conf:ro
+    networks:
+      private:
+        aliases: [mango-antivirus]
+      updates: {}
+    healthcheck:
+      test: ["CMD", "clamdscan", "--ping", "3"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 180s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+networks:
+  private:
+    name: mango-antivirus-private
+    internal: true
+  updates: {}
+volumes:
+  signatures: {}
