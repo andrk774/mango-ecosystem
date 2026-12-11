@@ -37,6 +37,7 @@ export async function scanFile(file,{env=process.env,timeout=45000,maxBytes=1024
     const end=response.indexOf(0);if(end<0)return;
     const value=response.subarray(0,end).toString('utf8');
     if(value==='stream: OK'&&sent)finish();
+    else if(/^stream: Heuristics\.Limits\.Exceeded(?:\.[A-Za-z0-9_]+)* FOUND$/.test(value))finish(new AntivirusError(503,'Антивирус не завершил проверку в пределах лимитов. Файл не опубликован.'));
     else if(/^stream: .+ FOUND$/.test(value))finish(new AntivirusError(422,'Файл не прошёл антивирусную проверку.'));
     else finish(unavailable());
    });

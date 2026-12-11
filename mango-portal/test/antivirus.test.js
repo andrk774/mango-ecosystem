@@ -26,6 +26,7 @@ test('INSTREAM sends complete bytes and requires an explicit clean response',asy
  try{
   await scanFile(file,options);assert.deepEqual(received,content);
   answer='stream: Test.Signature FOUND';await assert.rejects(scanFile(file,options),{status:422});
+  for(const limit of ['MaxScanTime','MaxScanSize']){answer='stream: Heuristics.Limits.Exceeded.'+limit+' FOUND';await assert.rejects(scanFile(file,options),{status:503});}
   answer='stream: size limit exceeded ERROR';await assert.rejects(scanFile(file,options),{status:503});
   early=true;await assert.rejects(scanFile(file,options),{status:503});early=false;
   await assert.rejects(scanFile(file,{...options,maxBytes:20}),{status:413});
