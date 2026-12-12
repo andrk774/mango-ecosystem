@@ -1,14 +1,29 @@
 name: Portal checks
 on:
   pull_request:
-    paths: ['mango-portal/**', 'infra/antivirus/**', '.github/workflows/portal.yml']
+    paths: ['mango-portal/**', 'mango-docs/**', 'infra/antivirus/**', '.github/workflows/portal.yml']
   push:
     branches: [main]
-    paths: ['mango-portal/**', 'infra/antivirus/**', '.github/workflows/portal.yml']
+    paths: ['mango-portal/**', 'mango-docs/**', 'infra/antivirus/**', '.github/workflows/portal.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  docs-upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: mango-docs/go.mod
+          cache-dependency-path: mango-docs/go.sum
+      - name: Check upload quarantine and API
+        working-directory: mango-docs
+        env:
+          MANGO_ENV: TEST
+          MANGO_ANTIVIRUS_MODE: disabled
+        run: go test ./internal/antivirus ./internal/files ./internal/api
   portal:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -25,5 +40,8 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run check
       - run: npm test
+      - name: Check the antivirus operator
+        working-directory: infra/antivirus
+        run: python3 -m unittest test_admin_agent.py
       - name: Build the production portal image
         run: docker build -t mango-portal:ci .

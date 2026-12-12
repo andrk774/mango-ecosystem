@@ -7,6 +7,16 @@ services:
       MANGO_ANTIVIRUS_PORT: '3310'
     networks:
       antivirus: {}
+  portal-admin:
+    environment:
+      MANGO_ANTIVIRUS_MODE: required
+      MANGO_ANTIVIRUS_HOST: mango-antivirus
+      MANGO_ANTIVIRUS_PORT: '3310'
+    networks:
+      antivirus: {}
+    volumes:
+      - /var/lib/mango-antivirus-admin:/run/mango-antivirus-admin:ro
+      - /var/lib/mango-antivirus-admin/requests:/run/mango-antivirus-admin/requests:rw
 networks:
   antivirus:
     external: true

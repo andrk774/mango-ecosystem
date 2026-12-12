@@ -28,7 +28,7 @@ func (s *Service) WriteByID(ctx context.Context, actorID int64, nodeID string, r
 	if err := editableVersion(perm, n, o.IfVersion); err != nil {
 		return nil, err
 	}
-	sp, err := s.spool(r, n.Name)
+	sp, err := s.spool(ctx, r, n.Name)
 	if err != nil {
 		return nil, err
 	}

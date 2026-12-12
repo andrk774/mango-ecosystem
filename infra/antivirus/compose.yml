@@ -13,6 +13,7 @@ services:
     volumes:
       - signatures:/var/lib/clamav
       - ./clamd.conf:/etc/clamav/clamd.conf:ro
+      - ./freshclam.conf:/etc/clamav/freshclam.conf:ro
     networks:
       private:
         aliases: [mango-antivirus]

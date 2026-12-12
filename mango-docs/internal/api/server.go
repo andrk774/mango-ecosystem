@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/andrk774/cloudbox/internal/antivirus"
 	"github.com/andrk774/cloudbox/internal/auth"
 	"github.com/andrk774/cloudbox/internal/config"
 	"github.com/andrk774/cloudbox/internal/files"
@@ -579,6 +580,13 @@ func okJSON(w http.ResponseWriter) { writeJSON(w, 200, map[string]bool{"ok": tru
 // fail переводит доменные ошибки в HTTP-коды.
 func fail(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, antivirus.ErrRejected):
+		writeErr(w, http.StatusUnprocessableEntity, antivirus.ErrRejected.Error())
+	case errors.Is(err, antivirus.ErrUnavailable):
+		w.Header().Set("Retry-After", "30")
+		writeErr(w, http.StatusServiceUnavailable, antivirus.ErrUnavailable.Error())
+	case errors.Is(err, antivirus.ErrTooLarge):
+		writeErr(w, http.StatusRequestEntityTooLarge, antivirus.ErrTooLarge.Error())
 	case errors.Is(err, files.ErrNotFound), errors.Is(err, auth.ErrNotFound), errors.Is(err, pim.ErrNotFound), errors.Is(err, talk.ErrNotFound),
 		errors.Is(err, mail.ErrNotFound), errors.Is(err, mail.ErrNoSuchMsg), errors.Is(err, mail.ErrNoAttachment):
 		writeErr(w, http.StatusNotFound, err.Error())
