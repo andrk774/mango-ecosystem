@@ -191,20 +191,27 @@ TestRecommendationControls, TestRecommendedFeed и TestFeedPreferences прош�
 - В #34 задание prod на машине GitHub Actions не смогло запустить Caddy
   из-за занятого порта 443. Это изолированная проверка в CI.
 
+- Конфликт порта 443 повторился в #35 и #36. В #36 также упал тест
+  ластика в graffiti.mjs, локально он прошёл три раза подряд. После повтора
+  упавших заданий без изменения кода CI в #34–36 успешен.
+- На указанных ниже коммитах основной CI прошёл в #27–39, VK music transfer
+  regression прошёл в #28–39. Для #27 отдельного запуска VK на этом коммите
+  нет. Все PR открыты, слияния и установки на сервер не было.
+
 <!-- socialnet-checks-start -->
 | SocialNet | Изменение | HEAD | CI | VK regression | Объединено | Установлено |
 | --- | --- | --- | --- | --- | --- | --- |
 | [#27](https://github.com/andrk774/socialnet/pull/27) | Пересылка с вложениями | `fe411b5` | [успешно](https://github.com/andrk774/socialnet/actions/runs/48995289471) | нет запуска | Нет | Нет |
 | [#28](https://github.com/andrk774/socialnet/pull/28) | Серверные важные сообщения | `1b04e53` | [успешно](https://github.com/andrk774/socialnet/actions/runs/48997654313) | [успешно](https://github.com/andrk774/socialnet/actions/runs/48997654319) | Нет | Нет |
 | [#29](https://github.com/andrk774/socialnet/pull/29) | Реакции в чате | `ff27a88` | [успешно](https://github.com/andrk774/socialnet/actions/runs/48998113822) | [успешно](https://github.com/andrk774/socialnet/actions/runs/48998113873) | Нет | Нет |
-| [#30](https://github.com/andrk774/socialnet/pull/30) | Ответ и переход к оригиналу | `680862c` | [идёт](https://github.com/andrk774/socialnet/actions/runs/49000717030) | [успешно](https://github.com/andrk774/socialnet/actions/runs/49000717054) | Нет | Нет |
-| [#31](https://github.com/andrk774/socialnet/pull/31) | Общий поиск важных и Android | `0326605` | [идёт](https://github.com/andrk774/socialnet/actions/runs/49000719425) | [успешно](https://github.com/andrk774/socialnet/actions/runs/49000720672) | Нет | Нет |
+| [#30](https://github.com/andrk774/socialnet/pull/30) | Ответ и переход к оригиналу | `680862c` | [успешно](https://github.com/andrk774/socialnet/actions/runs/49000717030) | [успешно](https://github.com/andrk774/socialnet/actions/runs/49000717054) | Нет | Нет |
+| [#31](https://github.com/andrk774/socialnet/pull/31) | Общий поиск важных и Android | `0326605` | [успешно](https://github.com/andrk774/socialnet/actions/runs/49000719425) | [успешно](https://github.com/andrk774/socialnet/actions/runs/49000720672) | Нет | Нет |
 | [#32](https://github.com/andrk774/socialnet/pull/32) | Темы с ответами | `8513a64` | [успешно](https://github.com/andrk774/socialnet/actions/runs/49000716753) | [успешно](https://github.com/andrk774/socialnet/actions/runs/49000716728) | Нет | Нет |
-| [#33](https://github.com/andrk774/socialnet/pull/33) | Закрепления на стене | `0e04cab` | [идёт](https://github.com/andrk774/socialnet/actions/runs/49000717123) | [успешно](https://github.com/andrk774/socialnet/actions/runs/49000717152) | Нет | Нет |
-| [#34](https://github.com/andrk774/socialnet/pull/34) | Совместные альбомы | `53b7a78` | [идёт](https://github.com/andrk774/socialnet/actions/runs/49001473230) | [успешно](https://github.com/andrk774/socialnet/actions/runs/49001473884) | Нет | Нет |
-| [#35](https://github.com/andrk774/socialnet/pull/35) | Календарь и напоминания | `7659330` | [ожидание](https://github.com/andrk774/socialnet/actions/runs/49002507053) | [идёт](https://github.com/andrk774/socialnet/actions/runs/49002507023) | Нет | Нет |
-| [#36](https://github.com/andrk774/socialnet/pull/36) | Маршруты и общий отчёт | `864dfdf` | [в очереди](https://github.com/andrk774/socialnet/actions/runs/49002505097) | [идёт](https://github.com/andrk774/socialnet/actions/runs/49002505122) | Нет | Нет |
-| [#37](https://github.com/andrk774/socialnet/pull/37) | Поиск и ответы по источникам | `7197089` | [в очереди](https://github.com/andrk774/socialnet/actions/runs/49002507324) | [в очереди](https://github.com/andrk774/socialnet/actions/runs/49002507282) | Нет | Нет |
-| [#38](https://github.com/andrk774/socialnet/pull/38) | Настройки рекомендаций | `fa8ae6c` | [ожидание](https://github.com/andrk774/socialnet/actions/runs/49002506688) | [ожидание](https://github.com/andrk774/socialnet/actions/runs/49002506727) | Нет | Нет |
-| [#39](https://github.com/andrk774/socialnet/pull/39) | Сквозная проверка | `f77b2e9` | [в очереди](https://github.com/andrk774/socialnet/actions/runs/49002508492) | [идёт](https://github.com/andrk774/socialnet/actions/runs/49002508493) | Нет | Нет |
+| [#33](https://github.com/andrk774/socialnet/pull/33) | Закрепления на стене | `0e04cab` | [успешно](https://github.com/andrk774/socialnet/actions/runs/49000717123) | [успешно](https://github.com/andrk774/socialnet/actions/runs/49000717152) | Нет | Нет |
+| [#34](https://github.com/andrk774/socialnet/pull/34) | Совместные альбомы | `53b7a78` | [успешно](https://github.com/andrk774/socialnet/actions/runs/49001473230) | [успешно](https://github.com/andrk774/socialnet/actions/runs/49001473884) | Нет | Нет |
+| [#35](https://github.com/andrk774/socialnet/pull/35) | Календарь и напоминания | `7659330` | [успешно](https://github.com/andrk774/socialnet/actions/runs/49002507053) | [успешно](https://github.com/andrk774/socialnet/actions/runs/49002507023) | Нет | Нет |
+| [#36](https://github.com/andrk774/socialnet/pull/36) | Маршруты и общий отчёт | `864dfdf` | [успешно](https://github.com/andrk774/socialnet/actions/runs/49002505097) | [успешно](https://github.com/andrk774/socialnet/actions/runs/49002505122) | Нет | Нет |
+| [#37](https://github.com/andrk774/socialnet/pull/37) | Поиск и ответы по источникам | `7197089` | [успешно](https://github.com/andrk774/socialnet/actions/runs/49002507324) | [успешно](https://github.com/andrk774/socialnet/actions/runs/49002507282) | Нет | Нет |
+| [#38](https://github.com/andrk774/socialnet/pull/38) | Настройки рекомендаций | `fa8ae6c` | [успешно](https://github.com/andrk774/socialnet/actions/runs/49002506688) | [успешно](https://github.com/andrk774/socialnet/actions/runs/49002506727) | Нет | Нет |
+| [#39](https://github.com/andrk774/socialnet/pull/39) | Сквозная проверка | `f77b2e9` | [успешно](https://github.com/andrk774/socialnet/actions/runs/49002508492) | [успешно](https://github.com/andrk774/socialnet/actions/runs/49002508493) | Нет | Нет |
 <!-- socialnet-checks-end -->
