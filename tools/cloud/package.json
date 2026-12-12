@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "playwright": "^1.65.0",
+    "typescript": "^6.0.3"
+  }
+}
