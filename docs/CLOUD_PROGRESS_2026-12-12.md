@@ -219,3 +219,13 @@ TestMessageReplyPreview, TestMessageReactions, TestMessageStars, TestMessageForw
 и WebSocket, включая сохранение черновика, загрузку оригинала и удаление.
 PR опубликован, итог CI не получен. Не объединено и не установлено.
 Нативный клиент и Galaxy не проверялись.
+
+### Общий список, [SocialNet #31](https://github.com/andrk774/socialnet/pull/31) поверх #30
+
+343f565. API и веб, Android-код поиска и отметок при открытии, ru/en.
+Проверены на socialnet_test общий и обычный поиск, приватность, пагинация,
+отметки. Прошли TypeScript, bundle, аудит API, каталог, сравнение ключей
+Android XML и Chromium с подставными API и WebSocket, включая перенос
+старых отметок и смену языка при поиске. Сборка Android не подтверждена.
+PR опубликован, результат CI ожидается. Не объединено и не установлено.
+Galaxy не проверялся.
