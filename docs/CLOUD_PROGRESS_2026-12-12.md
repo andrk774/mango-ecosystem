@@ -236,3 +236,10 @@ e363d18. Темы, ответы, права раздела, закреплени
 Локально прошли TestCommunityTopics на socialnet_test, каталог, TypeScript, bundle и аудит API.
 PR открыт, результат CI ожидается. Не объединено, не установлено.
 Браузер, нативный клиент и Galaxy для этапа не проверялись. Для #31 Gradle запущен, сборка остановилась из-за отсутствия Android SDK.
+
+### Закреплённые публикации, [SocialNet #33](https://github.com/andrk774/socialnet/pull/33) поверх #32
+
+023f9b7. Одна публикация на стену, проверка аудитории при чтении, API и веб ru/en.
+Локально прошли TestWallPins, TestPostAudience и TestCommunitiesRBAC на socialnet_test, каталог, TypeScript, bundle и аудит API.
+PR открыт, результат CI ожидается. Не объединено, не установлено.
+Браузер, нативный клиент и Galaxy для этапа не проверялись. CI и VK regression #28 на 1b04e53 успешны.
