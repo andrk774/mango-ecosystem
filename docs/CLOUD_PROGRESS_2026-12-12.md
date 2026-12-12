@@ -209,3 +209,13 @@ TypeScript, bundle, аудит API и сравнение VK. Шесть сцен
 с подставным API прошли после уточнения проверки множественного выбора фото.
 #29 опубликован, итог CI ещё не получен. В #28 VK regression уже успешна.
 Не объединено, на сервер не установлено. Android и Galaxy не проверялись.
+
+### Ответы, [SocialNet #30](https://github.com/andrk774/socialnet/pull/30) поверх #29
+
+984008e. Реализованы связь по ID, актуальный автор и фрагмент, состояние
+после удаления, переход через around, ru/en и OpenAPI. На socialnet_test прошли
+TestMessageReplyPreview, TestMessageReactions, TestMessageStars, TestMessageForwardAttachments.
+Проверены каталог, TypeScript, bundle и веб-сценарий с подставным API
+и WebSocket, включая сохранение черновика, загрузку оригинала и удаление.
+PR опубликован, итог CI не получен. Не объединено и не установлено.
+Нативный клиент и Galaxy не проверялись.
