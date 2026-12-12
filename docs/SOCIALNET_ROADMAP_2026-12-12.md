@@ -150,3 +150,42 @@ TestRecommendationControls, TestRecommendedFeed и TestFeedPreferences прош�
 Не объединено и не установлено. Galaxy не проверялся.
 На прежних head #29–31 оба workflow успешны. В #32 на e363d18 упал web
 в проверке черновика ответа, начата повторная проверка.
+
+### Проверка объединённого набора изменений SocialNet
+
+Результаты ниже уточняют записи отдельных этапов. Ветки идут последовательно
+от #27 к #39. Агент не принимал PR и не устанавливал изменения на сервер.
+В #28 исправлено ожидание переноса localStorage. На прежних версиях #32
+и #33 сбой ввода ответа воспроизведён задержкой HTTP на 450 мс. После
+исправления 680862c тест ожидает закрытия окна реакции, проверка черновика
+сохранена. На ветке #30 тест прошёл три раза. Исправление включено в #30–38.
+
+- На socialnet_test прошли 25 выбранных тестов с -race из internal/i18n
+  и internal/httpapi, включая права, перенос, поиск, удаление и контракты.
+  Аудит охватывает 654 операции OpenAPI и 174 маршрута API-токенов.
+- В #39 опубликован TestFrontendSocialWorkflows. Три запуска подряд с отдельной
+  socialnet_browser_test прошли. Chromium с двумя аккаунтами (1280/390)
+  использовал локальные обработчики Go и настоящий WebSocket. Проверены
+  реакция, ответ, поиск важного, тема с ответом, закрепление, доступ к фото,
+  напоминание, совместный отчёт, источники wiki и публикации, скрытие автора.
+  Компоненты монтировались по отдельности. Внешняя модель не вызывалась.
+- Android SDK 37.1 установлен после согласия пользователя. Компиляция
+  :app:compileDebugKotlin прошла. Galaxy и рабочий сайт не проверялись.
+
+<!-- socialnet-checks-start -->
+| SocialNet | Изменение | HEAD | CI | VK regression | Объединено | Установлено |
+| --- | --- | --- | --- | --- | --- | --- |
+| [#27](https://github.com/andrk774/socialnet/pull/27) | Пересылка с вложениями | `fe411b5` | [успешно](https://github.com/andrk774/socialnet/actions/runs/48995289471) | нет запуска | Нет | Нет |
+| [#28](https://github.com/andrk774/socialnet/pull/28) | Серверные важные сообщения | `1b04e53` | [успешно](https://github.com/andrk774/socialnet/actions/runs/48997654313) | [успешно](https://github.com/andrk774/socialnet/actions/runs/48997654319) | Нет | Нет |
+| [#29](https://github.com/andrk774/socialnet/pull/29) | Реакции в чате | `ff27a88` | [успешно](https://github.com/andrk774/socialnet/actions/runs/48998113822) | [успешно](https://github.com/andrk774/socialnet/actions/runs/48998113873) | Нет | Нет |
+| [#30](https://github.com/andrk774/socialnet/pull/30) | Ответ и переход к оригиналу | `680862c` | [в очереди](https://github.com/andrk774/socialnet/actions/runs/49000717030) | [успешно](https://github.com/andrk774/socialnet/actions/runs/49000717054) | Нет | Нет |
+| [#31](https://github.com/andrk774/socialnet/pull/31) | Общий поиск важных и Android | `0326605` | [в очереди](https://github.com/andrk774/socialnet/actions/runs/49000719425) | [идёт](https://github.com/andrk774/socialnet/actions/runs/49000720672) | Нет | Нет |
+| [#32](https://github.com/andrk774/socialnet/pull/32) | Темы с ответами | `8513a64` | [в очереди](https://github.com/andrk774/socialnet/actions/runs/49000716753) | [успешно](https://github.com/andrk774/socialnet/actions/runs/49000716728) | Нет | Нет |
+| [#33](https://github.com/andrk774/socialnet/pull/33) | Закрепления на стене | `0e04cab` | [в очереди](https://github.com/andrk774/socialnet/actions/runs/49000717123) | [успешно](https://github.com/andrk774/socialnet/actions/runs/49000717152) | Нет | Нет |
+| [#34](https://github.com/andrk774/socialnet/pull/34) | Совместные альбомы | `34dfd24` | [в очереди](https://github.com/andrk774/socialnet/actions/runs/49000718428) | [успешно](https://github.com/andrk774/socialnet/actions/runs/49000718401) | Нет | Нет |
+| [#35](https://github.com/andrk774/socialnet/pull/35) | Календарь и напоминания | `0238004` | [в очереди](https://github.com/andrk774/socialnet/actions/runs/49000719516) | [успешно](https://github.com/andrk774/socialnet/actions/runs/49000719508) | Нет | Нет |
+| [#36](https://github.com/andrk774/socialnet/pull/36) | Маршруты и общий отчёт | `eb4186d` | [в очереди](https://github.com/andrk774/socialnet/actions/runs/49000718143) | [успешно](https://github.com/andrk774/socialnet/actions/runs/49000718087) | Нет | Нет |
+| [#37](https://github.com/andrk774/socialnet/pull/37) | Поиск и ответы по источникам | `032900d` | [в очереди](https://github.com/andrk774/socialnet/actions/runs/49000716398) | [идёт](https://github.com/andrk774/socialnet/actions/runs/49000716335) | Нет | Нет |
+| [#38](https://github.com/andrk774/socialnet/pull/38) | Настройки рекомендаций | `f83e25c` | [в очереди](https://github.com/andrk774/socialnet/actions/runs/49000718133) | [успешно](https://github.com/andrk774/socialnet/actions/runs/49000718084) | Нет | Нет |
+| [#39](https://github.com/andrk774/socialnet/pull/39) | Сквозная проверка | `ebd5281` | [в очереди](https://github.com/andrk774/socialnet/actions/runs/49001199940) | [в очереди](https://github.com/andrk774/socialnet/actions/runs/49001200011) | Нет | Нет |
+<!-- socialnet-checks-end -->
