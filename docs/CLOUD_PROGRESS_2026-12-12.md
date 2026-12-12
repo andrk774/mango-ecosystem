@@ -199,3 +199,13 @@ web. Тест считывал старые отметки во время пе�
 1b04e53 с ожиданием записи localStorage. Три запуска Chromium с подставными
 API и WebSocket (1280/390) прошли. Повторные проверки GitHub запущены.
 Оба PR открыты. Установки и проверки Galaxy не было.
+
+### Реакции, [SocialNet #29](https://github.com/andrk774/socialnet/pull/29) поверх #28
+
+ff27a88. Реализованы API, миграция 0122, события, веб-счётчики, участники,
+смена и удаление реакции, ru/en. Локально прошли TestMessageReactions,
+TestMessageStars и TestMessageForwardAttachments на socialnet_test, каталог,
+TypeScript, bundle, аудит API и сравнение VK. Шесть сценариев Chromium
+с подставным API прошли после уточнения проверки множественного выбора фото.
+#29 опубликован, итог CI ещё не получен. В #28 VK regression уже успешна.
+Не объединено, на сервер не установлено. Android и Galaxy не проверялись.
