@@ -12,7 +12,11 @@ document.querySelectorAll('.store-download').forEach(link=>{
   try{
    const response=await fetch(link.href,{signal:controller.signal});if(!response.ok)throw Error('Не удалось скачать файл. Попробуйте ещё раз.');
    const total=Number(response.headers.get('Content-Length'));
-   if(!Number.isFinite(total)||total<=0||total>256*1024*1024||!response.body)throw Error('Не удалось определить размер файла.');
+   if(!Number.isFinite(total)||total<=0||!response.body)throw Error('Не удалось определить размер файла.');
+   if(total>64*1024*1024){
+    await response.body.cancel();
+    state('success','Скачать ещё раз');status.textContent='Сохранение через браузер';location.assign(link.href);return;
+   }
    const reader=response.body.getReader(),parts=[];let received=0,last=-1;
    state('downloading','Скачивание · 0%');
    for(;;){
