@@ -2,6 +2,8 @@
 
 **[Следующие изменения в PR](#new-apps)**
 
+**[Следующие изменения в PR](#new-apps)**
+
 **[Выпуск SocialNet на рабочем сервере](#socialnet-release)** · PR #27–39 объединены. Ниже сохранена история разработки.
 
 Пользователь выбрал три направления: удобное общение, живые сообщества и
@@ -285,8 +287,8 @@ GitHub подтвердил последовательное слияние #27�
 | --- | --- | --- | --- |
 | [mango-ecosystem #15](https://github.com/andrk774/mango-ecosystem/pull/15) | 3e6fdf1 | [Portal checks · success](https://github.com/andrk774/mango-ecosystem/actions/runs/49009492711) | Открыт |
 | [socialnet #40](https://github.com/andrk774/socialnet/pull/40) | 8be88b6 | [CI · success](https://github.com/andrk774/socialnet/actions/runs/49009514858) | Открыт |
-| [socialnet #41](https://github.com/andrk774/socialnet/pull/41) | ce1cdb6 | [CI · in_progress](https://github.com/andrk774/socialnet/actions/runs/49010413076), [VK music transfer regression · success](https://github.com/andrk774/socialnet/actions/runs/49010413053) | Открыт |
-| [cloudbox #20](https://github.com/andrk774/cloudbox/pull/20) | b3969c0 | [CI · in_progress](https://github.com/andrk774/cloudbox/actions/runs/49010431241), [Mobile · in_progress](https://github.com/andrk774/cloudbox/actions/runs/49010431259) | Открыт |
+| [socialnet #41](https://github.com/andrk774/socialnet/pull/41) | ce1cdb6 | [VK music transfer regression · success](https://github.com/andrk774/socialnet/actions/runs/49010413053), [CI · success](https://github.com/andrk774/socialnet/actions/runs/49010413076) | Открыт |
+| [cloudbox #20](https://github.com/andrk774/cloudbox/pull/20) | b3969c0 | [CI · success](https://github.com/andrk774/cloudbox/actions/runs/49010431241), [Mobile · success](https://github.com/andrk774/cloudbox/actions/runs/49010431259) | Открыт |
 | [mango-messenger #22](https://github.com/andrk774/mango-messenger/pull/22) | 0ba007b | Нет запуска | Открыт |
 
 - SocialNet #41. Поиск по словам, группам понятий ru/en и общему контексту
