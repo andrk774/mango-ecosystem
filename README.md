@@ -1,5 +1,9 @@
 # Mango Ecosystem
 
+**12 декабря:** восстановлены 17 развёртываний изолированного K3s-стенда,
+установлено управление ClamAV и проверены Forms, Docs AI, MP4 и отдельный поиск.
+[Фактические результаты и незакрытые границы](docs/OPERATIONS_2026-12-12.md).
+
 **Антивирус вложений:** [настройка общего ClamAV](infra/antivirus/README.md)
 и [результаты включения в Messenger, SocialNet и CloudBox](docs/ANTIVIRUS_2026-12-11.md).
 
