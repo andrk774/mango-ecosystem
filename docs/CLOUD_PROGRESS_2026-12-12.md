@@ -243,3 +243,10 @@ PR открыт, результат CI ожидается. Не объедине
 Локально прошли TestWallPins, TestPostAudience и TestCommunitiesRBAC на socialnet_test, каталог, TypeScript, bundle и аудит API.
 PR открыт, результат CI ожидается. Не объединено, не установлено.
 Браузер, нативный клиент и Galaxy для этапа не проверялись. CI и VK regression #28 на 1b04e53 успешны.
+
+### Совместные альбомы, [SocialNet #34](https://github.com/andrk774/socialnet/pull/34) поверх #33
+
+0cdeca5. Участники, вклад автора, права на подпись и удаление, отзыв доступа, история и веб ru/en.
+Локально прошли TestSharedAlbums, TestPhotoLibrary и TestMessagePhotosStayOutOfLibrary на socialnet_test, каталог, TypeScript, bundle и аудит API.
+PR открыт, результат CI ожидается. Не объединено, не установлено.
+Браузер, нативный клиент и Galaxy для этапа не проверялись. Личные фото не публикуются автоматически.
