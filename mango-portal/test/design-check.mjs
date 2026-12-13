@@ -7,13 +7,13 @@ const baseDir=new URL('../',import.meta.url);
 const server=http.createServer((req,res)=>{
  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'");
  const u=new URL(req.url,'http://localhost');
- const assets={'/style.css':'text/css','/store.css':'text/css','/store.js':'text/javascript','/favicon.svg':'image/svg+xml'};
+ const assets={'/catalog.js':'text/javascript','/style.css':'text/css','/store.css':'text/css','/store.js':'text/javascript','/favicon.svg':'image/svg+xml'};
  if(assets[u.pathname]){res.setHeader('Content-Type',assets[u.pathname]);res.end(fs.readFileSync(new URL('public'+u.pathname,baseDir)));return}
  res.setHeader('Content-Type',u.pathname==='/style.css'?'text/css':'text/html; charset=utf-8');
  res.end(u.pathname==='/style.css'?fs.readFileSync(new URL('public/style.css',baseDir)):page(u.searchParams.has('signed')?{name:'<Admin & Mango>'}:null,'test-csrf',{path:u.pathname,lang:u.searchParams.get('lang')}));
 }).listen(0,'127.0.0.1');
 await new Promise(r=>server.once('listening',r));
-const browser=await chromium.launch({channel:'chrome',headless:true});
+const browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:'chrome'}),headless:true});
 const errors=[];
 try{
  for(const width of [320,390,768,1024,1440]){

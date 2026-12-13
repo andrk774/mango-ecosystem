@@ -85,7 +85,7 @@ const server = http.createServer(async (req,res)=>{
     if(url.pathname==='/health/ready'){await redis.ping();return send(res,200,'ok','text/plain');}
     if(['/favicon.svg','/favicon.ico'].includes(url.pathname)&&req.method==='GET')return send(res,200,readFileSync(new URL(consoleMode?'../public/mango-id.svg':'../public/favicon.svg',import.meta.url),'utf8'),'image/svg+xml');
     if(url.pathname==='/style.css'&&req.method==='GET')return send(res,200,readFileSync(new URL('../public/style.css',import.meta.url),'utf8'),'text/css');
-    const storeAssets={'/store.css':'text/css','/store.js':'text/javascript','/store-admin.js':'text/javascript','/configuration.css':'text/css','/configuration.js':'text/javascript','/admin-console.css':'text/css','/ops.css':'text/css','/antivirus.css':'text/css'};
+    const storeAssets={'/catalog.js':'text/javascript','/store.css':'text/css','/store.js':'text/javascript','/store-admin.js':'text/javascript','/configuration.css':'text/css','/configuration.js':'text/javascript','/admin-console.css':'text/css','/ops.css':'text/css','/antivirus.css':'text/css'};
     if(storeAssets[url.pathname]&&req.method==='GET')return send(res,200,readFileSync(new URL('../public'+url.pathname,import.meta.url),'utf8'),storeAssets[url.pathname]);
     const labAssets={'/lab.css':'text/css','/lab-client.js':'text/javascript','/lab-agent-guide.txt':'text/plain; charset=utf-8'};
     if(labAssets[url.pathname]&&req.method==='GET')return send(res,200,readFileSync(new URL('../public'+url.pathname,import.meta.url),'utf8'),labAssets[url.pathname]);
