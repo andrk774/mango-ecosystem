@@ -8,7 +8,7 @@ export const ideaStates={
 export const productIdeas={
  socialnet:[
   ['partial','Персональный помощник и подбор событий','Personal assistance and event suggestions'],
-  ['idea','Шаблоны сообществ для клубов, школ и компаний','Community templates for clubs, schools and companies'],
+  ['module','Шаблоны сообществ для клубов, школ и компаний в веб-версии','Community templates for clubs, schools and companies on the web'],
   ['partial','Маркетплейс с товарами, услугами и отзывами','Marketplace with goods, services and reviews'],
   ['partial','Совместные путешествия и распределение расходов','Group travel and shared expenses'],
   ['partial','Интерактивная карта маршрутов, друзей и событий','Interactive map of routes, friends and events'],
@@ -88,7 +88,7 @@ export const productIdeas={
 
 export const releaseNotes={
  messenger:['Итоги обсуждения, создание задачи и проверка настроек сервера','Discussion notes, tasks and server configuration checks'],
- socialnet:["На сайте доступны подборка материалов похода и мастер настройки. Обновлены мобильные клипы. Администратор может отправлять почтовые копии уведомлений и требовать смену пароля. Обновление Android с корзиной и жалобами ещё не опубликовано.", "The website includes trip resources, a setup wizard and improved mobile clips. Admins can send email copies of notifications and require password changes. The Android update with message recovery and reporting has not been published yet."],
+ socialnet:["При создании сообщества на сайте можно выбрать шаблон с описанием и двумя темами. Обе темы можно посмотреть до публикации. Первая закрепляется автоматически. Администратор может отправлять почтовые копии уведомлений и требовать смену пароля. Обновление Android с корзиной и жалобами ещё не опубликовано.", "On the web, community templates include a description and two discussions. Preview them before posting. The first is pinned automatically. Admins can send email copies of notifications and require password changes. The Android update with message recovery and reporting has not been published yet."],
  cloudbox:['Сравнение текста версий, поиск одинаковых файлов и проверка настроек входа и ИИ','Text comparison between revisions, duplicate files and a sign-in and AI checklist'],
  store:["На портале снято ограничение в 256 МиБ для загрузки APK. Для публикации нужны свободное место и проверка файла. Версии доступных приложений указаны в каталоге Android.", "The portal no longer limits APK uploads to 256 MiB. Publishing requires free space and file scanning. See the Android catalog for available app versions."],
  rag:["Поиск внутри PDF и DOCX, проверка цитат и оценка стоимости запросов в SocialNet.", "SocialNet supports PDF and DOCX search, citation checks and query cost estimates."]

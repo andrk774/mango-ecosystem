@@ -45,9 +45,13 @@ try{
   await p.selectOption('[name=scope]','open');assert.equal(await visible(),8);
   await p.selectOption('[name=scope]','ideas');
   assert.equal(await p.locator('.catalog-ideas li:visible').count(),62);
+  const messengerIdeas=await p.locator('#product-messenger [data-idea]:visible').allInnerTexts();
+  assert.equal(messengerIdeas.length,8);
+  assert.ok(messengerIdeas.every(text=>text.trim().length>12));
   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await p.selectOption('[name=scope]','idea-module');
-  assert.equal(await p.locator('.catalog-ideas li:visible').count(),5);
+  assert.equal(await p.locator('.catalog-ideas li:visible').count(),6);
+  await p.locator('#product-socialnet [data-idea=module]').filter({hasText:lang==='ru'?'Шаблоны сообществ':'Community templates'}).waitFor();
   assert.equal(await p.locator('[data-idea=idea]:visible').count(),0);
   assert.deepEqual(errors,[]);
   console.log(lang,width,'OK');
