@@ -67,6 +67,35 @@ export function createStore({directory,owners,origin,updateOrigin='https://socia
  async function catalog(){const d=await load();return {enabled:d.enabled,apps:d.enabled?d.apps.filter(a=>a.published).map(publicApp):[]}}
  const json=(res,status,value)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(value))};
  async function smallBody(req){let s='';for await(const c of req){s+=c;if(Buffer.byteLength(s)>8192)throw error(413,'Запрос слишком большой.')}try{return JSON.parse(s)}catch{throw error(400,'Некорректный запрос.')}}
+ async function sendApk(req,res,app,attachment=false){
+  const file=join(files,app.sha256+'.apk');
+  const size=(await stat(file)).size;
+  if(size!==app.size||size<1)throw error(503,'Файл обновления временно недоступен.');
+  const tag='"'+app.sha256+'"';
+  let start=0,end=size-1,status=200;
+  if(req.headers.range&&(!req.headers['if-range']||req.headers['if-range']===tag)){
+   const match=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
+   if(match?.[1]){
+    start=Number(match[1]);
+    if(match[2])end=Math.min(Number(match[2]),end);
+   }else if(match?.[2]){
+    start=Math.max(0,size-Number(match[2]));
+   }else start=size;
+   if(start>end){
+    res.writeHead(416,{'Content-Range':'bytes */'+size,'Accept-Ranges':'bytes','Cache-Control':'no-store'});
+    res.end();return true;
+   }
+   status=206;
+  }
+  res.writeHead(status,{
+   'Content-Type':'application/vnd.android.package-archive','Content-Length':end-start+1,
+   'Accept-Ranges':'bytes','ETag':tag,'Cache-Control':'private, no-store',
+   ...(attachment?{'Content-Disposition':'attachment; filename="'+app.id+'-'+app.sha256.slice(0,10)+'.apk"'}:{}),
+   ...(status===206?{'Content-Range':`bytes ${start}-${end}/${size}`}:{})
+  });
+  if(req.method==='HEAD')res.end();else await pipeline(createReadStream(file,{start,end}),res);
+  return true;
+ }
  async function route(req,res,url,session){
   const path=url.pathname;
   if(!['/admin/apps','/api/apps','/api/apps/admin','/api/apps/admin/settings','/api/apps/admin/upload','/api/apps/admin/delete'].includes(path)&&!path.startsWith('/apps/download/')&&!path.startsWith('/static/downloads/android/'))return false;
@@ -77,20 +106,14 @@ export function createStore({directory,owners,origin,updateOrigin='https://socia
      res.setHeader('Cache-Control','no-store');json(res,200,{packageName:app.android.packageName,versionCode:app.android.versionCode,versionName:app.android.versionName,minSdk:app.android.minSdk,size:app.size,sha256:app.sha256,notes:app.description,url:updateOrigin+'/static/downloads/android/'+app.sha256+'.apk'});return true}
     const match=/^\/static\/downloads\/android\/([a-f0-9]{64})\.apk$/.exec(path);
     const app=match&&Object.values(data.updates||{}).find(a=>a.sha256===match[1]);if(!app)throw error(404,'Обновление не найдено.');
-    const file=join(files,app.sha256+'.apk');res.writeHead(200,{'Content-Type':'application/vnd.android.package-archive','Content-Length':app.size,'Cache-Control':'no-store'});
-    if(req.method==='HEAD')res.end();else await pipeline(createReadStream(file),res);return true;
+    return await sendApk(req,res,app);
    }
    if(path==='/api/apps'&&req.method==='GET'){json(res,200,await catalog());return true}
    if(path.startsWith('/apps/download/')&&['GET','HEAD'].includes(req.method)){
     const match=/^\/apps\/download\/([a-z][a-z0-9-]{1,39})\/([a-f0-9]{64})\.apk$/.exec(path);
     const d=await load(),app=match&&d.apps.find(a=>a.id===match[1]&&a.sha256===match[2]&&a.published);
     if(!app)throw error(404,'Приложение не найдено.');
-    const file=join(files,app.sha256+'.apk');const size=(await stat(file)).size;
-    let start=0,end=size-1,status=200;
-    if(req.headers.range){const m=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range);if(!m||Number(m[1])>=size||(m[2]&&Number(m[2])<Number(m[1]))){res.writeHead(416,{'Content-Range':'bytes */'+size});res.end();return true}start=Number(m[1]);end=m[2]?Math.min(Number(m[2]),size-1):size-1;status=206}
-    res.writeHead(status,{'Content-Type':'application/vnd.android.package-archive','Content-Length':end-start+1,'Content-Disposition':'attachment; filename="'+app.id+'-'+app.sha256.slice(0,10)+'.apk"','Accept-Ranges':'bytes','Cache-Control':'private, no-store',...(status===206?{'Content-Range':`bytes ${start}-${end}/${size}`}:{})});
-    if(req.method==='HEAD')res.end();else await pipeline(createReadStream(file,{start,end}),res);
-    return true;
+    return await sendApk(req,res,app,true);
    }
    const access=opsAccess(session,owners);
    if(access!==200){if(access===303&&path==='/admin/apps'){res.writeHead(303,{Location:'/login?next=/admin/apps'});res.end()}else json(res,access===303?401:403,{error:'Доступ только администратору каталога.'});return true}
