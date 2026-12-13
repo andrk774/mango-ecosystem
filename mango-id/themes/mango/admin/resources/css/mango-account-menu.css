@@ -1,0 +1,54 @@
+/* Keycloak 26.8 positions the account menu relative to the end of its toggle.
+   Keep the toggle at the outside edge even when the help action is hidden. */
+@media (max-width: 767px) {
+  .pf-v5-c-masthead[data-testid="page-header"] {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+    min-height: 68px;
+    padding: 10px 12px;
+  }
+  .pf-v5-c-masthead .pf-v5-c-masthead__brand {
+    min-width: 0;
+    margin-inline: 0;
+    flex: 1 1 auto;
+  }
+  .pf-v5-c-masthead .keycloak__pageheader_brand {
+    width: min(175px, 100%) !important;
+    object-fit: contain;
+    object-position: left center;
+  }
+  .pf-v5-c-masthead .pf-v5-c-masthead__content {
+    width: auto;
+    flex: 0 0 auto;
+  }
+  .pf-v5-c-masthead .pf-v5-c-toolbar {
+    padding-block: 0;
+  }
+  .pf-v5-c-masthead .pf-v5-c-toolbar__content-section {
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+  }
+  .pf-v5-c-masthead .pf-v5-c-toolbar__item {
+    margin-inline: 0;
+  }
+  .pf-v5-c-masthead .pf-v5-c-toolbar__item.pf-m-hidden-on-md {
+    order: 1;
+  }
+  .pf-v5-c-masthead [data-testid="options-kebab"] {
+    width: min(19rem, calc(100vw - 24px));
+  }
+  .pf-v5-c-masthead [data-testid="options-kebab"] .pf-v5-c-menu__content {
+    max-height: calc(100vh - 5.5rem - 8px);
+    max-height: calc(100dvh - 5.5rem - 8px);
+    overflow-y: auto;
+  }
+  .pf-v5-c-masthead [data-testid="options-kebab"] .pf-v5-c-menu__item {
+    width: calc(100% - 8px);
+  }
+  .pf-v5-c-masthead [data-testid="options-kebab"] .pf-v5-c-menu__item-text {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
