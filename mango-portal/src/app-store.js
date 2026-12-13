@@ -122,7 +122,8 @@ export function createStore({directory,owners,origin,updateOrigin='https://socia
      const f=await open(tmp,'wx',0o600);
      try{
       for await(const chunk of req){size+=chunk.length;if(size>available)throw error(413,'Хранилище APK заполнено. Удалите ненужный выпуск.');h.update(chunk);await f.writeFile(chunk)}
-      await f.sync();await f.close();await scan(tmp);const android=await inspectApk(tmp,{details:true});
+      // APK archives need the daemon's 180-second scan budget plus transfer/queue time.
+      await f.sync();await f.close();await scan(tmp,{timeout:240000});const android=await inspectApk(tmp,{details:true});
       const sha256=h.digest('hex'),previous=data.apps.find(a=>a.id===m.id);
       const app={...m,android,version:android.versionName||m.version,size,sha256,updatedAt:new Date().toISOString()};
       if(!app.version)throw error(400,'Укажите версию: в APK она задана ссылкой на ресурс.');
