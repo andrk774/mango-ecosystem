@@ -1,5 +1,21 @@
 # Продолжение Mango в Cloud 12 декабря 2026
 
+## Интерфейсы приложений и проверка изменений · 13 декабря 2026
+
+В README четырёх проектов обновлены инструкции и снимки экранов. Для демонстрации использованы локальные сборки с тестовыми данными. Хронология прежних выпусков сохранена в PROJECT_HISTORY.md каждого репозитория. Исторические названия и пути обновлены в текущих версиях файлов. История Git сохранена.
+
+| Проект | Реализовано и опубликовано | Проверено локально | Проверки GitHub и объединение |
+| --- | --- | --- | --- |
+| Mango Lab | [#31](https://github.com/andrk774/mango-ecosystem/pull/31) — живой экран с возвратом к снимкам, фильтрация журнала по приложению, группы, роли и бронирование | 38 тестов, отдельный Redis, синтетическое видео FFmpeg, Chromium с имитацией агента | [Portal checks](https://github.com/andrk774/mango-ecosystem/actions/runs/49150726779) прошли, объединено в 180adfa |
+| CloudBox | [#23](https://github.com/andrk774/cloudbox/pull/23) — README, архив, снимки файлов на компьютере и телефоне | Проверка ссылок и изображений, Chromium с тестовым API | [CI](https://github.com/andrk774/cloudbox/actions/runs/49153399691) прошёл, объединено в d4f49cd |
+| SocialNet | [#58](https://github.com/andrk774/socialnet/pull/58) — [генератор стикеров для комментариев](https://github.com/andrk774/socialnet/blob/master/docs/COMMENT_STICKERS.md) | 4 теста Go с отдельной PostgreSQL, Chromium с тестовым API при ширине 320, 390 и 1024 пикселя | [CI](https://github.com/andrk774/socialnet/actions/runs/49150135132) прошёл, объединено в 7357938 |
+| SocialNet | [#59](https://github.com/andrk774/socialnet/pull/59) — перенос старых отчётов, обновление путей в инструментах и документации | Сборка веб-клиента, проверки API, 174 теста инструментов переноса и 142 модульных теста Android. Контрольные суммы двух комплектов для подписи проверены | [CI](https://github.com/andrk774/socialnet/actions/runs/49151956905) и обе дополнительные проверки прошли, объединено в 5959d5e |
+| Messenger | [#24](https://github.com/andrk774/mango-messenger/pull/24) — [архивный обзор](https://github.com/andrk774/mango-messenger/blob/main/docs/MESSENGER_MVP_REVIEW.md). [#25](https://github.com/andrk774/mango-messenger/pull/25) — [выбор тона ответа и история исполнителей](https://github.com/andrk774/mango-messenger/blob/main/docs/TASKS_AND_REPLIES.md) в вебе и на Android | 44 серверных теста с отдельной PostgreSQL, 95 тестов модулей приложения и сети Android, OpenAPI и сценарии Chromium с тестовым API | Запусков GitHub Actions для этих изменений нет. Объединены в 25fbe3f и d62239a |
+| Messenger | [#26](https://github.com/andrk774/mango-messenger/pull/26) — проверка перехода с главной страницы, вложений, голосовых сообщений и досок | Общий сценарий браузера с тестовым API прошёл с локальными и собранными ресурсами. Отдельно повторены тесты тона ответа и истории задач | Нет запуска GitHub Actions. Объединено в f7bc664 |
+| SocialNet | [#60](https://github.com/andrk774/socialnet/pull/60) — [история общего поиска](https://github.com/andrk774/socialnet/blob/master/docs/SEARCH_HISTORY.md) по выбору пользователя, служебный просмотр с основанием и журналом | 5 тестов Go с отдельной PostgreSQL 17, сборка веб-клиента, OpenAPI. В Chromium с тестовым API проверены форма, смена пользователя и закрытие просмотра. Проверены экраны 320, 390, 980 и 1024 пикселя | [21 задание CI](https://github.com/andrk774/socialnet/actions/runs/49154929285) и [проверка переноса музыки](https://github.com/andrk774/socialnet/actions/runs/49154929255) прошли. Объединено в 58184bf |
+
+**Установка и приёмка.** Эти изменения не развёртывались на рабочем сервере. Для истории поиска понадобится миграция 0133. До установки изменения доступны только в исходниках и локальных сборках. Реальные поисковые запросы не запрашивались. Внешние ИИ-провайдеры и физический телефон в этих проверках не использовались. Тестовый и релизный комплекты SocialNet 0.2.8 (23) оставлены локально без подписи и публикации.
+
 ## Жалобы, корзина и обязательная смена пароля · 13 декабря 2026
 
 - [SocialNet #43](https://github.com/andrk774/socialnet/pull/43) — сервер, OpenAPI, веб-интерфейс и переводы ru/en. [Описание API](https://github.com/andrk774/socialnet/blob/feat/owner-recovery/docs/OWNER_RECOVERY.md). В первом запуске CI обнаружены устаревшее сравнение API и ошибка ограничения для жалоб без фрагмента. Исправлены в 09caeca. Общий браузерный тест выявил пропуск предупреждения о недоступности текущего пароля. Подсказка восстановлена на двух языках в 64646bf. Оба браузерных сценария прошли локально без изменения общего теста.
@@ -7,7 +23,7 @@
 - Локально прошли веб-сборка, проверка сравнения API и выбранные тесты Go с детектором гонок на отдельной PostgreSQL с C.UTF-8. Проверены жалобы с согласием и без него, обычная жалоба на трек, чужая и просроченная корзина, восстановление текста, зашифрованного сообщения и фото, завершение сеанса и смена пароля. Истечение срока смоделировано в тестовой базе. Антивирус отключался только в тестовой среде.
 - Chromium работал с локальным HTTP-сервером приложения, тестовыми аккаунтами и почтой в памяти. Android прошёл 114 модульных тестов и assembleDebug. Galaxy и внешний SMTP не проверялись.
 
-Успешны [CI #43](https://github.com/andrk774/socialnet/actions/runs/49078321411), [перенос музыки VK](https://github.com/andrk774/socialnet/actions/runs/49078321408) и [CI #44](https://github.com/andrk774/socialnet/actions/runs/49077810962). PR #43 и #44 объединены в master, документация #19 объединена в main.
+Успешны [CI #43](https://github.com/andrk774/socialnet/actions/runs/49078321411), [перенос музыки](https://github.com/andrk774/socialnet/actions/runs/49078321408) и [CI #44](https://github.com/andrk774/socialnet/actions/runs/49077810962). PR #43 и #44 объединены в master, документация #19 объединена в main.
 
 Сервер и веб [1914c2c](https://github.com/andrk774/socialnet/commit/1914c2c2911d64e9332f3cf35c9edebbda7378df) установлены на основном сервере в Docker Compose. Проверены миграция 0129, обе таблицы и два новых столбца. API healthy, worker и search-indexer запущены. Хеш /api во всех трёх контейнерах совпал со сборкой. С сервера по HTTPS получены status ok от /health, главная страница и bundle.js с ожидаемым SHA-256. Корзина без авторизации вернула 401. Kubernetes и Android на устройствах не обновлялись. Реальные учётные записи для проверок не использовались.
 
@@ -28,7 +44,7 @@
 
 Для тестов CloudBox использована конфигурация CI с отключённым сканированием только в локальном тестовом процессе. Настройки антивируса рабочего сервера не менялись. Мастера проверяют сохранённые параметры. Установка с нуля, переключение режима входа и испытания на Galaxy не проводились.
 
-SocialNet #42 объединён после CI и регрессии переноса музыки VK. CloudBox #21 прошёл CI и Mobile, зависимый #22 прошёл CI и переведён на main после объединения #21. Оба объединены. На рабочем сервере установлены веб-сборка SocialNet с мастером и CloudBox с поиском копий и мастером. Все пять контейнеров прошли проверку готовности. В публичных веб-сборках проверено наличие кода мастеров и отчёта CloudBox. Операции в сеансах реальных пользователей не выполнялись.
+SocialNet #42 объединён после CI и регрессии переноса музыки. CloudBox #21 прошёл CI и Mobile, зависимый #22 прошёл CI и переведён на main после объединения #21. Оба объединены. На рабочем сервере установлены веб-сборка SocialNet с мастером и CloudBox с поиском копий и мастером. Все пять контейнеров прошли проверку готовности. В публичных веб-сборках проверено наличие кода мастеров и отчёта CloudBox. Операции в сеансах реальных пользователей не выполнялись.
 
 Android SocialNet #40 после объединения. Оба теста UpdatePolicyTest прошли, assembleRelease собрал неподписанный APK 0.2.5 (versionCode 20). Подпись и публикация не выполнялись. В публичном канале на момент сверки 0.2.4 (код 6). На Galaxy не проверено.
 
@@ -54,7 +70,7 @@ Android SocialNet #40 после объединения. Оба теста Updat
 | --- | --- | --- |
 | mango-ecosystem | `e7940d6` | PR #13 объединён |
 | mango-messenger | `1cd6108` | PR #18 объединён, для его head GitHub не вернул workflow runs |
-| socialnet | `7ed46ce` | PR #24 объединён, CI и VK music regression успешны для `b557157` |
+| socialnet | `7ed46ce` | PR #24 объединён, CI и Music transfer regression успешны для `b557157` |
 | cloudbox | `a21e580` | PR #18 объединён, CI успешен для `f8c3789` |
 
 Сведения об установленном предыдущем выпуске в документе передачи работы
@@ -69,13 +85,13 @@ Android SocialNet #40 после объединения. Оба теста Updat
 | [SocialNet #25](https://github.com/andrk774/socialnet/pull/25), `a7dd9ab` | 23 записи ru/en для настроек защиты, внешнего сервиса входа и резервных кодов, обновлённый bundle | TypeScript, bundle, Go build, четыре браузерных сценария локализации, три выбранных Go-теста | PR объединён, master `b66ed7f` | На рабочий сервер не устанавливалось |
 | [Messenger #20](https://github.com/andrk774/mango-messenger/pull/20), `206d778` | Повтор заявки с пустым description использует нормализацию TaskService, документация уточнена | Два сбоя подтверждены до исправления, шесть тестов прошли после него без пропусков, штатная installDist и проверка происхождения WASM | Ветка и открытый PR, основанный на #19 | Дистрибутив собран локально, на рабочий сервер не устанавливался |
 | [Messenger #21](https://github.com/andrk774/mango-messenger/pull/21), `4ae54f2` | Пять операций Kanban, шесть команд, конкретные схемы и примеры. Устранены YAML aliases, Forms включён только в тестовом JVM | 102 операции, 160 примеров, 47 маршрутов. Полная Gradle test-задача успешна, отчёты содержат 322 теста без ошибок и пропусков | Открытый PR поверх #20 | На рабочий сервер не устанавливалось |
-| [SocialNet #26](https://github.com/andrk774/socialnet/pull/26), `a91a5c8` | 64 записи ru/en для согласований, заявок и подключения событий с сохранением черновиков | TypeScript, bundle, каталог, шесть браузерных сценариев. GitHub CI #101 и VK regression #112 успешны | PR объединён, master `27b73e8` | На рабочий сервер в этой сессии не устанавливалось |
+| [SocialNet #26](https://github.com/andrk774/socialnet/pull/26), `a91a5c8` | 64 записи ru/en для согласований, заявок и подключения событий с сохранением черновиков | TypeScript, bundle, каталог, шесть браузерных сценариев. GitHub CI #101 и Music transfer regression #112 успешны | PR объединён, master `27b73e8` | На рабочий сервер в этой сессии не устанавливалось |
 | [CloudBox #19](https://github.com/andrk774/cloudbox/pull/19), `7c28472` | Переносы таблиц по выбранным строкам, подписи продолжения и повтор объединённых заголовков, форма и API | docformat с race, go vet, сборка, API, браузер 1280/390, два PDF в 11/10 страниц с визуальным просмотром продолжений | Открытый PR, CI #52 успешно завершён | Собрано локально, на рабочий сервер не устанавливалось |
 | Облачная подготовка | Install script, Start skill, отдельные кеши и PostgreSQL | Повторный запуск Install и Start в текущей среде, проверка синтаксиса | [Открытый PR #14](https://github.com/andrk774/mango-ecosystem/pull/14) | Инструменты и тестовая БД установлены в текущем облаке. Новая среда опубликована пользователем, сведения ниже |
 
 Для SocialNet `a7dd9ab` GitHub подтвердил успешное завершение
 [CI #99](https://github.com/andrk774/socialnet/actions/runs/48973953290) и
-[VK music regression #109](https://github.com/andrk774/socialnet/actions/runs/48973953317).
+[Music transfer regression #109](https://github.com/andrk774/socialnet/actions/runs/48973953317).
 Это CI в изолированных runner, включая задание с именем prod.
 Проверкой рабочего сервера это не является.
 
@@ -166,7 +182,7 @@ SocialNet проверен новым браузерным тестом сохр
 согласующих, расписания, текстов заявок/решения и одноразового ключа при ru/en.
 Прошли существующий workflow-тест и четыре других сценария локализации.
 [CI #101](https://github.com/andrk774/socialnet/actions/runs/48990067360) и
-[VK regression #112](https://github.com/andrk774/socialnet/actions/runs/48990067362)
+[Music transfer regression #112](https://github.com/andrk774/socialnet/actions/runs/48990067362)
 успешны для `a91a5c8`. Проверка задания prod в CI не является проверкой сайта.
 
 CloudBox принимает места разбиения таблицы, выбранные автором. Разрывы через
@@ -205,10 +221,10 @@ SSH, ответ хоста nsk-1-vm-glek, exit 0. Это результат пр
 Ключ/порт SSH не менялись. Прежний Connection refused не объявляется текущим
 состоянием новой опубликованной среды.
 
-## Сравнение с VK
+## Сравнение функций платформ
 
-[Актуальный список функциональных пробелов SocialNet](SOCIALNET_VK_GAPS_2026-12-12.md)
-сверен с master `27b73e8`, официальной схемой и публичными материалами VK.
+[Список функциональных пробелов SocialNet на 12 декабря](SOCIALNET_FEATURE_GAPS_2026-12-12.md)
+сверен с master `27b73e8`, официальной схемой API и публикациями команды разработки.
 Исправлены устаревшие утверждения о пересылке Android, истории чатов,
 субтитрах, эфире, Testers/Crowd и Bug Tracker. Список описывает исходники,
 публикация и установка учитываются отдельно.
@@ -229,16 +245,16 @@ SSH, ответ хоста nsk-1-vm-glek, exit 0. Это результат пр
 Порядок принятия: #27 → #28. Нативный Android важных сообщений, общий экран
 поиска по ним и полная локализация остаются отдельными задачами. Общая таблица
 API после #28 содержит 625 HTTP-операций и 170 маршрутов для API-токенов;
-её проверка не подтверждает функциональное равенство VK.
+автоматическая сверка таблицы проверяет наличие маршрутов. Полноту сценариев проверяют отдельно.
 
-Первый VK music regression #115 для #28 остановился на `scripts/audit_api_contracts.py --check`:
+Первый Music transfer regression #115 для #28 остановился на `scripts/audit_api_contracts.py --check`:
 устарела `docs/reference/api-token-routes.md`. В `4ace118` таблица обновлена,
 проверка прошла локально и добавлена в основной CI. Это исправление конкретного
 пропуска генерации; успешное завершение нового workflow пока не заявлено.
 
 ### Повторная проверка #27 и #28
 
-#27 открыт, CI успешен. В #28 на 4ace118 проверка VK прошла, в CI упал только
+#27 открыт, CI успешен. В #28 на 4ace118 проверка переноса музыки прошла, в CI упал только
 web. Тест считывал старые отметки во время переноса. В #28 опубликован
 1b04e53 с ожиданием записи localStorage. Три запуска Chromium с подставными
 API и WebSocket (1280/390) прошли. Повторные проверки GitHub запущены.
@@ -249,9 +265,9 @@ API и WebSocket (1280/390) прошли. Повторные проверки Gi
 ff27a88. Реализованы API, миграция 0122, события, веб-счётчики, участники,
 смена и удаление реакции, ru/en. Локально прошли TestMessageReactions,
 TestMessageStars и TestMessageForwardAttachments на socialnet_test, каталог,
-TypeScript, bundle, аудит API и сравнение VK. Шесть сценариев Chromium
+TypeScript, bundle, аудит API и сравнение функций. Шесть сценариев Chromium
 с подставным API прошли после уточнения проверки множественного выбора фото.
-#29 опубликован, итог CI ещё не получен. В #28 VK regression уже успешна.
+#29 опубликован, итог CI ещё не получен. В #28 Music transfer regression уже успешна.
 Не объединено, на сервер не установлено. Android и Galaxy не проверялись.
 
 ### Ответы, [SocialNet #30](https://github.com/andrk774/socialnet/pull/30) поверх #29
@@ -286,7 +302,7 @@ PR открыт, результат CI ожидается. Не объедине
 023f9b7. Одна публикация на стену, проверка аудитории при чтении, API и веб ru/en.
 Локально прошли TestWallPins, TestPostAudience и TestCommunitiesRBAC на socialnet_test, каталог, TypeScript, bundle и аудит API.
 PR открыт, результат CI ожидается. Не объединено, не установлено.
-Браузер, нативный клиент и Galaxy для этапа не проверялись. CI и VK regression #28 на 1b04e53 успешны.
+Браузер, нативный клиент и Galaxy для этапа не проверялись. CI и Music transfer regression #28 на 1b04e53 успешны.
 
 ### Совместные альбомы, [SocialNet #34](https://github.com/andrk774/socialnet/pull/34) поверх #33
 
@@ -369,8 +385,8 @@ TestRecommendationControls, TestRecommendedFeed и TestFeedPreferences прош�
 - Конфликт порта 443 повторился в #35 и #36. В #36 также упал тест
   ластика в graffiti.mjs, локально он прошёл три раза подряд. После повтора
   упавших заданий без изменения кода CI в #34–36 успешен.
-- На указанных ниже коммитах основной CI прошёл в #27–39, VK music transfer
-  regression прошёл в #28–39. Для #27 отдельного запуска VK на этом коммите
+- На указанных ниже коммитах основной CI прошёл в #27–39, Music transfer
+  regression прошёл в #28–39. Для #27 отдельного запуска проверки переноса музыки на этом коммите
   нет. На момент проверки веток PR ещё были открыты.
 
 <a id="socialnet-release"></a>
@@ -380,7 +396,7 @@ TestRecommendationControls, TestRecommendedFeed и TestFeedPreferences прош�
 GitHub подтвердил последовательное слияние #27–39 в [master](https://github.com/andrk774/socialnet/commit/4f7496553f1dd97a350f205f02e5a5485bc232d3).
 Дерево файлов совпало с проверенным #39. На итоговом коммите master прошли
 [CI, 21 задание](https://github.com/andrk774/socialnet/actions/runs/49005802891)
-и [VK music transfer regression](https://github.com/andrk774/socialnet/actions/runs/49005802939).
+и [Music transfer regression](https://github.com/andrk774/socialnet/actions/runs/49005802939).
 В таблице приведены проверки веток PR.
 Установка относится к серверу и веб-приложению. Android APK на устройства
 не устанавливался. #39 содержит тесты, они не входят в рабочий бинарный файл.
@@ -404,7 +420,7 @@ GitHub подтвердил последовательное слияние #27�
   генерация внешней моделью на сервере не проверялись.
 
 <!-- socialnet-checks-start -->
-| SocialNet | Изменение | HEAD | CI | VK regression | Объединено | Установлено |
+| SocialNet | Изменение | HEAD | CI | Music transfer regression | Объединено | Установлено |
 | --- | --- | --- | --- | --- | --- | --- |
 | [#27](https://github.com/andrk774/socialnet/pull/27) | Пересылка с вложениями | `fe411b5` | [успешно](https://github.com/andrk774/socialnet/actions/runs/48995289471) | нет запуска | Да | Да |
 | [#28](https://github.com/andrk774/socialnet/pull/28) | Серверные важные сообщения | `1b04e53` | [успешно](https://github.com/andrk774/socialnet/actions/runs/48997654313) | [успешно](https://github.com/andrk774/socialnet/actions/runs/48997654319) | Да | Да |
@@ -433,7 +449,7 @@ GitHub подтвердил последовательное слияние #27�
 | --- | --- | --- | --- |
 | [mango-ecosystem #15](https://github.com/andrk774/mango-ecosystem/pull/15) | 3e6fdf1 | [Portal checks · success](https://github.com/andrk774/mango-ecosystem/actions/runs/49009492711) | Открыт |
 | [socialnet #40](https://github.com/andrk774/socialnet/pull/40) | 8be88b6 | [CI · success](https://github.com/andrk774/socialnet/actions/runs/49009514858) | Открыт |
-| [socialnet #41](https://github.com/andrk774/socialnet/pull/41) | ce1cdb6 | [VK music transfer regression · success](https://github.com/andrk774/socialnet/actions/runs/49010413053), [CI · success](https://github.com/andrk774/socialnet/actions/runs/49010413076) | Открыт |
+| [socialnet #41](https://github.com/andrk774/socialnet/pull/41) | ce1cdb6 | [Music transfer regression · success](https://github.com/andrk774/socialnet/actions/runs/49010413053), [CI · success](https://github.com/andrk774/socialnet/actions/runs/49010413076) | Открыт |
 | [cloudbox #20](https://github.com/andrk774/cloudbox/pull/20) | b3969c0 | [CI · success](https://github.com/andrk774/cloudbox/actions/runs/49010431241), [Mobile · success](https://github.com/andrk774/cloudbox/actions/runs/49010431259) | Открыт |
 | [mango-messenger #22](https://github.com/andrk774/mango-messenger/pull/22) | 0ba007b | Нет запуска | Открыт |
 
