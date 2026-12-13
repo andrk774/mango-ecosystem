@@ -43,7 +43,7 @@ export const productIdeas={
  ],
  cloudbox:[
   ['idea','Поиск по содержимому фотографий','Photo content search'],
-  ['idea','Автоматическое обнаружение дубликатов','Automatic duplicate detection'],
+  ['partial','Поиск копий по запросу. Фоновая проверка пока недоступна','On-demand duplicate detection. Background checks pending'],
   ['idea','Распознавание текста на сканах и фотографиях','OCR for scans and photos'],
   ['partial','Семейное облако с общими папками','Family cloud with shared folders'],
   ['partial','Электронное согласование документов','Document approval workflows'],
@@ -68,7 +68,7 @@ export const productIdeas={
  vision:[['partial','Распознавание изображений и речи','Image and speech recognition']],
  monitoring:[
   ['partial','Центр обновлений с откатом версий','Update center with rollback'],
-  ['partial','Единый мастер установки','Shared installation wizard'],
+  ['partial','Мастера проверки настроек. Единый установщик в планах','Configuration checklists. Shared installer planned'],
   ['module','Мониторинг серверов и служб','Server and service monitoring'],
   ['partial','Включение функций из админ-панели','Feature controls in the admin panel'],
   ['partial','Конструктор тем, логотипов и оформления','Theme, logo and branding editor'],
@@ -87,9 +87,9 @@ export const productIdeas={
 };
 
 export const releaseNotes={
- messenger:['Итоги обсуждения и переход к задаче в веб-версии · #22','Discussion notes and task creation on the web · #22'],
- socialnet:['Подборка материалов похода и мастер поиска · #41','Trip materials and search setup · #41'],
- cloudbox:['Сравнение текста двух версий документа · #20','Text comparison between two document versions · #20'],
+ messenger:['Итоги обсуждения, создание задачи и проверка настроек сервера','Discussion notes, tasks and server configuration checks'],
+ socialnet:['Подборка материалов похода и пошаговая проверка настроек сайта, почты, звонков и поиска','Trip resources and a checklist for site, email, calling and search settings'],
+ cloudbox:['Сравнение текста версий, поиск одинаковых файлов и проверка настроек входа и ИИ','Text comparison between revisions, duplicate files and a sign-in and AI checklist'],
  store:['На портале снят порог 256 МиБ. Нужны свободное место и проверка файла. Обновление Android ещё не выпущено.','The portal no longer enforces a 256 MiB cap. Free space and scanning are required. Android update pending.'],
  rag:['Поиск внутри PDF и DOCX, проверка цитат и оценка стоимости · SocialNet #41','Search inside PDF and DOCX, quote verification and cost estimates · SocialNet #41']
 };
