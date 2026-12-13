@@ -81,3 +81,101 @@ test('lab enforces owner session, CSRF, separate agent auth and single nonreplay
   assert.equal(JSON.parse(await redis.get('mango:portal:lab:job:'+old.id)).status,'error');
  }finally{await new Promise(r=>server.close(r));}
 });
+
+test('projects, roles, scheduling, queued actions and streams stay scoped to a device',async t=>{
+ const redis=new MemoryRedis();
+ const origin='https://mango.test',token='b'.repeat(48);
+ redis.eval=async(_script,{keys:[key],arguments:[before,next]})=>{
+   if((redis.values.get(key)||'')!==before)return 0;
+   if(next!==undefined)redis.values.set(key,next);
+   return 1;
+ };
+ await redis.set('mango:portal:lab:enabled','true');
+ const route=createLab({redis,owners:new Set(['owner']),origin,agentToken:token});
+ const server=http.createServer((req,res)=>route(req,res,new URL(req.url,origin),{sub:req.headers['x-test-user'],csrf:'test'}));
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ t.after(()=>new Promise(r=>server.close(r)));
+ const api=(who,path,input)=>fetch('http://127.0.0.1:'+server.address().port+'/lab/'+(who==='agent'?'agent/':'api/')+path,{
+   method:input?'POST':'GET',headers:who==='agent'?{Authorization:'Bearer '+token,...(Buffer.isBuffer(input)?{'Content-Type':'image/jpeg'}:{})}:
+   {Origin:origin,'x-csrf-token':'test','x-test-user':who},body:Buffer.isBuffer(input)?input:JSON.stringify(input)
+ });
+ const report={version:'2',live:true,devices:['A','B'].map(serial=>({serial,state:'device'}))};
+ const poll=async()=> (await api('agent','poll',report)).json();
+ const status=async who=>(await api(who,'status')).json();
+ await poll();
+ const project={revision:0,name:'SocialNet',devices:['A'],members:[{role:'operator',sub:'op'},{role:'observer',sub:'watch'}]};
+ assert.equal((await api('op','projects',project)).status,403);
+ assert.equal((await api('owner','projects',project)).status,200);
+ assert.equal((await api('owner','projects',project)).status,409);
+ const view=await status('watch');
+ assert.deepEqual(view.agent.devices.map(x=>x.serial),['A']);
+ assert.equal(view.groups[0].members,undefined);assert.equal(view.agent.devices[0].control,false);
+ assert.equal((await api('watch','jobs',{serial:'A',action:'logs'})).status,403);
+ assert.equal((await api('watch','apk',{})).status,403);
+ assert.equal((await api('op','jobs',{serial:'B',action:'screen'})).status,403);
+ assert.equal((await api('watch','screen?serial=B')).status,403);
+ assert.equal((await api('watch','live',{serial:'B'})).status,403);
+ const {id}=await (await api('watch','live',{serial:'A'})).json();
+ assert.equal((await poll()).stream.id,id);
+ assert.equal((await api('watch','live',{serial:'A'})).status,200);
+ const frame='frame?serial=A&id='+id;
+ assert.equal((await api('watch',frame)).status,204);
+ assert.equal((await api('agent','frame/'+id,Buffer.from('invalid'))).status,400);
+ const jpeg=Buffer.from('ffd8010203ffd9','hex');
+ assert.equal((await api('agent','frame/'+id,jpeg)).status,200);
+ const response=await api('watch',frame);
+ assert.deepEqual(Buffer.from(await response.arrayBuffer()),jpeg);
+ assert.equal((await api('watch',frame+'&after='+response.headers.get('x-frame-id'))).status,204);
+ const input={serial:'A',action:'key',key:3};
+ assert.equal((await api('op','jobs',input)).status,202);
+ const start=Date.now()-100,end=start+600000,slot={serial:'A',start,end};
+ assert.equal((await api('watch','reserve',slot)).status,403);
+ const tries=await Promise.all([api('owner','reserve',slot),api('owner','reserve',slot)]);
+ assert.deepEqual(tries.map(x=>x.status).sort(),[200,409]);
+ assert.equal((await api('op','reserve',slot)).status,409);
+ assert.equal((await api('op','reserve',{serial:'A',start:end,end:end+60000})).status,200);
+ assert.equal((await api('op','jobs',input)).status,409);
+ assert.equal((await poll()).job,null);
+ const held=(await status('owner')).reservations[0];
+ assert.equal((await api('op','cancel',{id:held.id})).status,403);
+ assert.equal((await api('owner','cancel',{id:held.id})).status,200);
+ assert.equal((await api('op','jobs',{serial:'A',action:'logs',package:'com.socialnet.mobile'})).status,202);
+ const {job}=await poll();
+ assert.equal(job.package,'com.socialnet.mobile');
+ await api('agent','result/'+job.id,{ok:true,text:'demo result'});
+ assert.equal((await status('watch')).jobs.length,0);
+ assert.equal((await status('op')).jobs[0].result.text,'demo result');
+ const group=(await status('owner')).groups[0];
+ assert.equal((await api('owner','projects',{...group,revision:1,members:[]})).status,200);
+ assert.equal((await api('op','status')).status,403);
+ assert.equal((await api('watch',frame)).status,403);
+ assert.equal((await status('owner')).reservations.length,0);
+});
+
+test('agent filters logs by running app and never falls back to full logs for missing process',async()=>{
+ const {logsCommand}=await import('../../mango-android-lab/agent.mjs');
+ const job=validateCommand({serial:'A',action:'logs',package:'com.socialnet.mobile'});
+ const args=await logsCommand(job.package,async cmd=>{
+   assert.deepEqual(cmd,['shell','pidof','-s',job.package]);return {stdout:'124\n'};
+ });
+ assert.equal(args.at(-1),'--pid=124');
+ await assert.rejects(logsCommand(job.package,async()=>({stdout:''})));
+ await assert.rejects(logsCommand('not a package',async()=>({stdout:'12'})));
+ assert.throws(()=>validateCommand({serial:'A',action:'logs',package:'invalid input'}));
+});
+
+test('live agent splits incomplete JPEGs and cancels both child processes on lease change',async()=>{
+ const {createStream}=await import('../../mango-android-lab/live.mjs');
+ const {PassThrough}=await import('node:stream'),{EventEmitter}=await import('node:events');
+ const children=[],frames=[];
+ function launch(){
+   const child=Object.assign(new EventEmitter(),{stdout:new PassThrough(),stdin:new PassThrough(),kill(){this.killed=true;}});
+   children.push(child);return child;
+ }
+ const stream=createStream({adb:'adb',ffmpeg:'ffmpeg',launch,send:async(id,b)=>frames.push([id,b.toString('hex')]),onSize:async()=>{}});
+ const lease={serial:'A',id:'a'.repeat(36)};
+ stream.sync(lease);stream.sync(lease);assert.equal(children.length,2);
+ children[1].stdout.write(Buffer.from('55ff','hex'));children[1].stdout.write(Buffer.from('d8aaffd9','hex'));
+ assert.deepEqual(frames,[[lease.id,'ffd8aaffd9']]);
+ stream.sync(null);assert(children.every(c=>c.killed));
+});
