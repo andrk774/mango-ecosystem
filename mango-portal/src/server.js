@@ -1,4 +1,5 @@
 ﻿import http from 'node:http';
+import {publicResponse} from './public-response.js';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import * as oidc from 'openid-client';
@@ -84,9 +85,9 @@ const server = http.createServer(async (req,res)=>{
     if(url.pathname==='/health/live')return send(res,200,'ok','text/plain');
     if(url.pathname==='/health/ready'){await redis.ping();return send(res,200,'ok','text/plain');}
     if(['/favicon.svg','/favicon.ico'].includes(url.pathname)&&req.method==='GET')return send(res,200,readFileSync(new URL(consoleMode?'../public/mango-id.svg':'../public/favicon.svg',import.meta.url),'utf8'),'image/svg+xml');
-    if(url.pathname==='/style.css'&&req.method==='GET')return send(res,200,readFileSync(new URL('../public/style.css',import.meta.url),'utf8'),'text/css');
+    if(url.pathname==='/style.css'&&req.method==='GET')return publicResponse(req,res,readFileSync(new URL('../public/style.css',import.meta.url),'utf8'),'text/css',true);
     const storeAssets={'/catalog.js':'text/javascript','/store.css':'text/css','/store.js':'text/javascript','/store-admin.js':'text/javascript','/configuration.css':'text/css','/configuration.js':'text/javascript','/admin-console.css':'text/css','/ops.css':'text/css','/antivirus.css':'text/css'};
-    if(storeAssets[url.pathname]&&req.method==='GET')return send(res,200,readFileSync(new URL('../public'+url.pathname,import.meta.url),'utf8'),storeAssets[url.pathname]);
+    if(storeAssets[url.pathname]&&req.method==='GET')return publicResponse(req,res,readFileSync(new URL('../public'+url.pathname,import.meta.url),'utf8'),storeAssets[url.pathname],true);
     const labAssets={'/lab.css':'text/css','/lab-client.js':'text/javascript','/lab-agent-guide.txt':'text/plain; charset=utf-8'};
     if(labAssets[url.pathname]&&req.method==='GET')return send(res,200,readFileSync(new URL('../public'+url.pathname,import.meta.url),'utf8'),labAssets[url.pathname]);
     if(url.pathname.startsWith('/lab/agent/')){await lab(req,res,url,null);return;}
@@ -150,7 +151,11 @@ const server = http.createServer(async (req,res)=>{
       await revoke(session);res.setHeader('Set-Cookie',cookie(sessionCookie,'',0));
       try {return redirect(res,oidc.buildEndSessionUrl(await provider(),{id_token_hint:session.idToken,post_logout_redirect_uri:origin+mount+'/'}));}catch{return redirect(res,origin+mount+'/');}
     }
-    if(['/', '/about'].includes(url.pathname)&&req.method==='GET')return send(res,200,page(session,session?.csrf,{origin,issuer,path:url.pathname,catalog:await store.catalog(),lang:url.searchParams.get('lang')==='en'?'en':'ru'}));
+    if(['/', '/about'].includes(url.pathname)&&req.method==='GET'){
+      const html=page(session,session?.csrf,{origin,issuer,path:url.pathname,catalog:await store.catalog(),lang:url.searchParams.get('lang')==='en'?'en':'ru'});
+      if(!session&&!consoleMode)return publicResponse(req,res,html,'text/html; charset=utf-8');
+      return send(res,200,html);
+    }
     send(res,404,'Страница не найдена');
   }catch{console.error('request_failed',req.method,req.url?.split('?')[0]);send(res,503,'Операция не завершена. Повторите вход или попробуйте позднее.');}
 });
