@@ -88,8 +88,8 @@ export const productIdeas={
 
 export const releaseNotes={
  messenger:['Итоги обсуждения, создание задачи и проверка настроек сервера','Discussion notes, tasks and server configuration checks'],
- socialnet:['Подборка материалов похода и пошаговая проверка настроек сайта, почты, звонков и поиска','Trip resources and a checklist for site, email, calling and search settings'],
+ socialnet:["На сайте доступны подборка материалов похода и мастер настройки. Обновлены мобильные клипы. Администратор может отправлять почтовые копии уведомлений и требовать смену пароля. Обновление Android с корзиной и жалобами ещё не опубликовано.", "The website includes trip resources, a setup wizard and improved mobile clips. Admins can send email copies of notifications and require password changes. The Android update with message recovery and reporting has not been published yet."],
  cloudbox:['Сравнение текста версий, поиск одинаковых файлов и проверка настроек входа и ИИ','Text comparison between revisions, duplicate files and a sign-in and AI checklist'],
- store:['На портале снят порог 256 МиБ. Нужны свободное место и проверка файла. Обновление Android ещё не выпущено.','The portal no longer enforces a 256 MiB cap. Free space and scanning are required. Android update pending.'],
- rag:['Поиск внутри PDF и DOCX, проверка цитат и оценка стоимости · SocialNet #41','Search inside PDF and DOCX, quote verification and cost estimates · SocialNet #41']
+ store:["На портале снято ограничение в 256 МиБ для загрузки APK. Для публикации нужны свободное место и проверка файла. Версии доступных приложений указаны в каталоге Android.", "The portal no longer limits APK uploads to 256 MiB. Publishing requires free space and file scanning. See the Android catalog for available app versions."],
+ rag:["Поиск внутри PDF и DOCX, проверка цитат и оценка стоимости запросов в SocialNet.", "SocialNet supports PDF and DOCX search, citation checks and query cost estimates."]
 };
