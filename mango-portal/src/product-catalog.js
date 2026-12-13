@@ -1,4 +1,4 @@
-import {ideaStates, productIdeas, underReview} from './product-ideas.js';
+import {ideaStates, productIdeas, releaseNotes} from './product-ideas.js';
 import {escape as e} from './security.js';
 
 // Descriptions express the intended scope; implementation notes explain what exists.
@@ -58,7 +58,7 @@ export const productGroups = [
 
 // See docs/PRODUCT_REVIEW_2026-12-12.md for evidence and review boundaries.
 // A module can require configuration; a prototype is not a deployed service.
-export const implementationReviewedOn = '2026-12-12';
+export const implementationReviewedOn = '2026-12-13';
 export const productStatuses = {
   live: {label:['Запущено','Live'], meaning:['Работает на сервере','Running on the server']},
   module: {label:['Модуль','Module'], meaning:['Часть существующего продукта','Part of an existing product']},
@@ -125,20 +125,20 @@ export function productCatalog({showStore=true,lang='ru', domain='mangoecosystem
   return `<section id="products" class="product-catalog" aria-labelledby="products-title">
     <div class="product-catalog-heading"><div><p class="product-kicker">MANGO ECOSYSTEM</p><h2 id="products-title">${text(['Продукты и направления','Products and roadmap'])}</h2><p class="product-lead">${text(['Всё, что объединяет Mango: от общения и документов до ИИ и облачной инфраструктуры.','Everything Mango brings together: from conversations and documents to AI and cloud infrastructure.'])}</p></div><span class="product-total">${count} ${text(['продукта и направления','products and initiatives'])}</span></div>
     <nav class="product-categories" aria-label="${text(['Разделы каталога','Product categories'])}">${productGroups.map(group=>`<a href="#${group.id}">${text(group.title)}<span>${group.products.length}</span></a>`).join('')}<a href="#cloud-platform">Mango Cloud Platform</a></nav>
-    <p class="product-availability">${text(['Статус относится к продукту в целом. В блоке «Сейчас» указаны доступные возможности и их ограничения. Изменения на проверке ещё не опубликованы на рабочем сайте.','Status applies to the product as a whole. Today lists available features and limits. Changes in review are not on the production site yet.'])} <span class="product-reviewed">${text(['Сверено','Reviewed'])} <time datetime="${implementationReviewedOn}">${text(['12 декабря 2026','12 December 2026'])}</time></span></p>
+    <p class="product-availability">${text(['Статус относится к продукту в целом. В блоке «Сейчас» указаны доступные возможности и их ограничения. Обновления веб-версии и Android выходят отдельно.','Status applies to the product as a whole. Today lists available features and limits. Web and Android updates ship separately.'])} <span class="product-reviewed">${text(['Сверено','Reviewed'])} <time datetime="${implementationReviewedOn}">${text(['13 декабря 2026','13 December 2026'])}</time></span></p>
     <form class="catalog-filter" hidden role="search" aria-label="${text(['Поиск в каталоге','Search catalog'])}">
       <label>${text(['Найти продукт или идею','Find a product or idea'])}<input type="search" name="term" maxlength="120" placeholder="${text(['Например, документы или RAG','Try documents or RAG'])}"></label>
       <label>${text(['Готовность продукта','Product status'])}<select name="stage"><option value="">${text(['Все статусы','All statuses'])}</option>${Object.entries(productStatuses).map(([id,v])=>`<option value="${id}">${text(v.label)}</option>`).join('')}</select></label>
-      <label>${text(['Дополнительно','Show'])}<select name="scope"><option value="">${text(['Весь каталог','Full catalog'])}</option><option value="open">${text(['Есть ссылка','With a link'])}</option><option value="review">${text(['На проверке','In review'])}</option><option value="ideas">${text(['Все идеи','All ideas'])} (${ideas})</option><optgroup label="${text(['Готовность идей','Idea status'])}">${Object.entries(ideaStates).map(([state,label])=>`<option value="idea-${state}">${text(label)} (${Object.values(productIdeas).flat().filter(([key])=>key===state).length})</option>`).join('')}</optgroup></select></label>
+      <label>${text(['Дополнительно','Show'])}<select name="scope"><option value="">${text(['Весь каталог','Full catalog'])}</option><option value="open">${text(['Есть ссылка','With a link'])}</option><option value="release">${text(['В этом выпуске','In this release'])}</option><option value="ideas">${text(['Все идеи','All ideas'])} (${ideas})</option><optgroup label="${text(['Готовность идей','Idea status'])}">${Object.entries(ideaStates).map(([state,label])=>`<option value="idea-${state}">${text(label)} (${Object.values(productIdeas).flat().filter(([key])=>key===state).length})</option>`).join('')}</optgroup></select></label>
       <button type="reset">${text(['Сбросить','Clear'])}</button>
       <output aria-live="polite"></output>
     </form>
     <dl class="product-status-summary" aria-label="${text(['Статусы реализации','Implementation status'])}">${Object.entries(productStatuses).map(([status,{label,meaning}])=>`<div><dt><span class="product-status product-status-${status}">${text(label)}</span><strong>${counts[status]}</strong></dt><dd>${text(meaning)}</dd></div>`).join('')}</dl>
     ${productGroups.map((group,index)=>`<section id="${group.id}" class="product-group product-group-${index}" aria-labelledby="${group.id}-title"><div class="product-group-heading"><span class="product-group-number" aria-hidden="true">0${index+1}</span><div><h3 id="${group.id}-title">${text(group.title)}</h3><p>${text(group.intro)}</p></div></div><div class="product-grid">${group.products.map(([id,name,ru,en,host,path])=>{
       const {status,detail} = productImplementation[id];
-      const review = underReview[id];
+      const release = releaseNotes[id];
       const list = productIdeas[id] || [];
-      const changes = review ? `<p class="catalog-review"><strong>${text(['На проверке','In review'])}</strong> ${text(review)}</p>` : '';
+      const changes = release ? `<p class="catalog-review"><strong>${text(['В этом выпуске','In this release'])}</strong> ${text(release)}</p>` : '';
       const roadmap = list.length ? `<details class="catalog-ideas"><summary>${text(['Идеи и готовность','Ideas and progress'])} · ${list.length}</summary><ul>${list.map(([state,ruIdea,enIdea])=>`<li data-idea="${state}"><span>${text(ideaStates[state])}</span> ${text([ruIdea,enIdea])}</li>`).join('')}</ul></details>` : '';
       const url = host === 'account' ? account : host === 'portal' ? (showStore ? '#android-apps' : null) : host ? `https://${host}.${domain}${path}` : null;
       return `<article class="product-card" id="product-${id}" data-product="${id}" data-stage="${status}"><div class="product-card-heading"><h4><a class="catalog-anchor" href="#product-${id}">${e(name)}</a></h4><span class="product-status product-status-${status}">${text(productStatuses[status].label)}</span></div><p>${text([ru,en])}</p><p class="product-implementation"><strong>${text(['Сейчас','Today'])}</strong> ${text(detail)}</p>${changes}${roadmap}${url?`<a class="product-open" href="${e(url)}">${text(id==='kanban'?['Открыть в Messenger','Open in Messenger']:['Открыть','Open'])}<span class="product-sr-only"> ${e(name)}</span><span aria-hidden="true"> ↗</span></a>`:''}</article>`;
