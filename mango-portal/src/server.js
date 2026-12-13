@@ -10,6 +10,7 @@ import {page} from './view.js';
 import {opsAccess} from './ops-access.js';
 import {createOps} from './ops-history.js';
 import {createAntivirusAdmin} from './antivirus-admin.js';
+import {readPolicy,hasLabRole} from './lab-policy.js';
 import {createLab} from './lab.js';
 import {createStore} from './app-store.js';
 import {createConfiguration,labConfiguration} from './configuration.js';
@@ -133,7 +134,7 @@ const server = http.createServer(async (req,res)=>{
     }
     const raw=jar[sessionCookie]?await redis.get(sessionKey(jar[sessionCookie])):null;
     const session=raw?JSON.parse(raw):null;
-    if(session){session.isOps=opsAccess(session,opsOwners)===200;session.labReady=session.isOps&&(await labConfiguration(redis,labAgentToken)).ready;}
+    if(session){session.isOps=opsAccess(session,opsOwners)===200;session.labMember=!session.isOps&&url.pathname==='/'&&hasLabRole(await readPolicy(redis),session.sub);session.labReady=(session.isOps||session.labMember)&&(await labConfiguration(redis,labAgentToken)).ready;}
     if(consoleMode&&url.pathname==='/'&&req.method==='GET'){
       const access=opsAccess(session,opsOwners);
       if(access===303)return redirect(res,'/login');
