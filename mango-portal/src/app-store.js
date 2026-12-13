@@ -1,4 +1,4 @@
-import {mkdir,readFile,writeFile,rename,unlink,open,readdir,stat} from 'node:fs/promises';
+import {mkdir,readFile,writeFile,rename,unlink,open,statfs,stat} from 'node:fs/promises';
 import {scanFile} from './antivirus.js';
 import {createReadStream} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
@@ -10,8 +10,7 @@ import {equal} from './security.js';
 import {opsAccess} from './ops-access.js';
 import {storeAdminPage} from './app-store-view.js';
 
-export const MAX_APK=256*1024*1024;
-const MAX_STORAGE=2*1024*1024*1024;
+
 const error=(status,message)=>Object.assign(new Error(message),{status});
 export function metadata(value){
  if(!value||typeof value!=='object')throw error(400,'Проверьте данные приложения.');
@@ -25,7 +24,7 @@ export function metadata(value){
 export async function inspectApk(path,{details=false}={}){
  const f=await open(path,'r');
  try{
-  const size=(await f.stat()).size;if(size<128||size>MAX_APK)throw error(400,'Размер APK недопустим.');
+  const size=(await f.stat()).size;if(size<128)throw error(400,'Размер APK недопустим.');
   const tail=Buffer.alloc(Math.min(size,65557));await f.read(tail,0,tail.length,size-tail.length);
   let pos=-1;for(let i=tail.length-22;i>=0;i--)if(tail.readUInt32LE(i)===0x06054b50&&i+22+tail.readUInt16LE(i+20)===tail.length){pos=i;break;}
   if(pos<0)throw error(400,'Файл не является корректным APK.');
@@ -117,18 +116,18 @@ export function createStore({directory,owners,origin,updateOrigin='https://socia
      let input;try{input=JSON.parse(decodeURIComponent(req.headers['x-app-metadata']||''))}catch{throw error(400,'Проверьте данные приложения.')}
      const m=metadata(input);
      if(data.apps.length>=30&&!data.apps.some(a=>a.id===m.id))throw error(400,'В каталоге уже 30 приложений.');
-     if(req.headers['content-length']&&Number(req.headers['content-length'])>MAX_APK)throw error(413,'Максимальный размер APK — 256 МБ.');
-     await mkdir(files,{recursive:true});let used=0;for(const file of await readdir(files))used+=(await stat(join(files,file))).size;
+
+     await mkdir(files,{recursive:true});const fs=await statfs(files),available=fs.bavail*fs.bsize-256*1024*1024;
      const tmp=join(files,randomUUID()+'.upload'),h=createHash('sha256');let size=0;
      const f=await open(tmp,'wx',0o600);
      try{
-      for await(const chunk of req){size+=chunk.length;if(size>MAX_APK)throw error(413,'Максимальный размер APK — 256 МБ.');if(used+size>MAX_STORAGE)throw error(413,'Хранилище APK заполнено. Удалите ненужный выпуск.');h.update(chunk);await f.writeFile(chunk)}
+      for await(const chunk of req){size+=chunk.length;if(size>available)throw error(413,'Хранилище APK заполнено. Удалите ненужный выпуск.');h.update(chunk);await f.writeFile(chunk)}
       await f.sync();await f.close();await scan(tmp);const android=await inspectApk(tmp,{details:true});
       const sha256=h.digest('hex'),previous=data.apps.find(a=>a.id===m.id);
       const app={...m,android,version:android.versionName||m.version,size,sha256,updatedAt:new Date().toISOString()};
       if(!app.version)throw error(400,'Укажите версию: в APK она задана ссылкой на ресурс.');
       if(android.packageName==='com.socialnet.mobile'){
-       if(size>250*1024*1024||!android.versionName)throw error(400,'Для обновлений SocialNet нужен APK до 250 МБ с versionName.');
+       if(!android.versionName)throw error(400,'Для обновлений SocialNet нужен APK с versionName.');
        if(previous?.android&&(previous.android.packageName!==android.packageName||previous.android.channel!==android.channel))throw error(400,'Для другого приложения или канала создайте отдельную карточку.');
        if(m.published){const current=data.updates?.[android.channel];
         if(current&&(android.versionCode<current.android.versionCode||(android.versionCode===current.android.versionCode&&sha256!==current.sha256)))throw error(409,'Увеличьте versionCode: эта версия уже опубликована или новее загружаемой.');

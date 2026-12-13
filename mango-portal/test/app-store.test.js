@@ -43,3 +43,23 @@ test('HTTP lifecycle: authorization, CSRF, upload, visibility, persistence, rang
   await post('/api/apps/admin/delete',{id:app.id});assert.equal((await fetch(url+download)).status,404);
  }finally{await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true})}
 });
+
+test('admin upload streams an APK above 256 MiB through the scanner',{skip:process.env.TEST_LARGE_APK!=='1'},async()=>{
+ const root=await mkdtemp(join(tmpdir(),'mango-large-')),origin='https://mango.test';
+ let scanned=false;
+ const store=createStore({directory:root,owners:new Set(['owner']),origin,scan:async()=>{scanned=true}});
+ const server=http.createServer((req,res)=>store.route(req,res,new URL(req.url,origin),{sub:'owner',csrf:'secret'}));
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ try{
+  const data=apk(),offset=data.readUInt32LE(data.length-6),pad=257*1024*1024;
+  data.writeUInt32LE(offset+pad,data.length-6);
+  async function* stream(){
+   yield data.subarray(0,offset);
+   const block=Buffer.alloc(1024*1024);
+   for(let n=0;n<257;n++)yield block;
+   yield data.subarray(offset);
+  }
+  const res=await fetch('http://127.0.0.1:'+server.address().port+'/api/apps/admin/upload',{method:'POST',duplex:'half',headers:{'Content-Length':String(data.length+pad),'X-CSRF-Token':'secret',Origin:origin,'X-App-Metadata':encodeURIComponent(JSON.stringify(app))},body:stream()});
+  assert.equal(res.status,201);assert.equal((await res.json()).size,data.length+pad);assert.ok(scanned);
+ }finally{server.close();await rm(root,{recursive:true,force:true})}
+});
