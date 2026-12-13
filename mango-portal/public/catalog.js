@@ -12,7 +12,7 @@
       card, text:normalize([...card.querySelectorAll('h4,p,.product-status')].map(el=>el.textContent).join(' ')),
       rows:[...card.querySelectorAll('[data-idea]')].map(el=>({el, words:normalize(el.textContent)})),
       ideas:card.querySelector('.catalog-ideas'),
-      review:!!card.querySelector('.catalog-review'), open:!!card.querySelector('.product-open')
+      release:!!card.querySelector('.catalog-review'), open:!!card.querySelector('.product-open')
     }))
   }));
   const total=groups.reduce((n,g)=>n+g.cards.length,0);

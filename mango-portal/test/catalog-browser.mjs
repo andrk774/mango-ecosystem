@@ -35,13 +35,13 @@ try{
   await p.locator('.product-card:visible').first().waitFor();
   await p.selectOption('[name=stage]','live');assert.equal(await visible(),8);
   await p.selectOption('[name=stage]','');
-  await p.selectOption('[name=scope]','review');assert.equal(await visible(),5);
+  await p.selectOption('[name=scope]','release');assert.equal(await visible(),5);
   await p.selectOption('[name=scope]','open');assert.equal(await visible(),8);
   await p.selectOption('[name=scope]','ideas');
   assert.equal(await p.locator('.catalog-ideas li:visible').count(),62);
   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-  await p.selectOption('[name=scope]','idea-review');
-  assert.equal(await p.locator('.catalog-ideas li:visible').count(),2);
+  await p.selectOption('[name=scope]','idea-module');
+  assert.equal(await p.locator('.catalog-ideas li:visible').count(),5);
   assert.equal(await p.locator('[data-idea=idea]:visible').count(),0);
   assert.deepEqual(errors,[]);
   console.log(lang,width,'OK');

@@ -3,7 +3,6 @@
 export const ideaStates={
  module:['Есть функция','Available feature'],
  partial:['Частично','Partial'],
- review:['На проверке','In review'],
  idea:['Идея','Proposed']
 };
 export const productIdeas={
@@ -29,7 +28,7 @@ export const productIdeas={
   ['idea','Папки чатов с автоматической сортировкой','Automatically organized chat folders'],
   ['partial','Совместное редактирование документов в чате','Collaborative document editing inside chats'],
   ['idea','Напоминания по содержанию переписки','Reminders from conversations'],
-  ['review','Помощник для подведения итогов · Messenger #22','Discussion assistant · Messenger #22']
+  ['module','Итоги последних 100 загруженных сообщений по локальным правилам','Local rule-based notes for up to 100 loaded messages']
  ],
  'bot-platform':[
   ['partial','Конструктор чат-ботов без программирования','No-code chatbot builder'],
@@ -65,7 +64,7 @@ export const productIdeas={
   ['partial','Автономная работа без внешних ИИ-сервисов','Offline operation without external AI services'],
   ['idea','Mango Assistant · голосовой помощник','Mango Assistant · voice assistant']
  ],
- rag:[['review','База знаний RAG с проверкой цитат · SocialNet #41','RAG knowledge base with quote checks · SocialNet #41']],
+ rag:[['module','База знаний RAG с проверкой цитат · SocialNet #41','RAG knowledge base with quote checks · SocialNet #41']],
  vision:[['partial','Распознавание изображений и речи','Image and speech recognition']],
  monitoring:[
   ['partial','Центр обновлений с откатом версий','Update center with rollback'],
@@ -87,10 +86,10 @@ export const productIdeas={
  studio:[['partial','Mango Studio · редактор изображений, видео и звука','Mango Studio · image, video and audio editor']]
 };
 
-export const underReview={
+export const releaseNotes={
  messenger:['Итоги обсуждения и переход к задаче в веб-версии · #22','Discussion notes and task creation on the web · #22'],
  socialnet:['Подборка материалов похода и мастер поиска · #41','Trip materials and search setup · #41'],
  cloudbox:['Сравнение текста двух версий документа · #20','Text comparison between two document versions · #20'],
- store:['Изменение лимита загрузки APK · портал #15 и SocialNet #40','APK upload limit changes · Portal #15 and SocialNet #40'],
+ store:['На портале снят порог 256 МиБ. Нужны свободное место и проверка файла. Обновление Android ещё не выпущено.','The portal no longer enforces a 256 MiB cap. Free space and scanning are required. Android update pending.'],
  rag:['Поиск внутри PDF и DOCX, проверка цитат и оценка стоимости · SocialNet #41','Search inside PDF and DOCX, quote verification and cost estimates · SocialNet #41']
 };

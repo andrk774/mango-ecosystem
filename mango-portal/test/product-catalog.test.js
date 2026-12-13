@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {productCatalog,productGroups,productStatuses,productImplementation} from '../src/product-catalog.js';
-import {ideaStates,productIdeas,underReview} from '../src/product-ideas.js';
+import {ideaStates,productIdeas,releaseNotes} from '../src/product-ideas.js';
 import {page} from '../src/view.js';
 test('every product has a unique id, a reviewed status and two translations',()=>{
  const ids=productGroups.flatMap(g=>g.products.map(p=>p[0]));
@@ -12,13 +12,13 @@ test('every product has a unique id, a reviewed status and two translations',()=
   assert.ok(productStatuses[status]);assert.equal(detail.length,2);
   assert.ok(detail[0].trim()&&detail[1].trim()&&detail[0]!==detail[1]);
  }
- for(const id of [...Object.keys(productIdeas),...Object.keys(underReview)])assert.ok(ids.includes(id));
+ for(const id of [...Object.keys(productIdeas),...Object.keys(releaseNotes)])assert.ok(ids.includes(id));
  const ideas=Object.values(productIdeas).flat();
  assert.equal(ideas.length,62);
  assert.equal(new Set(ideas.map(row=>row[1])).size,62);
  for(const [state,ru,en] of ideas)assert.ok(ideaStates[state]&&ru&&en);
 });
-test('cards, status totals and review notes do not depend on JS',()=>{
+test('cards, status totals and release notes do not depend on JS',()=>{
  for(const lang of ['ru','en']){
   const html=productCatalog({lang});
   assert.equal(html.match(/class="product-card"/g).length,42);
