@@ -12,7 +12,7 @@ import subprocess
 import time
 import uuid
 
-LIMITS = {'max_file_mb': (1, 1024), 'scan_timeout_ms': (5000, 30000),
+LIMITS = {'max_file_mb': (1, 1024), 'scan_timeout_ms': (5000, 180000),
           'max_archive_files': (100, 10000), 'max_recursion': (5, 30)}
 DIRECTIVES = {'max_file_mb': 'MaxFileSize', 'scan_timeout_ms': 'MaxScanTime',
               'max_archive_files': 'MaxFiles', 'max_recursion': 'MaxRecursion'}
