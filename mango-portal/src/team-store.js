@@ -161,6 +161,17 @@ export function openTeam(directory,{rooms=[],aliases={},outgoing=false}={}){
     return {};
    }
    const owner=membership(id,space);
+   if(x.action==='rename'){
+    ensure(owner,deny,403);
+    const title=line(x.title,72),previous=line(x.previous,72);
+    const result=run('UPDATE spaces SET title=? WHERE id=? AND owner=? AND title=?',title,space,id,previous);
+    if(!result.changes){
+     // A retry of the same edit is harmless. Do not overwrite a newer name.
+     ensure(get('SELECT title FROM spaces WHERE id=?',space)?.title===title,
+      'Название уже изменилось. Обновите страницу и повторите.',409);
+    }
+    return {space};
+   }
    if(['invite','remove'].includes(x.action)){
     ensure(owner,deny,403);
     const person=get('SELECT id FROM accounts WHERE address=?',address(x.to));

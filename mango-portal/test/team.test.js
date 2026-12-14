@@ -101,3 +101,26 @@ test('Mango ID · возвращает в рабочее пространств�
  for(const path of ['/work/unknown','https://example.org','//example.org',null,undefined])
   assert.equal(loginPath(path),'/');
 });
+
+test('Название календаря и доски меняет владелец, сохраняя встречи, карточки и участников',t=>{
+ const {db,a,b,c,space}=setup(t);
+ const previous=db.state(a).spaces[0].title;
+ const update={action:'rename',space,previous,title:'  Команда фестиваля  '};
+ const start=Date.now()+3600000;
+ db.mutate(a,{action:'event',space,title:'Показ',start,end:start+60000});
+ db.mutate(a,{action:'card',space,x:12,y:40,color:'mint',body:'Афиша'});
+ db.mutate(a,{action:'invite',space,to:b.address});
+ assert.throws(()=>db.mutate(b,update),status(403));
+ db.mutate(b,{action:'accept',space});
+ assert.throws(()=>db.mutate(b,update),status(403));
+ assert.throws(()=>db.mutate(c,update),status(403));
+ for(const title of ['  ','две\nстроки','x'.repeat(73)])assert.throws(()=>db.mutate(a,{...update,title}),status(422));
+ const before=db.state(b,space);
+ assert.deepEqual(db.mutate(a,update),{space});
+ db.mutate(a,update);
+ assert.throws(()=>db.mutate(a,{...update,title:'Другая версия'}),status(409));
+ const after=db.state(b,space);
+ assert.equal(after.spaces.find(s=>s.id===space).title,'Команда фестиваля');
+ for(const key of ['events','cards','members'])assert.deepEqual(after[key],before[key]);
+ assert.equal(db.state(b).spaces.find(s=>s.mine).title,previous);
+});
