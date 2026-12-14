@@ -1,3 +1,4 @@
+import {loginPath} from './login-path.js';
 import {createTeam} from './team.js';
 import http from 'node:http';
 import {publicResponse} from './public-response.js';
@@ -102,7 +103,7 @@ const server = http.createServer(async (req,res)=>{
     if(url.pathname==='/login'&&req.method==='GET') {
       await rate(req,'login'); const c=await provider();
       const state=random(), binding=random(), nonce=random(), verifier=oidc.randomPKCECodeVerifier();
-      const next=['/work','/lab','/ops','/admin/apps','/admin/configuration','/admin/antivirus'].includes(url.searchParams.get('next'))?url.searchParams.get('next'):'/';
+      const next=loginPath(url.searchParams.get('next'));
       await redis.set(prefix+'tx:'+hash(state),JSON.stringify({binding,nonce,verifier,next}),{EX:300,NX:true});
       res.setHeader('Set-Cookie',cookie(bindingCookie,binding,300));
       return redirect(res,oidc.buildAuthorizationUrl(c,{redirect_uri:origin+mount+'/auth/callback',scope:'openid profile email',state,nonce,code_challenge:await oidc.calculatePKCECodeChallenge(verifier),code_challenge_method:'S256'}));
@@ -123,7 +124,7 @@ const server = http.createServer(async (req,res)=>{
       if(result!==1)throw new Error('Session logged out');
       if(jar[sessionCookie]){const previous=await redis.get(sessionKey(jar[sessionCookie]));if(previous)await revoke(JSON.parse(previous));}
       res.setHeader('Set-Cookie',[cookie(sessionCookie,id,28800),cookie(bindingCookie,'',0)]);
-      return redirect(res,origin+(['/lab','/ops','/admin/apps','/admin/configuration','/admin/antivirus'].includes(tx.next)?tx.next:'/'));
+      return redirect(res,origin+loginPath(tx.next));
     }
     if(url.pathname==='/auth/backchannel-logout'&&req.method==='POST') {
       await rate(req,'backchannel'); await provider();const form=await body(req);
