@@ -16,6 +16,25 @@ Mango ID объединяет вход в приложения. Портал п�
 
 Для каждого приложения есть отдельная инструкция запуска. При подключении общего входа проверьте адреса возврата, права и доступность служб в [мастере настройки](docs/QUICK_SETUP_2026-12-13.md). [Каталог продуктов](docs/PRODUCT_REVIEW_2026-12-12.md) и [план SocialNet](docs/SOCIALNET_ROADMAP_2026-12-12.md) разделяют реализованные сценарии и запланированные изменения.
 
+## Командная работа
+
+Войдите в [Mango Mail](https://mangoecosystem.ru/work#mail) и скопируйте свой адрес. Когда коллега откроет свой ящик, пригласите его в [команду](https://mangoecosystem.ru/work#people). Приняв приглашение, он сможет назначать встречи и вместе с вами редактировать карточки. Почта остаётся личной. Сейчас письма доставляются внутри Mango.
+
+![Общая доска команды фестиваля](docs/screenshots/team-board.png)
+
+<details>
+<summary>Посмотреть почту и календарь</summary>
+
+![Входящие письма в Mango Mail](docs/screenshots/team-mail.png)
+
+![Выбор дня и бронирование переговорной](docs/screenshots/team-calendar.png)
+
+</details>
+
+[Календарь](https://mangoecosystem.ru/work#calendar) · [Доска](https://mangoecosystem.ru/work#board) · [Mango AI](https://mangoecosystem.ru/work#ai) · [Устройство и настройка](mango-portal/TEAM.md)
+
+*Снимки рабочего пространства сделаны в Chromium с демонстрационными пользователями и событиями.*
+
 ## Mango Lab
 
 ![Панель лаборатории с бронированием, экраном и фильтром журнала](docs/screenshots/lab.png)
