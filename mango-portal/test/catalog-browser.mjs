@@ -42,7 +42,7 @@ try{
   assert.deepEqual(await totals(),[8,0,0,0]);
   await p.selectOption('[name=stage]','');
   await p.selectOption('[name=scope]','release');assert.equal(await visible(),5);
-  await p.selectOption('[name=scope]','open');assert.equal(await visible(),8);
+  await p.selectOption('[name=scope]','open');assert.equal(await visible(),11);
   await p.selectOption('[name=scope]','ideas');
   assert.equal(await p.locator('.catalog-ideas li:visible').count(),62);
   const messengerIdeas=await p.locator('#product-messenger [data-idea]:visible').allInnerTexts();
