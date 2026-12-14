@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {validateAntivirusCommand,enqueueAntivirus,createAntivirusAdmin,antivirusPage} from '../src/antivirus-admin.js';
 
-const config={mirror:'official',max_file_mb:1024,scan_timeout_ms:30000,max_archive_files:10000,max_recursion:20};
+const config={mirror:'official',max_file_mb:1024,scan_timeout_ms:180000,max_archive_files:10000,max_recursion:20};
 const command={action:'configure',reason:'Плановое изменение настроек',revision:0,config};
 test('antivirus configuration accepts only bounded values and named mirrors',()=>{
  assert(validateAntivirusCommand(command));

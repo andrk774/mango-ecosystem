@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf" content="%%CSRF%%">
+<title>Команда · Mango</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/team.css"><script src="/team.js" defer></script></head>
+<body>
+<header><a href="/" class="brand"><img src="/favicon.svg" alt="" width="35" height="35">Mango</a><b>Рабочее пространство</b><button type="button" id="refresh" aria-label="Обновить"><i data-icon="refresh"></i><span>Обновить</span></button></header>
+<div class="wrap"><aside>
+<nav aria-label="Приложения">
+<a href="#mail"><i data-icon="mail"></i>Почта <span id="badge"></span></a>
+<a href="#calendar"><i data-icon="calendar"></i>Календарь</a>
+<a href="#board"><i data-icon="board"></i>Доска</a>
+<a href="#people"><i data-icon="people"></i>Команда</a>
+<a href="#ai"><i data-icon="ai"></i>Mango AI</a>
+</nav>
+<div class="identity">
+<span class="avatar" id="avatar"></span><strong id="name"></strong>
+<button id="copy" title="Скопировать адрес" aria-label="Скопировать адрес"><i data-icon="copy"></i></button>
+<span id="addr"></span></div>
+</aside>
+<main><div id="toast" role="status"></div><section id="content" aria-live="polite">Загружаем рабочее пространство…</section></main></div>
+<dialog id="modal"><form id="editor"><div class="line"><h2 id="heading"></h2><button type="button" id="close" aria-label="Закрыть"><i data-icon="close"></i></button></div><div id="fields"></div><p role="alert" id="issue"></p><button class="primary" id="submit">Сохранить</button></form></dialog>
+</body></html>

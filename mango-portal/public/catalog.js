@@ -16,7 +16,9 @@
     }))
   }));
   const total=groups.reduce((n,g)=>n+g.cards.length,0);
+  const counters=[...root.querySelectorAll('[data-stage-count]')];
   function filter(){
+    const counts=new Map();
     const words=normalize(term.value).split(/\s+/).filter(Boolean);
     const ideaState=scope.value.startsWith('idea-') ? scope.value.slice(5) : '';
     let count=0,matchedIdeas=0;
@@ -32,7 +34,11 @@
         card.hidden=!!((stage.value && stage.value!==card.dataset.stage) ||
           (scope.value && !ideaState && !item[scope.value]) ||
           ((remaining.length||ideaState)&&!matching.length));
-        if(!card.hidden){visible++;matchedIdeas+=matching.length;}
+        if(!card.hidden){
+          visible++;matchedIdeas+=matching.length;
+          const status=card.dataset.stage;
+          counts.set(status,(counts.get(status)??0)+1);
+        }
         if(ideas){
           const summary=ideas.querySelector('summary');
           summary.textContent=summary.textContent.split(' · ')[0]+' · '+matching.length;
@@ -45,6 +51,7 @@
       group.hidden=link.hidden=!visible;
       link.querySelector('span').textContent=visible;
     }
+    for(const counter of counters) counter.textContent=String(counts.get(counter.dataset.stageCount)??0);
     form.querySelector('output').textContent=count
       ? (en?'Showing ':'Показано ')+count+(en?' of ':' из ')+total+
         (ideaState||scope.value==='ideas'?(en?' · Ideas shown ':' · Идей найдено ')+matchedIdeas:'')

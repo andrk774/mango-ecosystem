@@ -23,7 +23,8 @@ test('cards, status totals and release notes do not depend on JS',()=>{
   const html=productCatalog({lang});
   assert.equal(html.match(/class="product-card"/g).length,42);
   assert.equal(html.match(/class="catalog-review"/g).length,5);
-  assert.equal(html.match(/class="product-open"/g).length,8);
+  assert.equal(html.match(/class="product-open"/g).length,11);
+  for(const tab of ["mail","calendar","ai"])assert.ok(html.includes('href="/work#'+tab+'"'));
   for(const [stage,count] of Object.entries({live:8,module:18,prototype:11,planned:5}))
    assert.equal(html.split('data-stage="'+stage+'"').length-1,count);
   assert.ok(html.includes(lang==='ru'?'Сравнение текста':'Text comparison'));

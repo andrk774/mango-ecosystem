@@ -8,7 +8,7 @@ export const ideaStates={
 export const productIdeas={
  socialnet:[
   ['partial','Персональный помощник и подбор событий','Personal assistance and event suggestions'],
-  ['idea','Шаблоны сообществ для клубов, школ и компаний','Community templates for clubs, schools and companies'],
+  ['module','Шаблоны сообществ для клубов, школ и компаний в веб-версии','Community templates for clubs, schools and companies on the web'],
   ['partial','Маркетплейс с товарами, услугами и отзывами','Marketplace with goods, services and reviews'],
   ['partial','Совместные путешествия и распределение расходов','Group travel and shared expenses'],
   ['partial','Интерактивная карта маршрутов, друзей и событий','Interactive map of routes, friends and events'],
@@ -88,8 +88,8 @@ export const productIdeas={
 
 export const releaseNotes={
  messenger:['Итоги обсуждения, создание задачи и проверка настроек сервера','Discussion notes, tasks and server configuration checks'],
- socialnet:['Подборка материалов похода и пошаговая проверка настроек сайта, почты, звонков и поиска','Trip resources and a checklist for site, email, calling and search settings'],
+ socialnet:["В кабинете автора на сайте доступны удержание аудитории клипов, приглашения в соавторы и отметки товаров. Пробный показ длится до 24 часов. В сообществах можно настроить модерацию и доступ к материалам за внутренние монеты.", "On the web, creators can track clip retention, invite collaborators and tag products. Trial distribution lasts up to 24 hours. Communities can configure moderation and offer access to posts for internal coins."],
  cloudbox:['Сравнение текста версий, поиск одинаковых файлов и проверка настроек входа и ИИ','Text comparison between revisions, duplicate files and a sign-in and AI checklist'],
- store:['На портале снят порог 256 МиБ. Нужны свободное место и проверка файла. Обновление Android ещё не выпущено.','The portal no longer enforces a 256 MiB cap. Free space and scanning are required. Android update pending.'],
- rag:['Поиск внутри PDF и DOCX, проверка цитат и оценка стоимости · SocialNet #41','Search inside PDF and DOCX, quote verification and cost estimates · SocialNet #41']
+ store:["На портале снято ограничение в 256 МиБ для загрузки APK. Для публикации нужны свободное место и проверка файла. Версии доступных приложений указаны в каталоге Android.", "The portal no longer limits APK uploads to 256 MiB. Publishing requires free space and file scanning. See the Android catalog for available app versions."],
+ rag:["Поиск внутри PDF и DOCX, проверка цитат и оценка стоимости запросов в SocialNet.", "SocialNet supports PDF and DOCX search, citation checks and query cost estimates."]
 };

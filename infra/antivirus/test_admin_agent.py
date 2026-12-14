@@ -19,7 +19,7 @@ class AgentTests(unittest.TestCase):
 
     def test_limits_and_fixed_mirrors(self):
         self.assertTrue(valid_config(CONFIG))
-        for name, value in [('max_file_mb', -1), ('max_recursion', 100), ('scan_timeout_ms', True), ('mirror', 'custom')]:
+        for name, value in [('max_file_mb', -1), ('max_recursion', 100), ('scan_timeout_ms', True), ('scan_timeout_ms', 180001), ('mirror', 'custom')]:
             c = dict(CONFIG);c[name] = value
             self.assertFalse(valid_config(c))
         changed = dict(CONFIG, mirror='microsoft', max_recursion=10)

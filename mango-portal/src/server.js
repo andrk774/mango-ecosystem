@@ -1,4 +1,7 @@
-﻿import http from 'node:http';
+import {loginPath} from './login-path.js';
+import {createTeam} from './team.js';
+import http from 'node:http';
+import {publicResponse} from './public-response.js';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import * as oidc from 'openid-client';
@@ -9,6 +12,7 @@ import {page} from './view.js';
 import {opsAccess} from './ops-access.js';
 import {createOps} from './ops-history.js';
 import {createAntivirusAdmin} from './antivirus-admin.js';
+import {readPolicy,hasLabRole} from './lab-policy.js';
 import {createLab} from './lab.js';
 import {createStore} from './app-store.js';
 import {createConfiguration,labConfiguration} from './configuration.js';
@@ -68,6 +72,7 @@ const store=createStore({directory:process.env.APK_STORE_DIR||'/var/lib/mango-ap
 const configuration=createConfiguration({redis,owners:opsOwners,origin,agentToken:labAgentToken});
 const ops=createOps({redis,owners:opsOwners,origin,readStatus:()=>JSON.parse(readFileSync('/run/mango-ops/status.json','utf8'))});
 const antivirusAdmin=createAntivirusAdmin({owners:opsOwners,origin});
+const team=createTeam(origin);
 const server = http.createServer(async (req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; form-action 'self' " + new URL(issuer).origin + "; base-uri 'none'; frame-ancestors 'none'");
@@ -84,9 +89,9 @@ const server = http.createServer(async (req,res)=>{
     if(url.pathname==='/health/live')return send(res,200,'ok','text/plain');
     if(url.pathname==='/health/ready'){await redis.ping();return send(res,200,'ok','text/plain');}
     if(['/favicon.svg','/favicon.ico'].includes(url.pathname)&&req.method==='GET')return send(res,200,readFileSync(new URL(consoleMode?'../public/mango-id.svg':'../public/favicon.svg',import.meta.url),'utf8'),'image/svg+xml');
-    if(url.pathname==='/style.css'&&req.method==='GET')return send(res,200,readFileSync(new URL('../public/style.css',import.meta.url),'utf8'),'text/css');
-    const storeAssets={'/catalog.js':'text/javascript','/store.css':'text/css','/store.js':'text/javascript','/store-admin.js':'text/javascript','/configuration.css':'text/css','/configuration.js':'text/javascript','/admin-console.css':'text/css','/ops.css':'text/css','/antivirus.css':'text/css'};
-    if(storeAssets[url.pathname]&&req.method==='GET')return send(res,200,readFileSync(new URL('../public'+url.pathname,import.meta.url),'utf8'),storeAssets[url.pathname]);
+    if(url.pathname==='/style.css'&&req.method==='GET')return publicResponse(req,res,readFileSync(new URL('../public/style.css',import.meta.url),'utf8'),'text/css',true);
+    const storeAssets={'/team.css':'text/css','/team.js':'text/javascript','/catalog.js':'text/javascript','/store.css':'text/css','/store.js':'text/javascript','/store-admin.js':'text/javascript','/configuration.css':'text/css','/configuration.js':'text/javascript','/admin-console.css':'text/css','/ops.css':'text/css','/antivirus.css':'text/css'};
+    if(storeAssets[url.pathname]&&req.method==='GET')return publicResponse(req,res,readFileSync(new URL('../public'+url.pathname,import.meta.url),'utf8'),storeAssets[url.pathname],true);
     const labAssets={'/lab.css':'text/css','/lab-client.js':'text/javascript','/lab-agent-guide.txt':'text/plain; charset=utf-8'};
     if(labAssets[url.pathname]&&req.method==='GET')return send(res,200,readFileSync(new URL('../public'+url.pathname,import.meta.url),'utf8'),labAssets[url.pathname]);
     if(url.pathname.startsWith('/lab/agent/')){await lab(req,res,url,null);return;}
@@ -98,7 +103,7 @@ const server = http.createServer(async (req,res)=>{
     if(url.pathname==='/login'&&req.method==='GET') {
       await rate(req,'login'); const c=await provider();
       const state=random(), binding=random(), nonce=random(), verifier=oidc.randomPKCECodeVerifier();
-      const next=['/lab','/ops','/admin/apps','/admin/configuration','/admin/antivirus'].includes(url.searchParams.get('next'))?url.searchParams.get('next'):'/';
+      const next=loginPath(url.searchParams.get('next'));
       await redis.set(prefix+'tx:'+hash(state),JSON.stringify({binding,nonce,verifier,next}),{EX:300,NX:true});
       res.setHeader('Set-Cookie',cookie(bindingCookie,binding,300));
       return redirect(res,oidc.buildAuthorizationUrl(c,{redirect_uri:origin+mount+'/auth/callback',scope:'openid profile email',state,nonce,code_challenge:await oidc.calculatePKCECodeChallenge(verifier),code_challenge_method:'S256'}));
@@ -119,7 +124,7 @@ const server = http.createServer(async (req,res)=>{
       if(result!==1)throw new Error('Session logged out');
       if(jar[sessionCookie]){const previous=await redis.get(sessionKey(jar[sessionCookie]));if(previous)await revoke(JSON.parse(previous));}
       res.setHeader('Set-Cookie',[cookie(sessionCookie,id,28800),cookie(bindingCookie,'',0)]);
-      return redirect(res,origin+(['/lab','/ops','/admin/apps','/admin/configuration','/admin/antivirus'].includes(tx.next)?tx.next:'/'));
+      return redirect(res,origin+loginPath(tx.next));
     }
     if(url.pathname==='/auth/backchannel-logout'&&req.method==='POST') {
       await rate(req,'backchannel'); await provider();const form=await body(req);
@@ -132,13 +137,14 @@ const server = http.createServer(async (req,res)=>{
     }
     const raw=jar[sessionCookie]?await redis.get(sessionKey(jar[sessionCookie])):null;
     const session=raw?JSON.parse(raw):null;
-    if(session){session.isOps=opsAccess(session,opsOwners)===200;session.labReady=session.isOps&&(await labConfiguration(redis,labAgentToken)).ready;}
+    if(session){session.isOps=opsAccess(session,opsOwners)===200;session.labMember=!session.isOps&&url.pathname==='/'&&hasLabRole(await readPolicy(redis),session.sub);session.labReady=(session.isOps||session.labMember)&&(await labConfiguration(redis,labAgentToken)).ready;}
     if(consoleMode&&url.pathname==='/'&&req.method==='GET'){
       const access=opsAccess(session,opsOwners);
       if(access===303)return redirect(res,'/login');
       if(access!==200)return send(res,403,'Доступ к управлению запрещён','text/plain; charset=utf-8');
       return send(res,200,adminOverview());
     }
+    if(!consoleMode&&await team(req,res,url,session))return;
     if(await configuration(req,res,url,session))return;
     if(await antivirusAdmin(req,res,url,session))return;
     if(await store.route(req,res,url,session))return;
@@ -150,7 +156,11 @@ const server = http.createServer(async (req,res)=>{
       await revoke(session);res.setHeader('Set-Cookie',cookie(sessionCookie,'',0));
       try {return redirect(res,oidc.buildEndSessionUrl(await provider(),{id_token_hint:session.idToken,post_logout_redirect_uri:origin+mount+'/'}));}catch{return redirect(res,origin+mount+'/');}
     }
-    if(['/', '/about'].includes(url.pathname)&&req.method==='GET')return send(res,200,page(session,session?.csrf,{origin,issuer,path:url.pathname,catalog:await store.catalog(),lang:url.searchParams.get('lang')==='en'?'en':'ru'}));
+    if(['/', '/about'].includes(url.pathname)&&req.method==='GET'){
+      const html=page(session,session?.csrf,{origin,issuer,path:url.pathname,catalog:await store.catalog(),lang:url.searchParams.get('lang')==='en'?'en':'ru'});
+      if(!session&&!consoleMode)return publicResponse(req,res,html,'text/html; charset=utf-8');
+      return send(res,200,html);
+    }
     send(res,404,'Страница не найдена');
   }catch{console.error('request_failed',req.method,req.url?.split('?')[0]);send(res,503,'Операция не завершена. Повторите вход или попробуйте позднее.');}
 });

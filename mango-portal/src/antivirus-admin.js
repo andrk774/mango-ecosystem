@@ -5,7 +5,7 @@ import {randomUUID} from 'node:crypto';
 import {opsAccess} from './ops-access.js';
 import {escape as e,equal} from './security.js';
 
-export const antivirusLimits={max_file_mb:[1,1024],scan_timeout_ms:[5000,30000],max_archive_files:[100,10000],max_recursion:[5,30]};
+export const antivirusLimits={max_file_mb:[1,1024],scan_timeout_ms:[5000,180000],max_archive_files:[100,10000],max_recursion:[5,30]};
 const recent=status=>Number.isFinite(Date.parse(status?.at))&&Date.now()-Date.parse(status.at)>=0&&Date.now()-Date.parse(status.at)<90000;
 export function validateAntivirusCommand(input){
  if(!['update','reload','configure'].includes(input.action)||typeof input.reason!=='string'||input.reason.trim().length<10||input.reason.length>1000)return false;

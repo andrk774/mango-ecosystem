@@ -21,6 +21,20 @@ test('updates: published APK -> manifest/download; drafts retain release; channe
   assert.equal((await upload()).status,201);let manifest=await(await latest()).json();assert.equal(manifest.versionCode,1);assert.equal(manifest.versionName,'1.0');assert.equal(manifest.packageName,'com.socialnet.mobile');assert(manifest.url.startsWith('https://social.test/'));
   assert.equal((await(await fetch(base+'/api/apps')).json()).enabled,false); // hidden homepage does not disable updates
   assert.deepEqual(Buffer.from(await(await fetch(base+new URL(manifest.url).pathname)).arrayBuffer()),apkFixture({packageName:'com.socialnet.mobile'}));
+  const target=base+new URL(manifest.url).pathname;
+  const part=range=>fetch(target,{headers:{Range:range}});
+  const first=await part('bytes=0-39'),rest=await part('bytes=40-');
+  assert.equal(first.status,206);assert.equal(rest.status,206);
+  assert.equal(rest.headers.get('content-range'),`bytes 40-${manifest.size-1}/${manifest.size}`);
+  assert.equal(rest.headers.get('accept-ranges'),'bytes');
+  const bytes=Buffer.concat([Buffer.from(await first.arrayBuffer()),Buffer.from(await rest.arrayBuffer())]);
+  assert.deepEqual(bytes,apkFixture({packageName:'com.socialnet.mobile'}));
+  assert.deepEqual(Buffer.from(await (await part('bytes=-5')).arrayBuffer()),bytes.subarray(-5));
+  for(const range of ['bytes=9-5','bytes=1-2,4-5','bytes=-0','bytes='+manifest.size+'-']){
+   const invalid=await part(range);assert.equal(invalid.status,416);assert.equal(invalid.headers.get('content-range'),'bytes */'+manifest.size);
+  }
+  const full=await fetch(target,{method:'HEAD',headers:{Range:'bytes=40-','If-Range':'"different"'}});
+  assert.equal(full.status,200);assert.equal(Number(full.headers.get('content-length')),manifest.size);
   assert.equal((await upload({versionCode:2,versionName:'2.0'},false)).status,201);assert.equal((await(await latest()).json()).versionCode,1);
   assert.equal((await upload({versionCode:2,versionName:'2.0'})).status,201);assert.equal((await(await latest()).json()).versionCode,2);
   assert.equal((await upload()).status,409);assert.equal((await upload({versionCode:2,versionName:'changed bytes'})).status,409);

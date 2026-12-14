@@ -1,3 +1,4 @@
+import {createStream} from './live.mjs';
 import {readFile,writeFile,mkdtemp,rm} from 'node:fs/promises';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
@@ -14,6 +15,16 @@ export function inputArgs(job,width,height){
   if(job.action==='swipe')return ['shell','input','swipe',coord(job.x,width),coord(job.y,height),coord(job.x2,width),coord(job.y2,height),'350'];
   throw Error('Invalid input');
 }
+export async function logsCommand(pkg,lookup){
+  const base=['logcat','-d','-t','250','-v','threadtime'];
+  if(pkg===undefined||pkg==='')return base;
+  if(typeof pkg!=='string'||pkg.length>200||!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/.test(pkg))
+    throw Error('Некорректное имя пакета');
+  const out=await lookup(['shell','pidof','-s',pkg]).catch(()=>null);
+  const pid=out?.stdout?.trim();
+  if(!/^[1-9]\d{0,8}$/.test(pid||''))throw Error('Запустите приложение на телефоне и повторите запрос');
+  return [...base,'--pid='+pid];
+}
 export async function run(config,{once=false}={}){
   const endpoint=new URL(config.url);if(endpoint.protocol!=='https:'||endpoint.username||endpoint.password||endpoint.port||endpoint.pathname!=='/'||endpoint.search||endpoint.hash)throw Error('Canonical HTTPS portal URL required');
   if(typeof config.token!=='string'||config.token.length<32)throw Error('Agent token required');
@@ -21,6 +32,20 @@ export async function run(config,{once=false}={}){
   process.once('SIGINT',()=>{stopped=true;});process.once('SIGTERM',()=>{stopped=true;});
   const call=(args,options={})=>exec(adb,args,{windowsHide:true,timeout:15000,maxBuffer:12*1024*1024,...options});
   async function request(path,body,raw=false){const r=await fetch(new URL('/lab/agent'+path,endpoint),{method:body?'POST':'GET',redirect:'error',headers:{Authorization:'Bearer '+config.token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(raw?120000:25000)});if(!r.ok)throw Error('Lab HTTP '+r.status);return raw?r:r.json();}
+  const video=createStream({adb,ffmpeg:config.ffmpeg||'ffmpeg',
+    send:async(id,bytes)=>{
+      const r=await fetch(new URL('/lab/agent/frame/'+id,endpoint),{
+        method:'POST',redirect:'error',headers:{Authorization:'Bearer '+config.token,'Content-Type':'image/jpeg'},
+        body:bytes,signal:AbortSignal.timeout(2000)});
+      await r.body?.cancel();
+      if(!r.ok)throw Error('Поток остановлен');
+    },
+    onSize:async serial=>{
+      const {stdout}=await call(['-s',serial,'exec-out','screencap','-p'],{encoding:'buffer'});
+      if(stdout.subarray(0,8).toString('hex')!=='89504e470d0a1a0a')throw Error('Invalid screenshot');
+      dimensions.set(serial,[stdout.readUInt32BE(16),stdout.readUInt32BE(20)]);
+    }
+  });
   async function execute(job){
     if(!/^[a-f0-9-]{36}$/.test(job.id)||! /^[A-Za-z0-9._:-]{1,100}$/.test(job.serial)||Date.now()-job.created>60000)throw Error('Invalid or expired job');
     const args=['-s',job.serial];
@@ -35,7 +60,7 @@ export async function run(config,{once=false}={}){
       // Refresh dimensions before touch, so rotation does not target coordinates from an old orientation.
       if(job.action!=='key'){const {stdout}=await call([...args,'exec-out','screencap','-p'],{encoding:'buffer'});const current=[stdout.readUInt32BE(16),stdout.readUInt32BE(20)];if(current.join()!==dimensions.get(job.serial).join()){dimensions.set(job.serial,current);throw Error('Ориентация изменилась. Обновите экран');}}
       command=inputArgs(job,...(dimensions.get(job.serial)||[1,1]));
-    }else if(job.action==='logs')command=['logcat','-d','-t','250','-v','threadtime'];
+    }else if(job.action==='logs')command=await logsCommand(job.package,cmd=>call([...args,...cmd]));
     else if(job.action==='apps')command=['shell','pm','list','packages','-3'];
     else if(job.action==='info'){
       const pieces=[];for(const [label,cmd] of [['Model',['shell','getprop','ro.product.model']],['Android',['shell','getprop','ro.build.version.release']],['SDK',['shell','getprop','ro.build.version.sdk']],['Screen',['shell','wm','size']],['Battery',['shell','dumpsys','battery']]]){const {stdout}=await call([...args,...cmd]);pieces.push(label+':\n'+stdout.trim());}return {ok:true,text:pieces.join('\n\n')};
@@ -55,13 +80,17 @@ export async function run(config,{once=false}={}){
   console.log(new Date().toISOString(),'Mango Lab agent started');
   do{
     try{
-      const {stdout}=await call(['devices','-l']);const devices=parseDevices(stdout);const {job}=await request('/poll',{devices});
-      if(job){const heartbeat=setInterval(()=>request('/heartbeat',{devices}).catch(()=>{}),5000);let result;try{result=await execute(job);}catch(e){result={ok:false,error:String(e.stderr||e.message).slice(0,2000)};}finally{clearInterval(heartbeat);}
+      const {stdout}=await call(['devices','-l']);const devices=parseDevices(stdout);
+      const report={devices,version:'2',live:config.live===true};
+      const {job,stream}=await request('/poll',report);
+      video.sync(report.live&&stream&&devices.some(d=>d.serial===stream.serial&&d.state==='device')?stream:null);
+      if(job){const heartbeat=setInterval(()=>request('/heartbeat',report).catch(()=>{}),5000);let result;try{result=await execute(job);}catch(e){result={ok:false,error:String(e.stderr||e.message).slice(0,2000)};}finally{clearInterval(heartbeat);}
         await request('/result/'+job.id,result);console.log(new Date().toISOString(),job.action,result.ok?'ok':'error');
       }
-    }catch(e){console.error(new Date().toISOString(),String(e.message).replaceAll(config.token,'[redacted]'));}
+    }catch(e){video.stop();console.error(new Date().toISOString(),String(e.message).replaceAll(config.token,'[redacted]'));}
     if(!once&&!stopped)await new Promise(r=>setTimeout(r,1500));
   }while(!once&&!stopped);
+  video.stop();
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   const config=JSON.parse(await readFile(process.argv[2]||new URL('./config.json',import.meta.url),'utf8'));
