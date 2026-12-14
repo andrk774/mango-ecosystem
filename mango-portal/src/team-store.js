@@ -249,5 +249,22 @@ export function openTeam(directory,{rooms=[],aliases={},outgoing=false}={}){
    return {};
   });
  }
- return {account,state,mutate,letter,limit,reserveAI,relay,close:()=>db.close()};
+ // Keep the administrative view separate from message bodies, addresses and user prompts.
+ function summary(kind,now=Date.now()){
+  if(kind==='ai'){
+   const day=Math.floor(now/86400000);
+   return {
+    hits:get("SELECT hits FROM ai_usage WHERE day=? AND person='global'",day)?.hits??0,
+    users:get("SELECT count(*) AS n FROM ai_usage WHERE day=? AND person LIKE 'user:%'",day).n
+   };
+  }
+  ensure(kind==='mail');
+  return {
+   ...get(`SELECT (SELECT count(*) FROM accounts) AS accounts,(SELECT count(*) FROM spaces) AS spaces,
+     (SELECT count(*) FROM events) AS events,(SELECT count(*) FROM cards) AS cards`),
+   ...get(`SELECT count(*) AS total,count(*) FILTER(WHERE delivery='delivered') AS delivered,
+     count(*) FILTER(WHERE delivery='queued') AS queued,count(*) FILTER(WHERE delivery='failed') AS failed FROM messages`)
+  };
+ }
+ return {account,state,mutate,letter,limit,reserveAI,relay,summary,close:()=>db.close()};
 }

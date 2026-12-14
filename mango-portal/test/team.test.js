@@ -159,3 +159,43 @@ test('Mango AI · три приложения, запрос только пос�
  await assert.rejects(assist(a,{...req,confirm:true},cfg,mock,reserve),status(429));
  assert.deepEqual(sources,['Messenger','SocialNet','CloudBox']);
 });
+
+test('Сводки учитывают доставку и текущие сутки UTC без адресов и текста',t=>{
+ const {db,a,b}=setup(t,{outgoing:true});
+ const send=to=>db.mutate(a,{action:'send',to,stamp:randomUUID(),subject:'Тема',body:'Письмо'});
+ send(b.address);send('recipient@example.org');
+ assert.equal(db.summary('mail').queued,1);
+ const {id,token}=db.relay({action:'next'});
+ db.relay({action:'failed',id,token});
+ const mail=db.summary('mail');
+ assert.deepEqual([mail.accounts,mail.total,mail.delivered,mail.failed,mail.queued],[3,2,1,1,0]);
+ db.reserveAI(a.id,3,9,0);db.reserveAI(a.id,3,9,1);
+ assert.deepEqual(db.summary('ai',2),{hits:2,users:1});
+ assert.deepEqual(db.summary('ai',86400000),{hits:0,users:0});
+});
+
+test('Просмотр Mail и AI доступен владельцу, сохраняет путь входа и скрывает секреты',async t=>{
+ const {createTeam}=await import('../src/team.js');
+ const origin='https://mangoecosystem.ru';
+ const team=createTeam(origin,{directory:':memory:',aliases:{person:'private'},rooms:[],aiURL:'https://gateway.example',aiKey:'private-key',model:'<model>',relayKey:'private-relay'});
+ t.after(()=>team.close());
+ for(const kind of ['mail','ai']){
+  const path='/work/admin/'+kind;
+  assert.equal(loginPath(loginPath(path)),path);
+  async function request(session,method='GET'){
+   const res={writeHead(status,headers){this.status=status;this.headers=headers},end(body){this.body=body}};
+   assert.equal(await team({method},res,new URL(path,origin),session),true);
+   return res;
+  }
+  const guest=await request(null);
+  assert.equal(guest.status,303);assert.equal(guest.headers.Location,'/login?next='+path);
+  assert.equal((await request({sub:'user'})).status,403);
+  const owner={sub:'owner',isOps:true};
+  assert.equal((await request(owner,'POST')).status,405);
+  const res=await request(owner);
+  assert.equal(res.status,200);assert.match(res.headers['Cache-Control'],/no-store/);
+  assert.ok(res.body.includes('current="'+kind+'"'));
+  assert.doesNotMatch(res.body,/private|gateway.example|<model>/);
+  if(kind==='ai')assert.match(res.body,/&lt;model&gt;/);
+ }
+});

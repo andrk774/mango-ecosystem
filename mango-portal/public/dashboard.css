@@ -188,3 +188,38 @@ body.mango-console,.pf-v5-c-page .pf-v5-c-page__main{background:var(--md-halo) v
  .md-vertical{display:none}
  .md-bar .md-horizontal{display:block;width:100%;grid-column:2;grid-row:1;max-width:none}
 }
+
+/* Mounted application views retain the Mango ID rail and use their own palette. */
+.console-topbar{height:auto;min-height:66px;flex-wrap:wrap;padding-block:10px}
+.console-tools{min-width:0;flex-wrap:wrap;gap:12px}
+.mp-section{font-weight:700;letter-spacing:.04em;font-size:14px;margin:0 0 14px;padding:13px 18px;color:white;background:linear-gradient(115deg,var(--mp-navy),var(--mp-accent));border-radius:16px}
+html[data-mango-theme]:has(mango-projects:is([current=store],[current=lab])){--md-bar:var(--mp-navy);--md-halo:radial-gradient(ellipse 68% 80% at 0 0,color-mix(in srgb,var(--mp-accent) 20%,transparent),transparent);--green:var(--mp-accent)}
+html:has(mango-projects[current=store]) .console-main .store-primary{background:#bc4506;color:white}
+html:has(mango-projects[current=lab]) .mp-section{background:linear-gradient(120deg,#20202a,#41414d);color:#ffdc58}
+html:has(mango-projects[current=lab]) .console-main .primary{background:#ffda4a;color:#262631}
+html:has(mango-projects[current=lab]) .console-main :is(.panel,.booking,.actions,.device,.tools,.hint,.journal){background:var(--surface);color:var(--ink);border-color:var(--line)}
+html:has(mango-projects[current=lab]) .console-main :is(.panel,.device){border-radius:18px;box-shadow:var(--md-shadow)}
+@media(max-width:640px){.console-tools{gap:7px}.console-topbar{gap:6px}.console-tools>a{font-size:12px}}
+.mp-catalog{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(188px,100%),1fr));gap:14px}
+.console-main .mp-catalog button{display:grid;justify-items:start;gap:7px;padding:16px;background:var(--surface);color:var(--ink);text-align:left;border:1px solid var(--line);border-radius:20px;box-shadow:var(--md-shadow);cursor:pointer;overflow-wrap:anywhere}
+.mp-catalog button:hover{transform:translateY(-3px)}
+.mp-catalog span{border-radius:16px;padding:12px;background:linear-gradient(135deg,#4799ff,#6746ed);color:#fff;font-size:23px;font-weight:750;line-height:1;min-width:48px;text-align:center}
+.mp-catalog button:nth-child(3n+2) span{background:linear-gradient(135deg,#0ecc99,#037a65)}
+.mp-catalog button:nth-child(3n+3) span{background:linear-gradient(135deg,#49cfff,#1371ce)}
+.mp-catalog small{color:var(--muted)}
+html:has(mango-projects[current=store]) .console-main .store-fields>*{min-width:0}
+html:has(mango-projects[current=store]) .console-main :is(input,textarea,select){max-width:100%;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--surface);color:var(--ink)}
+html:has(mango-projects[current=store]) .console-main :is(.store-danger,.store-primary,.store-release button){border-radius:11px;padding:10px 14px;border:1px solid var(--line);cursor:pointer}
+html:has(mango-projects[current=store]) .console-main :is(.store-release,.store-panel,.store-toggle){overflow-wrap:anywhere}
+@media(max-width:680px){
+ .mango-console .console-main .store-panel{padding:14px}
+ .mango-console .console-main .store-fields{grid-template-columns:minmax(0,1fr)}
+ .mango-console .console-main .store-release{display:flex;flex-wrap:wrap}
+ .mango-console .console-main .store-release>div{min-width:0}
+}
+
+html[data-mango-theme]:has(mango-projects:is([current=lab],[current=store])) .console-sidebar{background:linear-gradient(160deg,var(--mp-navy),#16152b)}
+html:has(mango-projects[current=lab]) .console-main :is(.lab-toolbar,.phone){background:var(--surface);border-color:var(--line)}
+html:has(mango-projects[current=lab]) .console-main .device.selected{border:1px solid #d8a703;background:var(--mp-soft)}
+html:has(mango-projects[current=lab]) .console-main :is(.device small,.heading p,.eyebrow),html:has(mango-projects[current=store]) .console-main :is(.store-toggle small,.store-lead,.store-eyebrow,.store-release p,.store-footnote){color:var(--muted)}
+html:has(mango-projects[current=store]) .console-main .store-toggle input{accent-color:var(--mp-accent)}

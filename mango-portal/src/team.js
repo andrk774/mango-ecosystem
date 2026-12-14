@@ -1,6 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {openTeam,Problem,ensure,field} from './team-store.js';
+import {teamAdmin} from './team-admin.js';
 import {equal,escape} from './security.js';
 
 function localSummary(input,question){
@@ -65,7 +66,8 @@ export function createTeam(origin,options){
   storage??=openTeam(cfg.directory,{...cfg,outgoing:!!cfg.relayKey});return storage;
  };
  async function route(req,res,url,session){
-  if(!['/work','/work/state','/work/do','/work/relay'].includes(url.pathname))return false;
+  const admin=url.pathname==='/work/admin/mail'?'mail':url.pathname==='/work/admin/ai'?'ai':null;
+  if(!admin&&!['/work','/work/state','/work/do','/work/relay'].includes(url.pathname))return false;
   const send=(status,value,type='application/json; charset=utf-8')=>{
    res.writeHead(status,{'Content-Type':type,'Cache-Control':'private, no-store'});
    res.end(typeof value==='string'?value:JSON.stringify(value));return true;
@@ -76,10 +78,16 @@ export function createTeam(origin,options){
     ensure(req.method==='POST'&&cfg.relayKey&&!req.headers.origin&&equal(req.headers.authorization,'Bearer '+cfg.relayKey),'Недоступно',403);
     return send(200,database().relay(await payload(req)));
    }
-   if(!session&&url.pathname==='/work'){
-    res.writeHead(303,{Location:'/login?next=/work'});res.end();return true;
+   if(!session&&(admin||url.pathname==='/work')){
+    res.writeHead(303,{Location:'/login?next='+url.pathname});res.end();return true;
    }
    ensure(session?.sub,'Войдите в Mango ID',401);
+   if(admin){
+    ensure(session.isOps===true,'Для управления нужны права владельца',403);
+    ensure(req.method==='GET','Метод не поддерживается',405);
+    const stats=database().summary(admin);
+    return send(200,teamAdmin(admin,stats,cfg),'text/html; charset=utf-8');
+   }
    if(url.pathname==='/work'){
     ensure(req.method==='GET','Метод не поддерживается',405);
     return send(200,readFileSync(new URL('../public/team.html',import.meta.url),'utf8').replace('%%CSRF%%',escape(session.csrf)),'text/html; charset=utf-8');

@@ -21,10 +21,20 @@
  const system=matchMedia('(prefers-color-scheme: dark)');
  let preference;
  try{preference=localStorage.getItem(key)}catch{}
+ // Keycloak loads this script independently of the mounted portal document.
+ if(!document.querySelector('meta[name="mango-admin-base"]')){
+  const sheet=document.createElement('link'),script=document.createElement('script');
+  sheet.rel='stylesheet';sheet.href=base+'/projects.css';script.src=base+'/projects.js';
+  document.head.append(sheet,script);
+ }
  function theme(){
   const value=['dark','light'].includes(preference)?preference:system.matches?'dark':'light';
   if(root.dataset.mangoTheme!==value)root.dataset.mangoTheme=value;
   for(const slot of document.querySelectorAll('[data-mango-switch]')){
+   if(slot.closest('.pf-v5-c-masthead')&&!slot.parentNode.querySelector('mango-projects')){
+    const picker=document.createElement('mango-projects');
+    picker.setAttribute('compact','');picker.setAttribute('current','id');slot.before(picker);
+   }
    if(!slot.childElementCount){
     slot.setAttribute('role','group');slot.setAttribute('aria-label','Оформление');
     for(const [mode,label] of [['light','Светлая тема'],['dark','Тёмная тема']]){
