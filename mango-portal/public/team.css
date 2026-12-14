@@ -217,3 +217,5 @@ legend{margin-bottom:9px}
 @media(prefers-color-scheme:dark){
  :root{color-scheme:dark;--ink:#e4f6ef;--paper:#162822;--border:#355349;--base:#101e19;--mint:#254838;--soft:#abc2b9;--action:#88dfbe;--danger:#ffbca9;--muted:#203930;--ring:#65cea9}
 }
+
+#materials label{min-width:0;flex:1 1 16rem}#materials select{min-width:0;max-width:100%;text-overflow:ellipsis}

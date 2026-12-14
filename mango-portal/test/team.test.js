@@ -124,3 +124,38 @@ test('Название календаря и доски меняет владе�
  for(const key of ['events','cards','members'])assert.deepEqual(after[key],before[key]);
  assert.equal(db.state(b).spaces.find(s=>s.mine).title,previous);
 });
+
+test('Mango AI · квота общая и личная, атомарный отказ и новый день UTC',t=>{
+ const {db,a,b}=setup(t);
+ assert.equal(db.reserveAI(a.id,1,2,100),0);
+ assert.throws(()=>db.reserveAI(a.id,1,2,101),status(429));
+ assert.equal(db.reserveAI(b.id,3,2,102),0);
+ assert.throws(()=>db.reserveAI(b.id,3,2,103),status(429));
+ assert.equal(db.reserveAI(b.id,3,5,104),1);
+ assert.equal(db.reserveAI(a.id,1,2,86400000),0);
+ assert.throws(()=>db.reserveAI(b.id,0,10,86400000),status(429));
+});
+
+test('Mango AI · три приложения, запрос только после подтверждения и в пределах лимита',async t=>{
+ const {db,a}=setup(t);
+ const cfg={model:'test',aiURL:'https://example.invalid/chat',aiKey:'fixture'};
+ const sources=[];
+ const mock=async(_,options)=>{
+  const {messages,max_tokens}=JSON.parse(options.body);
+  assert.equal(max_tokens,650);
+  const input=JSON.parse(messages[1].content);
+  sources.push(input.source);
+  return Response.json({choices:[{message:{content:input.document+' — черновик'}}]});
+ };
+ const reserve=()=>db.reserveAI(a.id,3,3);
+ const req={body:'Пример',question:'Подготовь ответ',mode:'gateway',source:'Messenger'};
+ await assert.rejects(assist(a,req,cfg,mock,reserve),status(409));
+ await assist(a,{...req,mode:'local'},cfg,mock,reserve);
+ for(const source of ['Messenger','SocialNet','CloudBox']){
+  const r=await assist(a,{...req,source,confirm:true},cfg,mock,reserve);
+  assert.equal(r.answer,'Пример — черновик');
+  assert.equal(r.remaining,3-sources.length);
+ }
+ await assert.rejects(assist(a,{...req,confirm:true},cfg,mock,reserve),status(429));
+ assert.deepEqual(sources,['Messenger','SocialNet','CloudBox']);
+});

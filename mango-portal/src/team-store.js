@@ -45,6 +45,7 @@ export function openTeam(directory,{rooms=[],aliases={},outgoing=false}={}){
  CREATE TABLE IF NOT EXISTS cards(id INTEGER PRIMARY KEY AUTOINCREMENT,space INTEGER REFERENCES spaces(id) ON DELETE CASCADE,
  owner TEXT REFERENCES accounts(id),body TEXT NOT NULL,x INTEGER NOT NULL,y INTEGER NOT NULL,color TEXT NOT NULL,
  revision INTEGER NOT NULL DEFAULT 1);
+ CREATE TABLE IF NOT EXISTS ai_usage(person TEXT PRIMARY KEY,day INTEGER NOT NULL,hits INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS limits(person TEXT PRIMARY KEY,window INTEGER NOT NULL,hits INTEGER NOT NULL);
  PRAGMA max_page_count=16384;`);
  const get=(q,...a)=>db.prepare(q).get(...a);
@@ -116,6 +117,16 @@ export function openTeam(directory,{rooms=[],aliases={},outgoing=false}={}){
   else ensure(!external&&outgoing,'Внешняя доставка не настроена',503);
   return run(`INSERT INTO messages(sender,recipient,subject,body,created,delivery,stamp) VALUES(?,?,?,?,?,?,?)`,
    sender,recipient,subject,body,Date.now(),local?'delivered':'queued',stamp).lastInsertRowid;
+ }
+ function reserveAI(id,perUser,total,now=Date.now()){
+  const day=Math.floor(now/86400000);
+  const consume=(key,cap)=>{
+   const row=get(`INSERT INTO ai_usage VALUES(?,?,1) ON CONFLICT(person) DO UPDATE SET
+    day=excluded.day,hits=CASE WHEN ai_usage.day=excluded.day THEN hits+1 ELSE 1 END RETURNING hits`,key,day);
+   ensure(row.hits<=cap,'Дневной лимит Mango AI исчерпан. Выдержка доступна без модели. Лимит обновится в 00:00 UTC.',429);
+   return cap-row.hits;
+  };
+  return change(()=>Math.min(consume('user:'+id,perUser),consume('global',total)));
  }
  function limit(id){
   const minute=Math.floor(Date.now()/60000);
@@ -238,5 +249,5 @@ export function openTeam(directory,{rooms=[],aliases={},outgoing=false}={}){
    return {};
   });
  }
- return {account,state,mutate,letter,limit,relay,close:()=>db.close()};
+ return {account,state,mutate,letter,limit,reserveAI,relay,close:()=>db.close()};
 }

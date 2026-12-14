@@ -171,12 +171,22 @@ function board(){
  return hero('Общая доска','Перетаскивайте карточки или нажмите для редактирования. Обновление каждые 8 секунд.',action('newcard','Добавить идею','','primary'))+
  `<div class="tools">${selectSpace()}${action('ideas','Итоги в Mango AI')}</div><div id="canvas"><div id="sheet">${state.cards.map(c=>`<button class="sticky ${esc(c.color)}" data-id="${c.id}" data-do="card"><span>${esc(c.body)}</span><small>${esc(c.author)}</small></button>`).join('')||empty('▤','Нажмите «Добавить идею», чтобы начать.')}</div></div>`;
 }
+function materialPicker(){
+ const rows=kind==='Mail'?[...state.inbox.map(m=>[m.id,'Входящие · '+m.subject]),...state.sent.map(m=>[m.id,'Отправленные · '+m.subject])]:
+  kind==='Calendar'?state.events.map(ev=>[ev.id,fmt(ev.start)+' · '+ev.title]):
+  kind==='Board'?state.cards.map(card=>[card.id,card.body]):null;
+ if(!rows)return `<small>Откройте ${esc(source[kind])} в соседнем окне. Выделите нужный текст и перетащите его в область ниже.</small>`;
+ if(!rows.length)return '<small>Нет доступных материалов в этом разделе.</small>';
+ return `<div class="line"><label>Материал<select id="material">${rows.map(([id,label])=>`<option value="${id}">${esc(label.slice(0,90))}</option>`).join('')}</select></label>
+ <button type="button" id="take">Использовать</button></div>`;
+}
 function ai(){
  const choices=Object.entries(source).map(([id,label])=>`<label>
  <input type="radio" name="source" value="${id}" ${id===kind?'checked':''}><span>${icon(id.toLowerCase())}${label}</span></label>`).join('');
  return hero('Mango AI',state.gateway?'Выделите главное в тексте или задайте вопрос модели.':'Выделите главное в тексте. Обработка проходит на сервере Mango.')+
  `<form class="panel stack" id="ai">
  <fieldset><legend>Источник</legend><div class="sources">${choices}</div></fieldset>
+ <div id="materials">${materialPicker()}</div>
  <div class="compose-text">
  <div class="line"><label for="document">Текст для анализа</label><small id="length">${draft.length} / 12 000</small></div>
  <textarea id="document" name="body" required maxlength="12000" placeholder="Вставьте сюда письмо, заметку или фрагмент переписки">${esc(draft)}</textarea>
@@ -231,8 +241,30 @@ function bindAI(){
  form.oninput=e=>{
   store();
   if(e.target===input)$('#fileLabel').textContent='Выбрать файл';
+  if(e.target.name==='source')$('#materials').innerHTML=materialPicker();
  };
  let reading=0;
+ function fill(text){
+  if(!form.isConnected||busy||!text?.trim()||text.includes('\0'))return;
+  if(input.value.trim()&&input.value!==text&&!confirm('Заменить текущий текст выбранным материалом?'))return;
+  input.value=text.slice(0,12000);store();answer='';render();
+  notice(text.length>12000?'Взяты первые 12 000 знаков. Проверьте фрагмент.':'Материал добавлен. Проверьте текст перед обработкой.');
+ }
+ $('#materials').onclick=async e=>{
+  if(e.target.id!=='take'||busy)return;
+  const id=Number($('#material').value),label=kind,original=input.value;
+  const seq=++reading;
+  try{
+   if(label==='Mail'){
+    const m=await api({action:'read',id});
+    if(kind===label&&reading===seq&&original===input.value)fill(m.subject+'\n'+m.body);
+   }else if(label==='Calendar'){
+    const ev=state.events.find(row=>row.id===id);
+    if(ev)fill([ev.title,fmt(ev.start),ev.room,ev.details].join('\n'));
+   }else if(label==='Board')fill(state.cards.find(row=>row.id===id)?.body);
+  }catch(err){notice(err.message);}
+ };
+
  async function choose(file){
   if(!file||busy)return;
   if(file.size>48000||!/\.(txt|md)$/i.test(file.name)){notice('Выберите TXT или MD до 48 КБ');return;}
@@ -249,12 +281,13 @@ function bindAI(){
  $('#file').onchange=e=>{void choose(e.target.files[0]);e.target.value='';};
  drop.ondragover=e=>{e.preventDefault();drop.classList.add('over');};
  drop.ondragleave=()=>drop.classList.remove('over');
- drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');void choose(e.dataTransfer.files[0]);};
+ drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');if(e.dataTransfer.files.length)void choose(e.dataTransfer.files[0]);
+  else fill(e.dataTransfer.getData('text/plain'));};
  form.onsubmit=async e=>{
   e.preventDefault();store();const mode=e.submitter?.value||'local';
   if(busy||(mode==='gateway'&&!confirm('Передать этот текст и вопрос настроенному провайдеру ИИ?')))return;
   busy=true;notice('Обрабатываем…');
-  try{const r=await api({action:'assist',source:kind,body:draft,question,mode,confirm:mode==='gateway'});answer=r.answer;render();notice('');}
+  try{const r=await api({action:'assist',source:kind,body:draft,question,mode,confirm:mode==='gateway'});answer=r.answer;render();notice(Number.isInteger(r.remaining)?'Доступно запросов до 00:00 UTC · '+r.remaining:'');}
   catch(e){notice(e.message);}finally{busy=false;}
  };
 }
