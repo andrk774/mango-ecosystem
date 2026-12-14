@@ -44,6 +44,32 @@ test('HTTP lifecycle: authorization, CSRF, upload, visibility, persistence, rang
  }finally{await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true})}
 });
 
+test('APK publication waits for a full scan and preserves the release after a scanner timeout',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'mango-scan-budget-')),origin='https://mango.test';
+ let gate=null,entered=null;
+ const scan=async(_file,options)=>{
+  assert.ok(options.timeout>180000&&options.timeout<=300000,'APK client must cover the bounded daemon scan and queue');
+  if(gate){entered.resolve();if(!await gate.promise)throw Object.assign(new Error('Scanner timeout'),{status:503});}
+ };
+ const store=createStore({directory:root,owners:new Set(['owner']),origin,scan});
+ const server=http.createServer((req,res)=>store.route(req,res,new URL(req.url,origin),{sub:'owner',csrf:'secret'}));
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const base='http://127.0.0.1:'+server.address().port;
+ const upload=versionCode=>fetch(base+'/api/apps/admin/upload',{method:'POST',headers:{Origin:origin,'X-CSRF-Token':'secret','X-App-Metadata':encodeURIComponent(JSON.stringify(app))},body:apk({packageName:'com.socialnet.mobile',versionCode,versionName:String(versionCode),debug:false})});
+ const release=async()=>await(await fetch(base+'/static/downloads/android/release.json')).json();
+ try{
+  assert.equal((await upload(1)).status,201);
+  const original=await release();
+  gate=Promise.withResolvers();entered=Promise.withResolvers();
+  const pending=upload(2);await entered.promise;
+  assert.equal((await release()).sha256,original.sha256,'pending scan must not publish');
+  gate.resolve(false);assert.equal((await pending).status,503);
+  assert.equal((await release()).sha256,original.sha256,'failed scan must keep previous release');
+  assert(!(await readdir(join(root,'files'))).some(f=>f.endsWith('.upload')));
+  gate=null;assert.equal((await upload(2)).status,201);assert.equal((await release()).versionCode,2);
+ }finally{gate?.resolve(false);await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});}
+});
+
 test('admin upload streams an APK above 256 MiB through the scanner',{skip:process.env.TEST_LARGE_APK!=='1'},async()=>{
  const root=await mkdtemp(join(tmpdir(),'mango-large-')),origin='https://mango.test';
  let scanned=false;
