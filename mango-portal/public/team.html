@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf" content="%%CSRF%%">
+<title>Команда · Mango</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/team.css"><script src="/team.js" defer></script></head>
+<body>
+<header><a href="/" class="brand"><img src="/favicon.svg" alt="" width="35" height="35">Mango</a><b>Команда</b><button type="button" id="refresh">Обновить</button></header>
+<div class="wrap"><aside>
+<nav aria-label="Приложения">
+<a href="#mail"><i>✉</i>Почта <span id="badge"></span></a>
+<a href="#calendar"><i>▦</i>Календарь</a>
+<a href="#board"><i>▤</i>Доска</a>
+<a href="#people"><i>◎</i>Команда</a>
+<a href="#ai"><i>✦</i>Mango AI</a>
+</nav>
+<div class="identity"><strong id="name"></strong><span id="addr"></span><button id="copy">Скопировать адрес</button></div>
+</aside>
+<main><div id="toast" role="status"></div><section id="content" aria-live="polite">Загружаем рабочее пространство…</section></main></div>
+<dialog id="modal"><form id="editor"><div class="line"><h2 id="heading"></h2><button type="button" id="close" aria-label="Закрыть">×</button></div><div id="fields"></div><p role="alert" id="issue"></p><button class="primary" id="submit">Сохранить</button></form></dialog>
+</body></html>

@@ -1,4 +1,5 @@
-﻿import http from 'node:http';
+import {createTeam} from './team.js';
+import http from 'node:http';
 import {publicResponse} from './public-response.js';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
@@ -70,6 +71,7 @@ const store=createStore({directory:process.env.APK_STORE_DIR||'/var/lib/mango-ap
 const configuration=createConfiguration({redis,owners:opsOwners,origin,agentToken:labAgentToken});
 const ops=createOps({redis,owners:opsOwners,origin,readStatus:()=>JSON.parse(readFileSync('/run/mango-ops/status.json','utf8'))});
 const antivirusAdmin=createAntivirusAdmin({owners:opsOwners,origin});
+const team=createTeam(origin);
 const server = http.createServer(async (req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; form-action 'self' " + new URL(issuer).origin + "; base-uri 'none'; frame-ancestors 'none'");
@@ -87,7 +89,7 @@ const server = http.createServer(async (req,res)=>{
     if(url.pathname==='/health/ready'){await redis.ping();return send(res,200,'ok','text/plain');}
     if(['/favicon.svg','/favicon.ico'].includes(url.pathname)&&req.method==='GET')return send(res,200,readFileSync(new URL(consoleMode?'../public/mango-id.svg':'../public/favicon.svg',import.meta.url),'utf8'),'image/svg+xml');
     if(url.pathname==='/style.css'&&req.method==='GET')return publicResponse(req,res,readFileSync(new URL('../public/style.css',import.meta.url),'utf8'),'text/css',true);
-    const storeAssets={'/catalog.js':'text/javascript','/store.css':'text/css','/store.js':'text/javascript','/store-admin.js':'text/javascript','/configuration.css':'text/css','/configuration.js':'text/javascript','/admin-console.css':'text/css','/ops.css':'text/css','/antivirus.css':'text/css'};
+    const storeAssets={'/team.css':'text/css','/team.js':'text/javascript','/catalog.js':'text/javascript','/store.css':'text/css','/store.js':'text/javascript','/store-admin.js':'text/javascript','/configuration.css':'text/css','/configuration.js':'text/javascript','/admin-console.css':'text/css','/ops.css':'text/css','/antivirus.css':'text/css'};
     if(storeAssets[url.pathname]&&req.method==='GET')return publicResponse(req,res,readFileSync(new URL('../public'+url.pathname,import.meta.url),'utf8'),storeAssets[url.pathname],true);
     const labAssets={'/lab.css':'text/css','/lab-client.js':'text/javascript','/lab-agent-guide.txt':'text/plain; charset=utf-8'};
     if(labAssets[url.pathname]&&req.method==='GET')return send(res,200,readFileSync(new URL('../public'+url.pathname,import.meta.url),'utf8'),labAssets[url.pathname]);
@@ -100,7 +102,7 @@ const server = http.createServer(async (req,res)=>{
     if(url.pathname==='/login'&&req.method==='GET') {
       await rate(req,'login'); const c=await provider();
       const state=random(), binding=random(), nonce=random(), verifier=oidc.randomPKCECodeVerifier();
-      const next=['/lab','/ops','/admin/apps','/admin/configuration','/admin/antivirus'].includes(url.searchParams.get('next'))?url.searchParams.get('next'):'/';
+      const next=['/work','/lab','/ops','/admin/apps','/admin/configuration','/admin/antivirus'].includes(url.searchParams.get('next'))?url.searchParams.get('next'):'/';
       await redis.set(prefix+'tx:'+hash(state),JSON.stringify({binding,nonce,verifier,next}),{EX:300,NX:true});
       res.setHeader('Set-Cookie',cookie(bindingCookie,binding,300));
       return redirect(res,oidc.buildAuthorizationUrl(c,{redirect_uri:origin+mount+'/auth/callback',scope:'openid profile email',state,nonce,code_challenge:await oidc.calculatePKCECodeChallenge(verifier),code_challenge_method:'S256'}));
@@ -141,6 +143,7 @@ const server = http.createServer(async (req,res)=>{
       if(access!==200)return send(res,403,'Доступ к управлению запрещён','text/plain; charset=utf-8');
       return send(res,200,adminOverview());
     }
+    if(!consoleMode&&await team(req,res,url,session))return;
     if(await configuration(req,res,url,session))return;
     if(await antivirusAdmin(req,res,url,session))return;
     if(await store.route(req,res,url,session))return;
