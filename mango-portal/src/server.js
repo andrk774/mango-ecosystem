@@ -70,7 +70,7 @@ const labAgentToken=process.env.LAB_AGENT_TOKEN_FILE?readFileSync(process.env.LA
 const lab=createLab({redis,owners:opsOwners,origin,agentToken:labAgentToken});
 const store=createStore({directory:process.env.APK_STORE_DIR||'/var/lib/mango-apps',owners:opsOwners,origin,updateOrigin:httpsURL(process.env.SOCIALNET_UPDATE_ORIGIN||'https://social.mangoecosystem.ru').origin});
 const configuration=createConfiguration({redis,owners:opsOwners,origin,agentToken:labAgentToken});
-const ops=createOps({redis,owners:opsOwners,origin,readStatus:()=>JSON.parse(readFileSync('/run/mango-ops/status.json','utf8'))});
+const ops=createOps({redis,consoleMode,owners:opsOwners,origin,readStatus:()=>JSON.parse(readFileSync('/run/mango-ops/status.json','utf8'))});
 const antivirusAdmin=createAntivirusAdmin({owners:opsOwners,origin});
 const team=createTeam(origin);
 const server = http.createServer(async (req,res)=>{
@@ -90,7 +90,7 @@ const server = http.createServer(async (req,res)=>{
     if(url.pathname==='/health/ready'){await redis.ping();return send(res,200,'ok','text/plain');}
     if(['/favicon.svg','/favicon.ico'].includes(url.pathname)&&req.method==='GET')return send(res,200,readFileSync(new URL(consoleMode?'../public/mango-id.svg':'../public/favicon.svg',import.meta.url),'utf8'),'image/svg+xml');
     if(url.pathname==='/style.css'&&req.method==='GET')return publicResponse(req,res,readFileSync(new URL('../public/style.css',import.meta.url),'utf8'),'text/css',true);
-    const storeAssets={'/team.css':'text/css','/team.js':'text/javascript','/catalog.js':'text/javascript','/store.css':'text/css','/store.js':'text/javascript','/store-admin.js':'text/javascript','/configuration.css':'text/css','/configuration.js':'text/javascript','/admin-console.css':'text/css','/ops.css':'text/css','/antivirus.css':'text/css'};
+    const storeAssets={'/dashboard.js':'text/javascript','/dashboard.css':'text/css','/team.css':'text/css','/team.js':'text/javascript','/catalog.js':'text/javascript','/store.css':'text/css','/store.js':'text/javascript','/store-admin.js':'text/javascript','/configuration.css':'text/css','/configuration.js':'text/javascript','/admin-console.css':'text/css','/ops.css':'text/css','/antivirus.css':'text/css'};
     if(storeAssets[url.pathname]&&req.method==='GET')return publicResponse(req,res,readFileSync(new URL('../public'+url.pathname,import.meta.url),'utf8'),storeAssets[url.pathname],true);
     const labAssets={'/lab.css':'text/css','/lab-client.js':'text/javascript','/lab-agent-guide.txt':'text/plain; charset=utf-8'};
     if(labAssets[url.pathname]&&req.method==='GET')return send(res,200,readFileSync(new URL('../public'+url.pathname,import.meta.url),'utf8'),labAssets[url.pathname]);
