@@ -61,6 +61,27 @@ try{
  await a.click('#refresh');await a.locator('.sticky').getByText('Готово').waitFor();
  await click(a,'ideas');await a.waitForSelector('#ai');
  assert.equal(await a.inputValue('#ai [name=body]'),'Готово');
+ await a.fill('#document','');
+ await a.click('#take');
+ assert.equal(await a.inputValue('#document'),'Готово');
+ for(const source of ['Messenger','SocialNet','CloudBox']){
+  await a.locator('.sources label').filter({hasText:source}).click();
+  await a.fill('#document','');
+  await a.locator('#drop').evaluate((el,name)=>{
+   const dataTransfer=new DataTransfer();
+   dataTransfer.setData('text/plain',name+' · текст для анализа');
+   el.dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer}));
+  },source);
+  assert.equal(await a.inputValue('#document'),source+' · текст для анализа');
+  await a.click('#ai [value=local]');
+  await a.waitForSelector('pre');
+  assert.match(await a.textContent('pre'),new RegExp(source));
+  await fit(a);
+ }
+ await a.locator('.sources label').filter({hasText:'Почта'}).click();
+ await a.fill('#document','');
+ await a.click('#take');
+ await a.waitForFunction(()=>document.querySelector('#document').value.includes('отчёт'));
  // A file replaces the chosen text only after confirmation. Its source remains user-controlled.
  await a.locator('.sources label').filter({hasText:'SocialNet'}).click();
  a.once('dialog',d=>d.accept());
