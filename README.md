@@ -23,11 +23,17 @@ Mango ID объединяет вход в приложения. Портал п�
 ![Общая доска команды фестиваля](docs/screenshots/team-board.png)
 
 <details>
-<summary>Посмотреть почту и календарь</summary>
+<summary>Посмотреть команду, календарь, почту и Mango AI</summary>
+
+Владелец может переименовать общее пространство в блоке «Календарь и доска». Нажмите «Изменить» и сохраните новое название. Список участников, карточки и встречи сохранятся.
+
+![Настройка названия календаря и доски и роли участников](docs/screenshots/team-people.png)
 
 ![Входящие письма в Mango Mail](docs/screenshots/team-mail.png)
 
 ![Выбор дня и бронирование переговорной](docs/screenshots/team-calendar.png)
+
+![Выбор источника и файла в Mango AI](docs/screenshots/team-ai.png)
 
 </details>
 

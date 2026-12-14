@@ -2,20 +2,79 @@
 const $=selector=>document.querySelector(selector),modal=$('#modal'),root=$('#content');
 const csrf=$('meta[name=csrf]').content;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const addressText=value=>esc(value).replace('@','<wbr>@');
 const fmt=n=>new Date(n).toLocaleString('ru',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',year:'numeric'});
-const action=(key,label,id='',style='')=>`<button type="button" class="${style}" data-do="${key}" data-id="${esc(id)}">${esc(label)}</button>`;
+const paths={
+ mail:'M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM3 7l9 6 9-6',
+ calendar:'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM7 3v4m10-4v4M3 10h18M8 14h1m3 0h1m3 0h.1M8 17h1m3 0h1',
+ board:'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 8v8m4-8v5m4-5v7',
+ people:'M3 20v-1a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v1M9.5 4a3.5 3.5 0 1 1 0 7 3.5 3.5 0 1 1 0-7ZM16 4.5a3.5 3.5 0 0 1 0 6.6M18 14.5a5 5 0 0 1 3.5 5.5',
+ ai:'M10 3c1.6 7 2.1 7.5 9 9-6.9 1.5-7.4 2-9 9-1.5-7-2-7.5-8.5-9C8 10.5 8.5 10 10 3Zm9 0v5m-2.5-2.5h5m-2.5 11v4m-2-2h4',
+ refresh:'M20 10a8.2 8.2 0 1 0-1.3 7M20 4v6h-6',
+ copy:'M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2Zm-6 8V5a2 2 0 0 1 2-2h10',
+ rename:'m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1 1-5Zm10-10 4 4m-4 10h7',
+ plus:'M12 5v14M5 12h14',
+ down:'m6 9 6 6 6-6',check:'m4 12 5 5L20 6',
+ invite:'M2 20v-1a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v1M8.5 4a3.5 3.5 0 1 1 0 7 3.5 3.5 0 1 1 0-7ZM19 7v6m-3-3h6',
+ upload:'M12 16V3m-5 5 5-5 5 5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4',
+ messenger:'M4 20l1-4a8 8 0 0 1-2-5c0-4.6 4-8 9-8s9 3.4 9 8-4 8-9 8a11 11 0 0 1-4-.8L4 20ZM8 10h8m-8 4h5',
+ cloudbox:'M7 19a5 5 0 0 1-1.2-9.9 6.8 6.8 0 0 1 13.2 1.5A4.3 4.3 0 0 1 18 19H7Z',
+ socialnet:'M7 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0ZM21 5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0ZM21 19a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Zm-14-8 9-5M7 13l9 5',
+ close:'M6 6l12 12M6 18 18 6'
+};
+const icon=key=>paths[key]?`<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="${paths[key]}"/></svg>`:'';
+for(const el of document.querySelectorAll('[data-icon]'))el.innerHTML=icon(el.dataset.icon);
+const actionIcon={create:'plus',event:'plus',newcard:'plus',compose:'rename',write:'mail',invite:'invite',ideas:'ai',summarize:'ai',rename:'rename'};
+const initials=name=>name.trim().split(/\s+/).slice(0,2).map(w=>Array.from(w)[0]).join('').toUpperCase();
+const action=(key,label,id='',style='')=>`<button type="button" class="${style}" data-do="${key}" data-id="${esc(id)}">${icon(actionIcon[key])}${esc(label)}</button>`;
 const field=(label,key,type='text',value='',max=140)=>`<label>${label}<input name="${key}" type="${type}" maxlength="${max}" value="${esc(value)}" required></label>`;
 const area=(label,key,value='',max=16000)=>`<label>${label}<textarea name="${key}" required maxlength="${max}">${esc(value)}</textarea></label>`;
 const options=(values,current)=>values.map(([id,name])=>`<option value="${esc(id)}" ${id===current?'selected':''}>${esc(name)}</option>`).join('');
 const empty=(icon,text)=>`<div class="empty"><i>${icon}</i><p>${text}</p></div>`;
-const hero=(title,info,tools='')=>`<div class="hero"><div class="line"><h1>${title}</h1>${tools}</div><p>${info}</p></div>`;
+const hero=(title,info,tools='')=>`<div class="hero"><span class="hero-icon">${icon(view())}</span><div><h1>${title}</h1><p>${info}</p></div>${tools}</div>`;
 const source={Mail:'Почта',Calendar:'Календарь',Board:'Доска',Messenger:'Messenger',CloudBox:'CloudBox',SocialNet:'SocialNet'};
 let state,space=0,folder='inbox',letter=null,saveAction,busy=false,version=0,drag=null;
 let month=new Date(),day='',draft='',kind='Mail',answer='',question='Выдели главное и перечисли следующие шаги';
 const view=()=>['calendar','board','people','ai'].includes(location.hash.slice(1))?location.hash.slice(1):'mail';
 const notice=text=>{$('#toast').textContent=text;};
 const active=()=>state.spaces.find(s=>s.id===space);
-const selectSpace=()=>`<label>Календарь и доска<select id="space">${options(state.spaces.filter(s=>s.accepted).map(s=>[s.id,s.title+' · '+s.organizer]),space)}</select></label>`;
+function selectSpace(){
+ const current=active();
+ const subtitle=s=>s.mine?'Вы владелец':addressText(s.organizer);
+ return `<div class="workspace">
+ <span class="caption" id="pickLabel">Календарь и доска</span>
+ <div class="workspace-controls">
+ <details id="space">
+ <summary aria-labelledby="pickLabel pickName">
+ <span class="pick-icon">${icon('calendar')}</span>
+ <span class="pick-name" id="pickName">${esc(current.title)}<small>${subtitle(current)}</small></span>${icon('down')}
+ </summary>
+ <div class="choices" role="group" aria-label="Доступные календари и доски">
+ ${state.spaces.filter(s=>s.accepted).map(s=>`<button type="button" data-do="switch" data-id="${s.id}" aria-pressed="${s.id===space}">
+ <span class="pick-name">${esc(s.title)}<small>${subtitle(s)}</small></span>${s.id===space?icon('check'):''}</button>`).join('')}
+ </div>
+ <button type="button" data-do="create" class="add-space">${icon('plus')}Новый календарь</button>
+ </details>
+ ${current.mine?action('rename','Изменить'):''}
+ </div></div>`;
+}
+function bindSpace(){
+ const picker=$('#space');
+ const button=picker.querySelector('summary');
+ picker.onkeydown=e=>{
+  if(e.key==='Escape'&&picker.open){picker.open=false;button.focus();e.preventDefault();return;}
+  if(!['ArrowDown','ArrowUp'].includes(e.key))return;
+  e.preventDefault();picker.open=true;
+  const items=[...picker.querySelectorAll('button')],i=items.indexOf(e.target);
+  const next=e.key==='ArrowDown'?i+1:(i<1?items.length-1:i-1);
+  items[next%items.length].focus();
+ };
+ picker.onfocusout=e=>{if(e.relatedTarget&&!picker.contains(e.relatedTarget))picker.open=false;};
+}
+document.addEventListener('click',e=>{
+ const picker=$('#space');
+ if(picker?.open&&!picker.contains(e.target))picker.open=false;
+});
 const stamp=n=>{const d=new Date(n);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);};
 const nowDay=n=>stamp(n).slice(0,10);
 async function api(data){
@@ -27,12 +86,22 @@ async function api(data){
 async function reload(quiet=false){
  const rev=++version;
  try{
-  const data=await api();
+  let data=await api();
   if(rev!==version)return;
-  if(quiet&&(modal.open||drag||view()!=='board'))return;
+  if(!state&&!space){
+   let remembered;
+   try{remembered=Number(sessionStorage.getItem('team:space'));}catch{}
+   if(remembered!==data.space&&data.spaces.some(s=>s.id===remembered&&s.accepted)){
+    space=remembered;data=await api();
+    if(rev!==version)return;
+   }
+  }
+  if(quiet&&(busy||modal.open||drag||$('#space')?.open||view()!=='board'))return;
   if(quiet&&JSON.stringify(state)===JSON.stringify(data))return;
   const x=$('#canvas')?.scrollLeft||0,y=$('#canvas')?.scrollTop||0;
-  state=data;space=data.space;render();
+  state=data;space=data.space;
+  try{sessionStorage.setItem('team:space',String(space));}catch{}
+  render();
   if($('#canvas'))$('#canvas').scrollTo(x,y);
  }catch(e){if(rev===version){notice(e.message);if(space){space=0;state=null;root.textContent='Обновите рабочее пространство';}}}
 }
@@ -66,10 +135,21 @@ function mailbox(){
 }
 function people(){
  const owner=active().mine;
- return hero('Команда','Участники совместно ведут календарь и работают на доске. Письма остаются личными.',action('create','Новый календарь','','primary'))+
+ const members=state.members.map(m=>{
+  const me=m.address===state.address;
+  const role=!m.accepted?'Ожидает ответа':m.address===active().organizer?'Владелец':'Участник';
+  return `<article class="person">
+   <span class="avatar">${esc(initials(m.name))}</span>
+   <div class="person-info"><strong>${esc(m.name)}</strong>${me?' <small>· Вы</small>':''}<p>${addressText(m.address)}</p></div>
+   <span class="role">${esc(role)}</span>
+   ${me?'':`<div class="actions">${action('write','Письмо',m.address)}${owner?action('remove','Убрать',m.address):''}</div>`}
+  </article>`;
+ }).join('');
+ return hero('Команда','Общий календарь и доска для участников. Переписка остаётся личной.',action('create','Новый календарь','','primary'))+
  state.spaces.filter(s=>!s.accepted).map(s=>`<article class="panel stack"><h2>Приглашение · ${esc(s.title)}</h2><p>${esc(s.organizer)}</p><div class="actions">${action('accept','Принять',s.id)+action('decline','Отклонить',s.id)}</div></article>`).join('')+
- `<div class="panel stack">${selectSpace()}<div class="line"><h2>Участники</h2>${owner?action('invite','Пригласить'):action('leave','Покинуть')}</div>
- ${state.members.map(m=>`<div class="person"><strong>${esc(m.name)} ${!m.accepted?'· ожидает':''}</strong><p>${esc(m.address)}</p><div class="actions">${m.address!==state.address?action('write','Письмо',m.address)+(owner?action('remove','Убрать',m.address):''):'Ваша учётная запись'}</div></div>`).join('')}</div>`;
+ `<section class="panel">${selectSpace()}</section>
+ <section class="panel members"><div class="line"><h2>Участники <span class="count">${state.members.filter(m=>m.accepted).length}</span></h2>${owner?action('invite','Пригласить'):action('leave','Покинуть')}</div>
+ ${members}</section>`;
 }
 function calendar(){
  const start=new Date(month.getFullYear(),month.getMonth(),1);
@@ -83,7 +163,7 @@ function calendar(){
  const events=list.filter(x=>day?nowDay(x.start)===day:x.start>=start.getTime()&&x.start<new Date(month.getFullYear(),month.getMonth()+1,1).getTime());
  return hero('Календарь','Время указано для вашего часового пояса. Бронь доступна только на свободное время.',action('event','Создать встречу','','primary'))+
  `<section class="panel stack">${selectSpace()}<div class="line">${action('prev','←')}<h2>${esc(month.toLocaleDateString('ru',{month:'long',year:'numeric'}))}</h2>${action('next','→')}</div><div class="calendar">${grid}</div></section>
- <section class="panel stack"><div class="line"><h2>${day?esc(day):'Встречи месяца'}</h2>${day?action('day','Весь месяц'):''}</div>
+ <section class="panel stack"><div class="line"><h2>${day?new Date(day+'T12:00').toLocaleDateString('ru',{day:'numeric',month:'long',year:'numeric'}):'Встречи месяца'}</h2>${day?action('day','Весь месяц'):''}</div>
  ${events.map(e=>`<article class="event"><time>${fmt(e.start)} — ${fmt(e.end)}</time><h2>${esc(e.title)}</h2><p>${esc(e.room||'Без переговорной')} · ${esc(e.organizer)}</p><p>${esc(e.details)}</p>
  <div class="actions">${action('ics','Скачать .ics',e.id)+action('agenda','В Mango AI',e.id)+(e.canCancel?action('cancel','Отменить встречу',e.id):'')}</div></article>`).join('')||empty('▦','Нет встреч на выбранные даты.')}</section>`;
 }
@@ -92,20 +172,29 @@ function board(){
  `<div class="tools">${selectSpace()}${action('ideas','Итоги в Mango AI')}</div><div id="canvas"><div id="sheet">${state.cards.map(c=>`<button class="sticky ${esc(c.color)}" data-id="${c.id}" data-do="card"><span>${esc(c.body)}</span><small>${esc(c.author)}</small></button>`).join('')||empty('▤','Нажмите «Добавить идею», чтобы начать.')}</div></div>`;
 }
 function ai(){
- return hero('Mango AI',state.gateway?'Доступны локальная выдержка и отдельный запрос к подключённой модели.':'Локальная выдержка выбирает важные предложения. Генеративный шлюз пока не настроен.')+
- `<form class="panel stack" id="ai"><label>Источник<select name="source">${options(Object.entries(source),kind)}</select></label>
- <p>Вставьте выбранный текст из чата, публикации или документа. Можно открыть текстовый файл. Автоматического чтения аккаунтов нет.</p>
- <input type="file" accept=".txt,.md" aria-label="Открыть текстовый файл" id="file">${area('Текст для анализа','body',draft,12000)}${field('Тема или вопрос','question','text',question,600)}
- <div class="actions"><button class="primary" value="local">Сделать выдержку</button>${state.gateway?'<button value="gateway">Спросить модель</button>':''}</div></form>
+ const choices=Object.entries(source).map(([id,label])=>`<label>
+ <input type="radio" name="source" value="${id}" ${id===kind?'checked':''}><span>${icon(id.toLowerCase())}${label}</span></label>`).join('');
+ return hero('Mango AI',state.gateway?'Выделите главное в тексте или задайте вопрос модели.':'Выделите главное в тексте. Обработка проходит на сервере Mango.')+
+ `<form class="panel stack" id="ai">
+ <fieldset><legend>Источник</legend><div class="sources">${choices}</div></fieldset>
+ <div class="compose-text">
+ <div class="line"><label for="document">Текст для анализа</label><small id="length">${draft.length} / 12 000</small></div>
+ <textarea id="document" name="body" required maxlength="12000" placeholder="Вставьте сюда письмо, заметку или фрагмент переписки">${esc(draft)}</textarea>
+ <label id="drop"><input class="visually-hidden" type="file" accept=".txt,.md" aria-label="Открыть текстовый файл" id="file">
+ ${icon('upload')}<span id="fileLabel">Выбрать файл</span><small>TXT, MD · до 48 КБ</small></label>
+ </div>
+ <label>Тема или вопрос<textarea name="question" rows="1" maxlength="600" required>${esc(question)}</textarea></label>
+ <div class="line"><div class="actions"><button class="primary" value="local">${icon('ai')}Сделать выдержку</button>${state.gateway?'<button value="gateway">Спросить модель</button>':''}</div>
+ <small>Используется только выбранный текст</small></div></form>
  ${answer?`<div class="panel stack"><h2>Результат</h2><pre>${esc(answer)}</pre>${action('share','В черновик письма')}</div>`:''}`;
 }
 function render(){
  if(!state)return;
  for(const a of document.querySelectorAll('nav a')){if(a.hash==='#'+view())a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}
- $('#name').textContent=state.name;$('#addr').textContent=state.address;
+ $('#avatar').textContent=initials(state.name);$('#name').textContent=state.name;$('#addr').innerHTML=addressText(state.address);$('#addr').title=state.address;
  $('#badge').textContent=state.inbox.filter(m=>!m.read).length||'';
  root.innerHTML=({mail:mailbox,calendar,people,board,ai})[view()]();
- if($('#space'))$('#space').onchange=e=>{space=Number(e.target.value);day='';void reload();};
+ if($('#space'))bindSpace();
  for(const el of root.querySelectorAll('.sticky'))attachCard(el);
  if($('#ai'))bindAI();
 }
@@ -134,14 +223,33 @@ function useText(label,text){
 }
 function bindAI(){
  const form=$('#ai');
- function store(){const f=new FormData(form);kind=f.get('source');draft=f.get('body');question=f.get('question');}
- form.oninput=store;
- $('#file').onchange=async e=>{
-  const f=e.target.files[0];if(!f)return;
-  if(f.size>48000||!/\.(txt|md)$/i.test(f.name)){notice('Выберите TXT или MD до 48 КБ');return;}
-  const text=await f.text();if(text.length>12000){notice('Максимум 12 000 знаков');return;}
-  form.elements.body.value=text;form.elements.source.value='CloudBox';store();
+ const input=form.elements.body,drop=$('#drop');
+ function store(){
+  kind=form.elements.source.value;draft=input.value;question=form.elements.question.value;
+  $('#length').textContent=draft.length+' / 12 000';
+ }
+ form.oninput=e=>{
+  store();
+  if(e.target===input)$('#fileLabel').textContent='Выбрать файл';
  };
+ let reading=0;
+ async function choose(file){
+  if(!file||busy)return;
+  if(file.size>48000||!/\.(txt|md)$/i.test(file.name)){notice('Выберите TXT или MD до 48 КБ');return;}
+  const request=++reading;
+  try{
+   const text=await file.text();
+   if(request!==reading||!form.isConnected||busy)return;
+   if(!text.trim()||text.includes('\0')){notice('В файле нет подходящего текста');return;}
+   if(text.length>12000){notice('Максимум 12 000 знаков');return;}
+   if(input.value.trim()&&input.value!==text&&!confirm('Заменить текущий текст содержимым файла?'))return;
+   input.value=text;$('#fileLabel').textContent=file.name;store();notice('');
+  }catch{notice('Не удалось прочитать файл');}
+ }
+ $('#file').onchange=e=>{void choose(e.target.files[0]);e.target.value='';};
+ drop.ondragover=e=>{e.preventDefault();drop.classList.add('over');};
+ drop.ondragleave=()=>drop.classList.remove('over');
+ drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');void choose(e.dataTransfer.files[0]);};
  form.onsubmit=async e=>{
   e.preventDefault();store();const mode=e.submitter?.value||'local';
   if(busy||(mode==='gateway'&&!confirm('Передать этот текст и вопрос настроенному провайдеру ИИ?')))return;
@@ -200,7 +308,7 @@ function editCard(card){
   (card?.canErase?'<button type="button" id="erase">Удалить карточку</button>':''),'Сохранить',
   async f=>{
    await change({...f,...meta,action:'card',space});
-   if(!card)$('#canvas')?.scrollTo(meta.x*.95-25,meta.y*.71-25);
+   if(!card)$('#sheet .sticky:last-child')?.scrollIntoView({block:'nearest',inline:'nearest'});
   });
  if($('#erase'))$('#erase').onclick=async()=>{
   if(busy||!confirm('Удалить карточку?'))return;
@@ -227,7 +335,23 @@ root.onclick=async e=>{
    case 'back':letter=null;return render();
    case 'delete':if(confirm('Удалить письмо из этой папки?'))await change({action:cmd,id:letter.id,folder},'Письмо удалено');return;
    case 'summarize':return useText('Mail',letter.subject+'\n'+letter.body);
-   case 'create':return edit('Новый календарь',field('Название','title','text','',72),'Создать',f=>change({action:cmd,...f}));
+   case 'switch':
+    $('#space').open=false;
+    if(+id!==space){
+     space=+id;day='';await reload();$('#canvas')?.scrollTo(0,0);
+    }
+    $('#space summary')?.focus();return;
+   case 'rename':{
+    const current=active();
+    if(!current?.mine)return;
+    edit('Переименовать календарь и доску',field('Название','title','text',current.title,72)+
+     '<small>Новое название увидят все участники. Встречи и карточки сохранятся.</small>','Сохранить',
+     f=>change({action:cmd,space:current.id,previous:current.title,title:f.title},'Название изменено'));
+    $('#fields input').select();return;
+   }
+   case 'create':
+    if($('#space'))$('#space').open=false;
+    return edit('Новый календарь и доска',field('Название','title','text','',72),'Создать',f=>change({action:cmd,...f}));
    case 'invite':return edit('Приглашение',field('Адрес Mango Mail','to','email','',180),'Пригласить',f=>change({action:cmd,space,...f},'Приглашение появится в разделе «Команда»'));
    case 'remove':case 'leave':if(confirm(cmd==='leave'?'Покинуть календарь и доску?':'Закрыть участнику доступ к календарю и доске?'))await change({action:cmd,space,to:id});return;
    case 'accept':case 'decline':await change({action:cmd,space:+id});return;

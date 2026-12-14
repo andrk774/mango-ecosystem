@@ -61,6 +61,47 @@ try{
  await a.click('#refresh');await a.locator('.sticky').getByText('Готово').waitFor();
  await click(a,'ideas');await a.waitForSelector('#ai');
  assert.equal(await a.inputValue('#ai [name=body]'),'Готово');
+ // A file replaces the chosen text only after confirmation. Its source remains user-controlled.
+ await a.locator('.sources label').filter({hasText:'SocialNet'}).click();
+ a.once('dialog',d=>d.accept());
+ await a.setInputFiles('#file',{name:'пример.md',mimeType:'text/markdown',buffer:Buffer.from('Готовим встречу.')});
+ await a.getByText('пример.md').waitFor();
+ assert.equal(await a.inputValue('#document'),'Готовим встречу.');
+ assert.equal(await a.locator('[name=source]:checked').inputValue(),'SocialNet');
+ await a.setInputFiles('#file',{name:'bad.bin',mimeType:'application/octet-stream',buffer:Buffer.from('abc')});
+ assert.equal(await a.inputValue('#document'),'Готовим встречу.');
+ await go(a,'people','[data-do=rename]');
+ const long='Фестиваль · '+('А'.repeat(58));
+ await click(a,'rename');await fill(a,'title',long);await save(a);
+ await a.locator('#pickName').filter({hasText:long}).waitFor();
+ await b.click('#refresh');await b.locator('#pickName').filter({hasText:long}).waitFor();
+ assert.equal(await b.locator('[data-do=rename]').count(),0);
+ assert.equal(await b.textContent('.sticky span'),'Готово');
+ await go(a,'calendar','[data-do=rename]');
+ assert.equal(await a.textContent('.event h2'),'Совещание');
+ await a.locator('#space summary').press('ArrowDown');assert.ok(await a.locator('.choices button').first().evaluate(el=>el===document.activeElement));
+ await a.keyboard.press('Escape');assert.equal(await a.locator('#space').getAttribute('open'),null);
+ await click(a,'rename');await a.keyboard.press('Escape');
+ assert.ok((await a.textContent('#pickName')).includes(long));
+ await go(a,'board','[data-do=rename]');await click(a,'rename');await fill(a,'title','План запуска');await save(a);
+ await go(a,'people','[data-do=invite]');
+ await a.locator('.hero [data-do=create]').click();await fill(a,'title','Другой проект');await save(a);
+ await a.reload();await a.locator('#pickName').filter({hasText:'Другой проект'}).waitFor();
+ await a.click('#space summary');await a.locator('.choices button').filter({hasText:'План запуска'}).click();
+ await a.locator('#pickName').filter({hasText:'План запуска'}).waitFor();await fit(a);
+ assert.equal(await a.locator('.person').count(),2);
+ for(const width of [320,390,768,820,1024,1280,1536]){
+  await b.setViewportSize({width,height:850});
+  await b.emulateMedia({colorScheme:width===390||width===1024?'dark':'light'});
+  for(const [tab,target] of [['people','.members'],['calendar','.calendar'],['ai','#document'],['board','#canvas']]){
+   await go(b,tab,target);
+   assert.equal(await b.locator('nav a[aria-current]').count(),1);
+   if(tab!=='ai'){
+    await b.click('#space summary');await fit(b);
+    await b.keyboard.press('Escape');
+   }
+  }
+ }
  assert.deepEqual(errors,[]);
- console.log('OK 390/1280 · почта, ответы, приглашение, календарь, .ics, доска, перенос, редактор и выдержка');
+ console.log('OK 320–1536 · переименование, выбор, файл, почта, ответы, приглашение, календарь, .ics, доска, перенос, редактор и выдержка');
 }finally{await browser.close();route.close();server.close();}
