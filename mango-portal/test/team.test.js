@@ -1,3 +1,4 @@
+import {loginPath} from '../src/login-path.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -92,4 +93,11 @@ test('Помощник · локальная выдержка не обраща�
  assert.equal(calls,0);
  assert.equal((await assist(user,{...req,confirm:true},cfg,mock)).answer,'Завтра.');
  assert.equal(calls,1);
+});
+
+test('Mango ID · возвращает в рабочее пространство после входа',()=>{
+ for(const path of ['/work','/lab','/ops','/admin/apps','/admin/configuration','/admin/antivirus'])
+  assert.equal(loginPath(loginPath(path)),path);
+ for(const path of ['/work/unknown','https://example.org','//example.org',null,undefined])
+  assert.equal(loginPath(path),'/');
 });
