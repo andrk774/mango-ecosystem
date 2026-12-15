@@ -15,8 +15,8 @@ const links=[admin+'/', 'https://social.mangoecosystem.ru/admin', 'https://messe
 const views=new Map([
  [links[0],adminDocument(adminOverview(),'/')],
  [links[4],adminDocument(storeAdminPage('test'),'/admin/apps')],
- [mail,teamAdmin('mail',{accounts:4,total:12,queued:1,delivered:11,failed:0,events:0,cards:0,spaces:2},{})],
- [ai,teamAdmin('ai',{hits:2,users:1},{model:'Test'})],
+ [mail,teamAdmin('mail',{accounts:4,total:12,queued:1,delivered:11,failed:0,events:0,cards:0,spaces:2},{},{csrf:'test',policy:{revision:0,perUser:50,cap:50},history:[]})],
+ [ai,teamAdmin('ai',{hits:2,users:1},{model:'Test'},{csrf:'test',policy:{revision:1,perUser:20,cap:20,total:200},history:[{changed:1,operator:'abc',per_user:20,total:200}]})],
  [links[7],adminDocument(labPage('test'),'/lab')]
 ]);
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined});

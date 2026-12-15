@@ -59,6 +59,17 @@ async function payload(req){
  return obj;
 }
 
+async function settingsForm(req,session,origin){
+ ensure(req.headers?.origin===origin&&session.csrf,'Обновите страницу и повторите',403);
+ ensure(req.headers['content-type']?.split(';')[0]==='application/x-www-form-urlencoded','Требуется форма',415);
+ const parts=[];let size=0;
+ for await(const part of req){size+=part.length;ensure(size<=2048,'Слишком большой запрос',413);parts.push(part);}
+ const form=new URLSearchParams(Buffer.concat(parts).toString('utf8'));
+ ensure(equal(form.get('csrf'),session.csrf),'Обновите страницу и повторите',403);
+ for(const k of form.keys())ensure(form.getAll(k).length===1);
+ return Object.fromEntries(form);
+}
+
 export function createTeam(origin,options){
  let storage,cfg;
  const database=()=>{
@@ -84,9 +95,20 @@ export function createTeam(origin,options){
    ensure(session?.sub,'Войдите в Mango ID',401);
    if(admin){
     ensure(session.isOps===true,'Для управления нужны права владельца',403);
+    const db=database();
+    if(req.method==='POST'){
+     try{
+      db.updatePolicy(admin,session.sub,await settingsForm(req,session,origin));
+      res.writeHead(303,{Location:url.pathname+'?saved=1','Cache-Control':'private, no-store'});res.end();return true;
+     }catch(error){
+      if(!(error instanceof Problem))throw error;
+      return send(error.status,teamAdmin(admin,db.summary(admin),cfg,{csrf:session.csrf,policy:db.policy(admin),
+       history:db.history(admin),error:error.message}),'text/html; charset=utf-8');
+     }
+    }
     ensure(req.method==='GET','Метод не поддерживается',405);
-    const stats=database().summary(admin);
-    return send(200,teamAdmin(admin,stats,cfg),'text/html; charset=utf-8');
+    return send(200,teamAdmin(admin,db.summary(admin),cfg,{csrf:session.csrf,policy:db.policy(admin),
+     history:db.history(admin),saved:url.searchParams.get('saved')==='1'}),'text/html; charset=utf-8');
    }
    if(url.pathname==='/work'){
     ensure(req.method==='GET','Метод не поддерживается',405);
@@ -95,8 +117,8 @@ export function createTeam(origin,options){
    if(url.pathname==='/work/state'){
     ensure(req.method==='GET','Метод не поддерживается',405);
     const db=database(),user=db.account(session);
-    const data=db.state(user,Number(url.searchParams.get('space')));
-    return send(200,{...data,gateway:!!(cfg.aiKey&&cfg.aiURL&&cfg.model&&(cfg.dailyUser??20)&&(cfg.dailyTotal??200))});
+    const data=db.state(user,Number(url.searchParams.get('space'))),limits=db.policy('ai');
+    return send(200,{...data,gateway:!!(cfg.aiKey&&cfg.aiURL&&cfg.model&&limits.perUser&&limits.total)});
    }
    ensure(req.method==='POST'&&req.headers.origin===origin&&equal(req.headers['x-csrf-token'],session.csrf),'Обновите страницу и повторите',403);
    const x=await payload(req),db=database(),user=db.account(session);

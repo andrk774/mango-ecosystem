@@ -191,11 +191,70 @@ test('Просмотр Mail и AI доступен владельцу, сохр�
   assert.equal(guest.status,303);assert.equal(guest.headers.Location,'/login?next='+path);
   assert.equal((await request({sub:'user'})).status,403);
   const owner={sub:'owner',isOps:true};
-  assert.equal((await request(owner,'POST')).status,405);
+  assert.equal((await request(owner,'POST')).status,403);
   const res=await request(owner);
   assert.equal(res.status,200);assert.match(res.headers['Cache-Control'],/no-store/);
   assert.ok(res.body.includes('current="'+kind+'"'));
   assert.doesNotMatch(res.body,/private|gateway.example|<model>/);
   if(kind==='ai')assert.match(res.body,/&lt;model&gt;/);
+ }
+});
+
+test('Mail · изменение лимита не мешает повтору и не останавливает входящие',t=>{
+ const {db,a,b}=setup(t);
+ const msg={action:'send',stamp:randomUUID(),to:b.address,subject:'Тест',body:'Данные'};
+ const first=db.mutate(a,msg);
+ db.updatePolicy('mail','owner',{mode:'save',revision:'0',perUser:'1'});
+ assert.deepEqual(db.mutate(a,msg),first);
+ assert.throws(()=>db.mutate(a,{...msg,stamp:randomUUID()}),status(429));
+ assert.throws(()=>db.updatePolicy('mail','owner',{mode:'reset',revision:'0'}),status(409));
+ assert.equal(db.history('mail').length,1);
+ db.relay({...msg,action:'incoming',from:'test@example.org'});
+ assert.equal(db.state(b).inbox.length,2);
+ db.updatePolicy('mail','owner',{mode:'reset',revision:'1'});
+ assert.equal(db.policy('mail').perUser,50);
+ db.mutate(a,{...msg,stamp:randomUUID()});
+});
+
+test('AI · отдельные лимиты работают в транзакции и сохраняют расход',t=>{
+ const {db,a,b}=setup(t,{dailyUser:5,dailyTotal:10});
+ db.reserveAI(a.id,5,10,1);
+ const change={mode:'save',revision:'0',perUser:'1',total:'2'};
+ for(const perUser of ['-1','3.14','6','',undefined])
+  assert.throws(()=>db.updatePolicy('ai','owner',{...change,perUser}),status(422));
+ db.updatePolicy('ai','owner',change);
+ assert.throws(()=>db.reserveAI(a.id,5,10,1),status(429));
+ assert.equal(db.reserveAI(b.id,5,10,1),0);
+ assert.throws(()=>db.reserveAI('other',5,10,1),status(429));
+ assert.deepEqual(db.summary('ai',1),{hits:2,users:2});
+ db.updatePolicy('ai','owner',{...change,revision:'1',perUser:'0'});
+ assert.throws(()=>db.reserveAI(a.id,5,10,86400000),status(429));
+ db.updatePolicy('ai','owner',{revision:'2',mode:'reset'});
+ assert.equal(db.reserveAI(a.id,5,10,1),3);
+ assert.equal(db.history('mail').length,0);
+});
+
+test('Форма лимитов · только владелец, с проверкой источника, CSRF и версии',async t=>{
+ const {createTeam}=await import('../src/team.js');
+ const origin='https://mangoecosystem.ru',session={sub:'ops',isOps:true,csrf:randomUUID()};
+ const team=createTeam(origin,{directory:':memory:'});
+ t.after(()=>team.close());
+ async function request(project,who=session,source=origin,csrf=session.csrf,method='POST'){
+  const form=new URLSearchParams({perUser:'2',total:'3',csrf,mode:'save',revision:'0'});
+  const req={method,headers:{origin:source,'content-type':'application/x-www-form-urlencoded'},
+   async *[Symbol.asyncIterator](){yield Buffer.from(form.toString())}};
+  const res={writeHead(status,headers){Object.assign(this,{status,headers})},end(body){this.body=body}};
+  await team(req,res,new URL('/work/admin/'+project,origin),who);
+  return res;
+ }
+ for(const project of ['mail','ai']){
+  assert.equal((await request(project,{...session,isOps:false})).status,403);
+  assert.equal((await request(project,session,'https://other.example')).status,403);
+  assert.equal((await request(project,session,origin,'bad')).status,403);
+  const res=await request(project);
+  assert.equal(res.status,303);assert.equal(res.headers.Location,'/work/admin/'+project+'?saved=1');
+  assert.equal((await request(project)).status,409);
+  const page=await request(project,session,origin,session.csrf,'GET');
+  assert.match(page.body,/name="perUser" value="2"/);assert.match(page.body,/UTC · ID/);
  }
 });

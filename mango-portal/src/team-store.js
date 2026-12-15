@@ -23,7 +23,7 @@ const address=value=>{
 const readID=n=>{ensure(Number.isSafeInteger(n)&&n>0);return n;};
 const deny='Нет доступа или объект удалён';
 const ident=s=>createHash('sha256').update(s).digest('hex');
-export function openTeam(directory,{rooms=[],aliases={},outgoing=false}={}){
+export function openTeam(directory,{rooms=[],aliases={},outgoing=false,dailyUser=20,dailyTotal=200}={}){
  if(directory!==':memory:')mkdirSync(directory,{recursive:true,mode:0o700});
  const path=directory===':memory:'?directory:join(directory,'team.sqlite');
  const db=new DatabaseSync(path);
@@ -45,6 +45,10 @@ export function openTeam(directory,{rooms=[],aliases={},outgoing=false}={}){
  CREATE TABLE IF NOT EXISTS cards(id INTEGER PRIMARY KEY AUTOINCREMENT,space INTEGER REFERENCES spaces(id) ON DELETE CASCADE,
  owner TEXT REFERENCES accounts(id),body TEXT NOT NULL,x INTEGER NOT NULL,y INTEGER NOT NULL,color TEXT NOT NULL,
  revision INTEGER NOT NULL DEFAULT 1);
+ CREATE TABLE IF NOT EXISTS policy_log(
+  revision INTEGER PRIMARY KEY AUTOINCREMENT,project TEXT NOT NULL,actor TEXT NOT NULL,
+  changed INTEGER NOT NULL,per_user INTEGER,total INTEGER);
+ CREATE INDEX IF NOT EXISTS policy_project ON policy_log(project,revision);
  CREATE TABLE IF NOT EXISTS ai_usage(person TEXT PRIMARY KEY,day INTEGER NOT NULL,hits INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS limits(person TEXT PRIMARY KEY,window INTEGER NOT NULL,hits INTEGER NOT NULL);
  PRAGMA max_page_count=16384;`);
@@ -55,6 +59,33 @@ export function openTeam(directory,{rooms=[],aliases={},outgoing=false}={}){
   db.exec('BEGIN IMMEDIATE');
   try{const result=fn();db.exec('COMMIT');return result;}
   catch(e){db.exec('ROLLBACK');throw e;}
+ }
+ // The log and the active policy share one row, so changes cannot lose their audit record.
+ function policy(project){
+  ensure(project==='mail'||project==='ai');
+  const last=get('SELECT * FROM policy_log WHERE project=? ORDER BY revision DESC LIMIT 1',project);
+  const cap=project==='mail'?50:dailyUser;
+  return {revision:last?.revision??0,cap,perUser:Math.min(last?.per_user??cap,cap),
+   total:project==='ai'?Math.min(last?.total??dailyTotal,dailyTotal):null};
+ }
+ function history(project){
+  return all('SELECT changed,substr(actor,1,10) AS operator,per_user,total FROM policy_log WHERE project=? ORDER BY revision DESC LIMIT 5',project);
+ }
+ function updatePolicy(project,operator,x){
+  return change(()=>{
+   const current=policy(project);
+   ensure(x.revision===String(current.revision),'Лимиты уже изменились. Обновите страницу.',409);
+   const parse=(s,max)=>{
+    ensure(typeof s==='string'&&/^(0|[1-9][0-9]{0,6})$/.test(s)&&Number(s)<=max,'Укажите целое число в пределах лимита сервера');
+    return Number(s);
+   };
+   ensure(x.mode==='reset'||x.mode==='save');
+   const reset=x.mode==='reset';
+   const user=reset?null:parse(x.perUser,current.cap);
+   const total=reset||project==='mail'?null:parse(x.total,dailyTotal);
+   run('INSERT INTO policy_log(project,actor,changed,per_user,total) VALUES(?,?,?,?,?)',
+    project,ident(field(operator,255)),Date.now(),user,total);
+  });
  }
  function account(session){
   const id=ident(field(session?.sub,255));
@@ -111,7 +142,7 @@ export function openTeam(directory,{rooms=[],aliases={},outgoing=false}={}){
    ensure(old.recipient===recipient&&old.subject===subject&&old.body===body,'Повтор с другим содержимым',409);
    return old.id;
   }
-  if(!external)ensure(get('SELECT count(*) AS n FROM messages WHERE sender=? AND created>?',sender,Date.now()-3600000).n<50,'Лимит отправки за час',429);
+  if(!external)ensure(get('SELECT count(*) AS n FROM messages WHERE sender=? AND created>?',sender,Date.now()-3600000).n<policy('mail').perUser,'Лимит отправки за час',429);
   const local=recipient.endsWith('@'+domain);
   if(local)ensure(get('SELECT id FROM accounts WHERE address=?',recipient),'Ящик пока не создан',404);
   else ensure(!external&&outgoing,'Внешняя доставка не настроена',503);
@@ -126,7 +157,10 @@ export function openTeam(directory,{rooms=[],aliases={},outgoing=false}={}){
    ensure(row.hits<=cap,'Дневной лимит Mango AI исчерпан. Выдержка доступна без модели. Лимит обновится в 00:00 UTC.',429);
    return cap-row.hits;
   };
-  return change(()=>Math.min(consume('user:'+id,perUser),consume('global',total)));
+  return change(()=>{
+   const p=policy('ai');
+   return Math.min(consume('user:'+id,Math.min(perUser,p.perUser)),consume('global',Math.min(total,p.total)));
+  });
  }
  function limit(id){
   const minute=Math.floor(Date.now()/60000);
@@ -266,5 +300,5 @@ export function openTeam(directory,{rooms=[],aliases={},outgoing=false}={}){
      count(*) FILTER(WHERE delivery='queued') AS queued,count(*) FILTER(WHERE delivery='failed') AS failed FROM messages`)
   };
  }
- return {account,state,mutate,letter,limit,reserveAI,relay,summary,close:()=>db.close()};
+ return {account,state,mutate,letter,limit,reserveAI,relay,summary,policy,history,updatePolicy,close:()=>db.close()};
 }

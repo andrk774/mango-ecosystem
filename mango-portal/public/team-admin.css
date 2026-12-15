@@ -33,3 +33,15 @@ main .bar progress::-moz-progress-bar{background:var(--mp-accent);border-radius:
 
 main .bar:nth-of-type(2) progress{--mp-accent:#079b80}
 main .bar:nth-of-type(3) progress{--mp-accent:#d34c6d}
+.limits,.actions{display:flex;flex-wrap:wrap;gap:12px}
+.limits label{flex:1 1 145px;min-width:0;font-weight:600}
+.limits input,button{font:inherit;border-radius:12px;color:inherit;padding:11px 15px}
+.limits input{width:100%;display:block;background:var(--mp-panel);border:1px solid var(--mp-muted);margin:6px 0 2px}
+small{color:var(--mp-muted);font-weight:400}
+.actions{margin-top:18px}
+button{background:var(--mp-soft);border:0;cursor:pointer;font-weight:600}
+button[value=save]{background:var(--mp-accent);color:white}
+ol{padding:0;list-style:none}
+li{padding:9px 0;border-top:1px solid var(--mp-line)}
+p[role]{color:var(--mp-ink);padding:12px;background:var(--mp-soft);border-radius:12px;margin-bottom:15px}
+p[role=alert]{border-inline-start:4px solid #dc536d}
