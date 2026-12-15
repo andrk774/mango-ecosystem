@@ -219,3 +219,5 @@ legend{margin-bottom:9px}
 }
 
 #materials label{min-width:0;flex:1 1 16rem}#materials select{min-width:0;max-width:100%;text-overflow:ellipsis}
+
+.work-tools{color:var(--action);font-size:14px;font-weight:600;margin-left:auto}.work-tools+#refresh{margin-left:4px}

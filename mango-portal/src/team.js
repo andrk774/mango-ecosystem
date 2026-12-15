@@ -4,23 +4,12 @@ import {openTeam,Problem,ensure,field} from './team-store.js';
 import {teamAdmin} from './team-admin.js';
 import {equal,escape} from './security.js';
 
-function localSummary(input,question){
- // Extractive relevance ranking. No model request, no state saved.
- const parts=input.split(/\n+|(?<=[.!?])\s+/u).map(t=>t.trim()).filter(Boolean).slice(0,300);
- const terms=s=>s.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)||[];
- const wanted=new Set(terms(question)),freq=new Map();
- const lines=parts.map((text,i)=>{
-  const words=[...new Set(terms(text))];
-  for(const w of words)freq.set(w,(freq.get(w)||0)+1);
-  return {i,text,words};
- });
- for(const row of lines)row.score=row.words.reduce((n,w)=>n+(wanted.has(w)?10:0)+Math.log(freq.get(w)),0)/Math.sqrt(1+row.words.length);
- return lines.sort((a,b)=>b.score-a.score).slice(0,4).sort((a,b)=>a.i-b.i).map(r=>'• '+r.text).join('\n').slice(0,2400);
-}
+import {localSummary} from '../public/work-core.js';
+import {workPage,workTools} from './work-tools.js';
 
 export async function assist(user,x,cfg,request=globalThis.fetch,reserve){
  const body=field(x.body,12000),question=field(x.question,600);
- ensure(['Mail','Calendar','Board','Messenger','CloudBox','SocialNet'].includes(x.source));
+ ensure(['Mail','Calendar','Board','Messenger','CloudBox','SocialNet','Knowledge','Text'].includes(x.source));
  if(x.mode==='local')return {answer:localSummary(body,question),mode:'local'};
  ensure(x.mode==='gateway'&&x.confirm===true&&cfg.aiKey&&cfg.model&&cfg.aiURL,'Подключите Mango AI и подтвердите отправку',409);
  const url=new URL(cfg.aiURL);
@@ -78,7 +67,8 @@ export function createTeam(origin,options){
  };
  async function route(req,res,url,session){
   const admin=url.pathname==='/work/admin/mail'?'mail':url.pathname==='/work/admin/ai'?'ai':null;
-  if(!admin&&!['/work','/work/state','/work/do','/work/relay'].includes(url.pathname))return false;
+  const tool=Object.hasOwn(workTools,url.pathname);
+  if(!tool&&!admin&&!['/work','/work/notes','/work/state','/work/do','/work/relay'].includes(url.pathname))return false;
   const send=(status,value,type='application/json; charset=utf-8')=>{
    res.writeHead(status,{'Content-Type':type,'Cache-Control':'private, no-store'});
    res.end(typeof value==='string'?value:JSON.stringify(value));return true;
@@ -89,10 +79,19 @@ export function createTeam(origin,options){
     ensure(req.method==='POST'&&cfg.relayKey&&!req.headers.origin&&equal(req.headers.authorization,'Bearer '+cfg.relayKey),'Недоступно',403);
     return send(200,database().relay(await payload(req)));
    }
-   if(!session&&(admin||url.pathname==='/work')){
+   if(!session&&(admin||tool||url.pathname==='/work')){
     res.writeHead(303,{Location:'/login?next='+url.pathname});res.end();return true;
    }
    ensure(session?.sub,'Войдите в Mango ID',401);
+   if(tool){
+    ensure(req.method==='GET','Метод не поддерживается',405);
+    return send(200,workPage(url.pathname,session.csrf),'text/html; charset=utf-8');
+   }
+   if(url.pathname==='/work/notes'){
+    ensure(req.method==='GET','Метод не поддерживается',405);
+    const db=database(),user=db.account(session);
+    return send(200,db.notes(user,url.searchParams.get('id')));
+   }
    if(admin){
     ensure(session.isOps===true,'Для управления нужны права владельца',403);
     const db=database();

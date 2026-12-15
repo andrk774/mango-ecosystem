@@ -10,6 +10,7 @@ import {createClient} from 'redis';
 import {random, equal, httpsURL, secret, trustedFetch, validateLogout} from './security.js';
 import {page} from './view.js';
 import {opsAccess} from './ops-access.js';
+import {createReviews} from './reviews.js';
 import {createOps} from './ops-history.js';
 import {createAntivirusAdmin} from './antivirus-admin.js';
 import {readPolicy,hasLabRole} from './lab-policy.js';
@@ -73,6 +74,7 @@ const configuration=createConfiguration({redis,owners:opsOwners,origin,agentToke
 const ops=createOps({redis,consoleMode,owners:opsOwners,origin,readStatus:()=>JSON.parse(readFileSync('/run/mango-ops/status.json','utf8'))});
 const antivirusAdmin=createAntivirusAdmin({owners:opsOwners,origin});
 const team=createTeam(origin);
+const reviews=createReviews({owners:opsOwners,origin,directory:process.env.MANGO_REPORTS_DIR||(process.env.APK_STORE_DIR||'/var/lib/mango-apps')+'/reviews'});
 const server = http.createServer(async (req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; form-action 'self' " + new URL(issuer).origin + "; base-uri 'none'; frame-ancestors 'none'");
@@ -90,13 +92,17 @@ const server = http.createServer(async (req,res)=>{
     if(url.pathname==='/health/ready'){await redis.ping();return send(res,200,'ok','text/plain');}
     if(['/favicon.svg','/favicon.ico'].includes(url.pathname)&&req.method==='GET')return send(res,200,readFileSync(new URL(consoleMode?'../public/mango-id.svg':'../public/favicon.svg',import.meta.url),'utf8'),'image/svg+xml');
     if(url.pathname==='/style.css'&&req.method==='GET')return publicResponse(req,res,readFileSync(new URL('../public/style.css',import.meta.url),'utf8'),'text/css',true);
-    const storeAssets={'/projects.js':'text/javascript','/projects.css':'text/css','/team-admin.css':'text/css','/dashboard.js':'text/javascript','/dashboard.css':'text/css','/team.css':'text/css','/team.js':'text/javascript','/catalog.js':'text/javascript','/store.css':'text/css','/store.js':'text/javascript','/store-admin.js':'text/javascript','/configuration.css':'text/css','/configuration.js':'text/javascript','/admin-console.css':'text/css','/ops.css':'text/css','/antivirus.css':'text/css'};
+    const storeAssets={'/work-tools.js':'text/javascript','/work-core.js':'text/javascript','/photo.js':'text/javascript','/work-tools.css':'text/css','/reviews.css':'text/css','/projects.js':'text/javascript','/projects.css':'text/css','/team-admin.css':'text/css','/dashboard.js':'text/javascript','/dashboard.css':'text/css','/team.css':'text/css','/team.js':'text/javascript','/catalog.js':'text/javascript','/store.css':'text/css','/store.js':'text/javascript','/store-admin.js':'text/javascript','/configuration.css':'text/css','/configuration.js':'text/javascript','/admin-console.css':'text/css','/ops.css':'text/css','/antivirus.css':'text/css'};
     if(storeAssets[url.pathname]&&req.method==='GET')return publicResponse(req,res,readFileSync(new URL('../public'+url.pathname,import.meta.url),'utf8'),storeAssets[url.pathname],true);
     const labAssets={'/lab.css':'text/css','/lab-client.js':'text/javascript','/lab-agent-guide.txt':'text/plain; charset=utf-8'};
     if(labAssets[url.pathname]&&req.method==='GET')return send(res,200,readFileSync(new URL('../public'+url.pathname,import.meta.url),'utf8'),labAssets[url.pathname]);
     if(url.pathname.startsWith('/lab/agent/')){await lab(req,res,url,null);return;}
     const jar=cookies(req);
     if(!consoleMode&&consoleDestination){
+      if(['/ops/doctor','/ops/audit','/ops/bulletins'].includes(url.pathname)){
+        if(req.method==='GET')return redirect(res,consoleDestination+url.pathname);
+        return send(res,409,'Откройте журнал в панели Mango ID.');
+      }
       if(['/admin/configuration','/admin/apps','/ops','/admin/antivirus'].includes(url.pathname)&&req.method==='GET')return redirect(res,consoleDestination+url.pathname);
       if(url.pathname.startsWith('/api/apps/admin')||url.pathname.startsWith('/api/configuration/'))return send(res,409,JSON.stringify({error:'Управление перенесено в Mango ID. Откройте новую панель.'}),'application/json; charset=utf-8');
     }
@@ -149,6 +155,7 @@ const server = http.createServer(async (req,res)=>{
     if(await antivirusAdmin(req,res,url,session))return;
     if(await store.route(req,res,url,session))return;
     if(await lab(req,res,url,session))return;
+    if(await reviews(req,res,url,session))return;
     if(await ops(req,res,url,session))return;
     if(url.pathname==='/logout'&&req.method==='POST') {
       const form=await body(req);

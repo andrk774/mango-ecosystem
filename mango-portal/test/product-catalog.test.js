@@ -23,9 +23,11 @@ test('cards, status totals and release notes do not depend on JS',()=>{
   const html=productCatalog({lang});
   assert.equal(html.match(/class="product-card"/g).length,42);
   assert.equal(html.match(/class="catalog-review"/g).length,5);
-  assert.equal(html.match(/class="product-open"/g).length,11);
+  assert.equal(html.match(/class="product-open"/g).length,20);
+  for(const path of ['/work/knowledge','/work/career','/work/orchestrator','/work/studio','/work/enhance','/work/vision','/ops/bulletins','/ops/doctor','/ops/audit'])
+   assert.ok(html.includes('href="'+path+'"'));
   for(const tab of ["mail","calendar","ai"])assert.ok(html.includes('href="/work#'+tab+'"'));
-  for(const [stage,count] of Object.entries({live:8,module:18,prototype:11,planned:5}))
+  for(const [stage,count] of Object.entries({live:8,module:27,prototype:7,planned:0}))
    assert.equal(html.split('data-stage="'+stage+'"').length-1,count);
   assert.ok(html.includes(lang==='ru'?'Сравнение текста':'Text comparison'));
   assert.ok(!html.includes('undefined'));

@@ -1,5 +1,6 @@
 import {escape as e,equal} from './security.js';
 import {opsAccess} from './ops-access.js';
+import {doctorPage} from './reviews.js';
 import {opsPage} from './ops-view.js';
 const key='mango:portal:ops:history-cleared-at';
 export function visibleHistory(data,cleared){
@@ -26,11 +27,12 @@ export function createOps({redis,consoleMode=false,owners,origin,readStatus,now=
  const redirect=(res,path)=>{res.writeHead(303,{Location:path});res.end()};
  return async(req,res,url,session)=>{
   const dashboard=consoleMode&&url.pathname==='/ops/dashboard';
-  if(!dashboard&&!['/ops','/ops/clear'].includes(url.pathname))return false;
+  const doctor=url.pathname==='/ops/doctor';
+  if(!doctor&&!dashboard&&!['/ops','/ops/clear'].includes(url.pathname))return false;
   if(!['GET','POST'].includes(req.method)||req.method==='POST'&&url.pathname!=='/ops/clear'){res.setHeader('Allow',url.pathname==='/ops/clear'?'GET, POST':'GET');send(res,405,'Метод не поддерживается');return true}
   const access=opsAccess(session,owners);
   if(dashboard&&access!==200){send(res,access===303?401:403,'');return true}
-  if(access===303){redirect(res,'/login?next=/ops');return true}if(access!==200){send(res,403,'Доступ к мониторингу запрещён');return true}
+  if(access===303){redirect(res,doctor?'/login?next=/ops/doctor':'/login?next=/ops');return true}if(access!==200){send(res,403,'Доступ к мониторингу запрещён');return true}
   if(req.method==='POST'){
    let text='';for await(const chunk of req){text+=chunk;if(Buffer.byteLength(text)>8192){send(res,413,'Запрос слишком большой');return true}}
    const form=new URLSearchParams(text);
@@ -40,8 +42,10 @@ export function createOps({redis,consoleMode=false,owners,origin,readStatus,now=
    redirect(res,'/ops');return true;
   }
   let status;try{status=await readStatus()}catch{status={}}
+  if(!status||typeof status!=='object')status={};
   let cleared=null;const raw=await redis.get(key);if(raw)try{cleared=JSON.parse(raw)}catch{}
   const data=visibleHistory(status,cleared);
+  if(doctor){send(res,200,doctorPage(overviewData(data,now().getTime())));return true;}
   if(dashboard){
    res.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
    res.end(JSON.stringify(overviewData(data,now().getTime())));return true;

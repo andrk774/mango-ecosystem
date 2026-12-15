@@ -27,7 +27,7 @@ try{
   assert.equal(await visible(),42);
   const search=p.locator('.catalog-filter input');
   const totals=()=>p.locator('[data-stage-count]').evaluateAll(nodes=>nodes.map(n=>Number(n.textContent)));
-  assert.deepEqual(await totals(),[8,18,11,5]);
+  assert.deepEqual(await totals(),[8,27,7,0]);
   await search.fill(lang==='ru'?'почтовые копии':'email copies');
   assert.equal(await visible(),2);
   assert.deepEqual(await totals(),[1,1,0,0]);
@@ -42,7 +42,7 @@ try{
   assert.deepEqual(await totals(),[8,0,0,0]);
   await p.selectOption('[name=stage]','');
   await p.selectOption('[name=scope]','release');assert.equal(await visible(),5);
-  await p.selectOption('[name=scope]','open');assert.equal(await visible(),11);
+  await p.selectOption('[name=scope]','open');assert.equal(await visible(),20);
   await p.selectOption('[name=scope]','ideas');
   assert.equal(await p.locator('.catalog-ideas li:visible').count(),62);
   const messengerIdeas=await p.locator('#product-messenger [data-idea]:visible').allInnerTexts();
@@ -50,7 +50,7 @@ try{
   assert.ok(messengerIdeas.every(text=>text.trim().length>12));
   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await p.selectOption('[name=scope]','idea-module');
-  assert.equal(await p.locator('.catalog-ideas li:visible').count(),6);
+  assert.equal(await p.locator('.catalog-ideas li:visible').count(),8);
   await p.locator('#product-socialnet [data-idea=module]').filter({hasText:lang==='ru'?'Шаблоны сообществ':'Community templates'}).waitFor();
   assert.equal(await p.locator('[data-idea=idea]:visible').count(),0);
   assert.deepEqual(errors,[]);

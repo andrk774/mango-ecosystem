@@ -30,6 +30,11 @@ export function openTeam(directory,{rooms=[],aliases={},outgoing=false,dailyUser
  if(path!==':memory:')chmodSync(path,0o600);
  db.exec(`PRAGMA foreign_keys=ON; PRAGMA busy_timeout=2500; PRAGMA journal_mode=WAL;
  CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY,address TEXT NOT NULL UNIQUE,name TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS notes(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL REFERENCES accounts(id),
+  title TEXT NOT NULL, collection TEXT NOT NULL, tags TEXT NOT NULL, body TEXT NOT NULL,
+  updated INTEGER NOT NULL, revision INTEGER NOT NULL DEFAULT 1);
+ CREATE INDEX IF NOT EXISTS library ON notes(owner,updated);
  CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, sender TEXT NOT NULL,recipient TEXT NOT NULL,
  subject TEXT NOT NULL,body TEXT NOT NULL,created INTEGER NOT NULL,read INTEGER DEFAULT 0,
  sender_deleted INTEGER DEFAULT 0, recipient_deleted INTEGER DEFAULT 0, delivery TEXT NOT NULL,
@@ -168,10 +173,36 @@ export function openTeam(directory,{rooms=[],aliases={},outgoing=false,dailyUser
   window=excluded.window,hits=CASE WHEN limits.window=excluded.window THEN hits+1 ELSE 1 END RETURNING hits`,id,minute);
   ensure(row.hits<=60,'Слишком много действий, подождите минуту',429);
  }
+ function notes(user,id=null){
+  if(id===null)return all('SELECT id,title,collection,tags,body,revision,updated FROM notes WHERE owner=? ORDER BY updated DESC,id DESC',user.id);
+  const note=get('SELECT id,title,collection,tags,body,revision,updated FROM notes WHERE owner=? AND id=?',user.id,readID(Number(id)));
+  ensure(note,deny,404);return note;
+ }
+ function writeNote(user,x){
+  const owner=user.id;
+  if(x.id!==undefined||x.action==='removeNote'){
+   const current=notes(user,readID(x.id));
+   ensure(current.revision===x.revision,'Заметка изменилась. Скопируйте правки и обновите страницу.',409);
+   if(x.action==='removeNote'){
+    run('DELETE FROM notes WHERE id=? AND owner=?',x.id,owner);
+    return {};
+   }
+  }
+  const body=field(x.body,12000);
+  const usage=get('SELECT count(*) AS n,coalesce(sum(length(body)),0) AS chars FROM notes WHERE owner=? AND id<>?',owner,x.id??0);
+  ensure(usage.n<100&&usage.chars+body.length<=120000,'В библиотеке можно хранить 100 заметок и до 120 000 знаков.',409);
+  const values=[line(x.title,120),line(x.collection,60),x.tags?line(x.tags,180):'',body,Date.now(),owner];
+  if(x.id===undefined){
+   return {id:run('INSERT INTO notes(title,collection,tags,body,updated,owner) VALUES(?,?,?,?,?,?)',...values).lastInsertRowid};
+  }
+  run('UPDATE notes SET title=?,collection=?,tags=?,body=?,updated=?,revision=revision+1 WHERE owner=? AND id=?',...values,x.id);
+  return {id:x.id};
+ }
  function mutate(user,x){
   const id=user.id,addr=user.address;
   limit(id);
   return change(()=>{
+   if(['saveNote','removeNote'].includes(x.action))return writeNote(user,x);
    if(x.action==='send'){
     ensure(/^[\da-f-]{36}$/i.test(x.stamp),'Нет номера отправки');
     return {id:mail(addr,x.to,x)};
@@ -300,5 +331,5 @@ export function openTeam(directory,{rooms=[],aliases={},outgoing=false,dailyUser
      count(*) FILTER(WHERE delivery='queued') AS queued,count(*) FILTER(WHERE delivery='failed') AS failed FROM messages`)
   };
  }
- return {account,state,mutate,letter,limit,reserveAI,relay,summary,policy,history,updatePolicy,close:()=>db.close()};
+ return {account,state,mutate,notes,letter,limit,reserveAI,relay,summary,policy,history,updatePolicy,close:()=>db.close()};
 }

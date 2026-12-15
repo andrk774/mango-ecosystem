@@ -3,7 +3,7 @@ import {escape as e} from './security.js';
 export const adminMount='/admin/mango-ecosystem/console/mango';
 const icons={home:'<path d="m3 10 9-7 9 7v11h-6v-7H9v7H3z"/>',settings:'<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/>',apps:'<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 18h4M10 5h4"/>',pulse:'<path d="M2 12h4l3-8 6 16 3-8h4"/>',users:'<circle cx="9" cy="8" r="4"/><path d="M2 22v-3a7 7 0 0 1 14 0v3M17 4a4 4 0 0 1 0 8M22 22v-3a7 7 0 0 0-3-6"/>',shield:'<path d="m12 2 9 4v6c0 6-9 10-9 10S3 18 3 12V6z"/><path d="m8 12 3 3 5-6"/>'};
 const icon=name=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]||icons.settings}</svg>`;
-const items=[['/','Обзор','home'],['/admin/configuration','Конфигурация','settings'],['/admin/apps','Приложения Android','apps'],['/ops','Мониторинг','pulse'],['/admin/antivirus','Антивирус','shield']];
+const items=[['/','Обзор','home'],['/admin/configuration','Конфигурация','settings'],['/admin/apps','Приложения Android','apps'],['/ops','Мониторинг','pulse'],['/ops/doctor','Cloud Doctor','pulse'],['/ops/bulletins','Сводки об угрозах','shield'],['/ops/audit','Журнал аудита','shield'],['/admin/antivirus','Антивирус','shield']];
 export function adminDocument(html,path,{mount=adminMount,publicOrigin='https://mangoecosystem.ru'}={}){
  const main=html.match(/<main(?:\s[^>]*)?>([\s\S]*?)<\/main>/i)?.[1]||'<h1>Страница недоступна</h1>';
  const head=html.match(/<head>([\s\S]*?)<\/head>/i)?.[1]||'';

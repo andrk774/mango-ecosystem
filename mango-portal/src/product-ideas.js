@@ -13,13 +13,13 @@ export const productIdeas={
   ['partial','Совместные путешествия и распределение расходов','Group travel and shared expenses'],
   ['partial','Интерактивная карта маршрутов, друзей и событий','Interactive map of routes, friends and events'],
   ['partial','Семейные альбомы, календарь и списки покупок','Family albums, calendar and shopping lists'],
-  ['idea','Машина времени с воспоминаниями за прошлые годы','Memories from previous years'],
+  ['module','Воспоминания из профиля за прошлые годы','Profile memories from previous years'],
   ['idea','Биржа взаимопомощи и обмен вещами','Mutual aid and item exchange'],
   ['partial','Mango Maps · карты и навигация','Mango Maps · maps and navigation'],
   ['partial','Mango Travel · планирование поездок','Mango Travel · trip planning']
  ],
  'mini-apps':[['partial','Конструктор мини-приложений без кода','No-code mini app builder']],
- knowledge:[['partial','Цифровая библиотека с коллекциями','Digital library with collections']],
+ knowledge:[['module','Личная библиотека текстов с коллекциями','Personal text library with collections']],
  messenger:[
   ['partial','Автоматическая расшифровка голосовых','Automatic voice transcription'],
   ['partial','Синхронный перевод переписки','Live message translation'],
@@ -88,7 +88,7 @@ export const productIdeas={
 
 export const releaseNotes={
  messenger:['Итоги обсуждения, создание задачи и проверка настроек сервера','Discussion notes, tasks and server configuration checks'],
- socialnet:["В кабинете автора на сайте доступны удержание аудитории клипов, приглашения в соавторы и отметки товаров. Пробный показ длится до 24 часов. В сообществах можно настроить модерацию и доступ к материалам за внутренние монеты.", "On the web, creators can track clip retention, invite collaborators and tag products. Trial distribution lasts up to 24 hours. Communities can configure moderation and offer access to posts for internal coins."],
+ socialnet:["В веб-версии добавлены воспоминания в профиле, отложенная публикация, голосования в музыкальных комнатах, списки концертов и графики аудитории для администраторов. Для расшифровки речи нужны подключённая модель и согласие. В кабинете автора на сайте доступны удержание аудитории клипов, приглашения в соавторы и отметки товаров. Пробный показ длится до 24 часов. В сообществах можно настроить модерацию и доступ к материалам за внутренние монеты.", "Web updates include profile memories, scheduled publishing, music room voting, concert lists and audience charts for admins. Transcription requires a configured speech model and consent. On the web, creators can track clip retention, invite collaborators and tag products. Trial distribution lasts up to 24 hours. Communities can configure moderation and offer access to posts for internal coins."],
  cloudbox:['Сравнение текста версий, поиск одинаковых файлов и проверка настроек входа и ИИ','Text comparison between revisions, duplicate files and a sign-in and AI checklist'],
  store:["На портале снято ограничение в 256 МиБ для загрузки APK. Для публикации нужны свободное место и проверка файла. Версии доступных приложений указаны в каталоге Android.", "The portal no longer limits APK uploads to 256 MiB. Publishing requires free space and file scanning. See the Android catalog for available app versions."],
  rag:["Поиск внутри PDF и DOCX, проверка цитат и оценка стоимости запросов в SocialNet.", "SocialNet supports PDF and DOCX search, citation checks and query cost estimates."]
