@@ -30,7 +30,7 @@ export function validateCommand(input){
       for(const key of (input.action==='tap'?['x','y']:['x','y','x2','y2'])){
         if(!Number.isFinite(input[key])||input[key]<0||input[key]>1)throw Error('Некорректные координаты');job[key]=input[key];
       }break;
-    case 'launch':if(!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/.test(input.package||'')||input.package.length>200)throw Error('Некорректное приложение');job.package=input.package;break;
+    case 'verifyLaunch':case 'launch':if(typeof input.package!=='string'||!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/.test(input.package||'')||input.package.length>200)throw Error('Некорректное приложение');job.package=input.package;break;
     case 'install':if(!idPattern.test(input.apk||''))throw Error('Сначала загрузите APK');job.apk=input.apk;break;
     default:throw Error('Неизвестное действие');
   }return job;
@@ -79,7 +79,7 @@ export function createLab({redis,owners,origin,agentToken,directory=join(tmpdir(
     if(!await limit('agent',180,60))return json(res,429,{error:'Rate limit'});
     if(['/poll','/heartbeat'].includes(path)&&req.method==='POST'){
       const data=await jsonBody(req);const devices=validateDevices(data.devices);
-      const report={at:Date.now(),devices,version:data.version==='2'?'2':'1',live:data.version==='2'&&data.live===true};
+      const report={at:Date.now(),devices,version:data.version==='2'?'2':'1',live:data.version==='2'&&data.live===true,verifyLaunch:data.version==='2'&&data.verifyLaunch===true};
       await put('agent',report,120);
       if(path==='/heartbeat')return json(res,200,{ok:true});
       if(!await labEnabled(redis))return json(res,200,{job:null});
@@ -92,6 +92,7 @@ export function createLab({redis,owners,origin,agentToken,directory=join(tmpdir(
           if(Date.now()-candidate.created>60000){await put('job:'+id,{...candidate,status:'error',error:'Команда устарела',finished:Date.now()});continue;}
           if(!devices.some(d=>d.serial===candidate.serial&&d.state==='device')){await put('job:'+id,{...candidate,status:'error',error:'Устройство отключено',finished:Date.now()});continue;}
           if(!allowed(await readPolicy(redis),owners,candidate)||
+            (candidate.action==='verifyLaunch'&&!report.verifyLaunch)||
             (candidate.action==='logs'&&candidate.package&&report.version!=='2')){
             await put('job:'+id,{...candidate,status:'error',error:'Изменились права, бронь или возможности агента',finished:Date.now()});
             continue;
@@ -202,6 +203,7 @@ export function createLab({redis,owners,origin,agentToken,directory=join(tmpdir(
         if(job.action!=='screen'&&!p.control){json(res,409,{error:'Телефон забронирован другим оператором'});return true;}
         job.generation=p.generation;
         const report=await get('agent');
+        if(job.action==='verifyLaunch'&&!report?.verifyLaunch){json(res,409,{error:'Обновите агент лаборатории'});return true;}
         if(job.action==='logs'&&job.package&&report?.version!=='2'){
           json(res,409,{error:'Для фильтра нужен обновлённый агент'});return true;
         }

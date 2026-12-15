@@ -75,6 +75,14 @@ test('lab enforces owner session, CSRF, separate agent auth and single nonreplay
   assert.equal((await call('/lab/agent/result/'+id,{ok:true,text:'Android 16'},agent)).status,200);
   assert.equal((await call('/lab/agent/result/'+id,{ok:true,text:'replay'},agent)).status,409);
   const state=await (await call('/lab/api/status',null,owner)).json();assert.equal(state.jobs[0].result.text,'Android 16');
+  const launch={serial:'ABC',action:'verifyLaunch',package:'com.socialnet.mobile'};
+  assert.equal((await call('/lab/api/jobs',launch,owner)).status,409);
+  const capable={version:'2',verifyLaunch:true,devices:[{serial:'ABC',state:'device'}]};
+  await call('/lab/agent/poll',capable,agent);
+  assert.equal((await call('/lab/api/jobs',launch,owner)).status,202);
+  const task=(await (await call('/lab/agent/poll',capable,agent)).json()).job;
+  assert.equal(task.action,'verifyLaunch');
+  assert.equal((await call('/lab/agent/result/'+task.id,{ok:true,text:'Android'},agent)).status,200);
   const old=validateCommand({serial:'ABC',action:'tap',x:.2,y:.5});old.created=Date.now()-61000;
   await redis.set('mango:portal:lab:job:'+old.id,JSON.stringify(old));await redis.rPush('mango:portal:lab:queue',old.id);
   const expired=await (await call('/lab/agent/poll',{devices:[{serial:'ABC',state:'device'}]},agent)).json();assert.equal(expired.job,null);
@@ -178,4 +186,25 @@ test('live agent splits incomplete JPEGs and cancels both child processes on lea
  children[1].stdout.write(Buffer.from('55ff','hex'));children[1].stdout.write(Buffer.from('d8aaffd9','hex'));
  assert.deepEqual(frames,[[lease.id,'ffd8aaffd9']]);
  stream.sync(null);assert(children.every(c=>c.killed));
+});
+
+test('Lab launch requires the requested activity and the same running process twice',async()=>{
+ const {verifyLaunch}=await import('../../mango-android-lab/agent.mjs');
+ const pkg='com.socialnet.mobile',delays=[];
+ const simulate=({pids=['134','134'],activity=pkg,start='Status: ok\nTotalTime: 847'}={})=>async args=>{
+  const stdout={am:start,pidof:args[1]==='pidof'?pids.shift():'',
+   dumpsys:args[2]==='activity'?'  topResumedActivity=ActivityRecord{00 u0 '+activity+'/.MainActivity t123}':'level: 78\nscale: 100\ntemperature: 348',
+   cat:'MemAvailable: 1024000 kB'}[args[1]];
+  return {stdout};
+ };
+ const wait=ms=>delays.push(ms);
+ const r=await verifyLaunch(pkg,simulate(),wait);
+ assert.equal(r.ok,true);assert.deepEqual(delays,[1200,3000]);
+ for(const field of ['847 мс','78%','34.8 °C','1000 МиБ'])assert.ok(r.text.includes(field));
+ await assert.rejects(verifyLaunch(pkg,simulate({activity:pkg+'.debug'}),wait),/переднем плане/);
+ await assert.rejects(verifyLaunch(pkg,simulate({pids:['123','124']}),wait),/перезапустился/);
+ await assert.rejects(verifyLaunch(pkg,simulate({pids:['123','']}),wait),/процесс/);
+ await assert.rejects(verifyLaunch(pkg,simulate({start:'Error: Activity not found'}),wait),/не подтвердил/);
+ await assert.rejects(verifyLaunch('',simulate(),wait),/пакет/);
+ assert.throws(()=>validateCommand({serial:'PHONE',action:'verifyLaunch',package:[pkg]}));
 });

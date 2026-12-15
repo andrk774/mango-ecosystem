@@ -39,3 +39,4 @@
   #reserve{display:grid;gap:4px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}#reserve label:first-child,#reserve button{grid-column:1/-1}
   #reserve label{grid-column:1/-1}
 }
+#launch-status{white-space:pre-line;overflow-wrap:anywhere;line-height:1.55}

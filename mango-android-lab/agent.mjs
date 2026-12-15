@@ -25,6 +25,40 @@ export async function logsCommand(pkg,lookup){
   if(!/^[1-9]\d{0,8}$/.test(pid||''))throw Error('Запустите приложение на телефоне и повторите запрос');
   return [...base,'--pid='+pid];
 }
+// Verify a visible activity and a stable main process. No forced stop, data reset or screenshots.
+export async function verifyLaunch(pkg,runAdb,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))){
+  if(typeof pkg!=='string'||pkg.length>200||!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/.test(pkg))
+    throw Error('Некорректный пакет');
+  async function read(args){
+    try{return String((await runAdb(['shell',...args])).stdout).trim();}
+    catch{return '';}
+  }
+  const start=await read(['am','start','-W','-a','android.intent.action.MAIN','-c','android.intent.category.LAUNCHER','-p',pkg]);
+  if(!/^Status:\s*ok\s*$/im.test(start)||/^Error/im.test(start))throw Error('Android не подтвердил запуск. Проверьте установку приложения и разблокируйте экран.');
+  const elapsed=start.match(/^TotalTime:\s*(\d+)/m)?.[1];
+  let firstPid;
+  for(const delay of [1200,3000]){
+    await wait(delay);
+    const pid=await read(['pidof','-s',pkg]);
+    if(!/^[1-9]\d{0,8}$/.test(pid))throw Error('Не найден основной процесс приложения');
+    if(firstPid&&firstPid!==pid)throw Error('Процесс перезапустился во время проверки');
+    firstPid=pid;
+    const activities=await read(['dumpsys','activity','activities']);
+    const visible=activities.split(/\r?\n/).some(line=>
+      /(?:topResumedActivity|mResumedActivity|ResumedActivity)\s*[:=]/.test(line)&&line.includes(' '+pkg+'/'));
+    if(!visible)throw Error('Приложение не подтверждено на переднем плане. Проверьте экран и системные диалоги.');
+  }
+  const rows=[pkg+' · приложение на переднем плане, процесс стабилен в двух замерах'];
+  if(elapsed)rows.push('Время запуска по Android · '+elapsed+' мс');
+  const battery=await read(['dumpsys','battery']);
+  const level=battery.match(/^\s*level:\s*(\d+)/m)?.[1],scale=battery.match(/^\s*scale:\s*(\d+)/m)?.[1];
+  const temp=battery.match(/^\s*temperature:\s*(-?\d+)/m)?.[1];
+  if(level&&Number(scale)>0)rows.push('Заряд · '+Math.round(100*Number(level)/Number(scale))+'%');
+  if(temp)rows.push('Температура аккумулятора · '+Number(temp)/10+' °C');
+  const memory=(await read(['cat','/proc/meminfo'])).match(/^MemAvailable:\s*(\d+) kB/m)?.[1];
+  if(memory)rows.push('Доступно ОЗУ · '+Math.floor(Number(memory)/1024)+' МиБ');
+  return {ok:true,text:rows.join('\n')};
+}
 export async function run(config,{once=false}={}){
   const endpoint=new URL(config.url);if(endpoint.protocol!=='https:'||endpoint.username||endpoint.password||endpoint.port||endpoint.pathname!=='/'||endpoint.search||endpoint.hash)throw Error('Canonical HTTPS portal URL required');
   if(typeof config.token!=='string'||config.token.length<32)throw Error('Agent token required');
@@ -49,6 +83,7 @@ export async function run(config,{once=false}={}){
   async function execute(job){
     if(!/^[a-f0-9-]{36}$/.test(job.id)||! /^[A-Za-z0-9._:-]{1,100}$/.test(job.serial)||Date.now()-job.created>60000)throw Error('Invalid or expired job');
     const args=['-s',job.serial];
+    if(job.action==='verifyLaunch')return verifyLaunch(job.package,cmd=>call([...args,...cmd]));
     if(job.action==='screen'){
       const {stdout}=await call([...args,'exec-out','screencap','-p'],{encoding:'buffer'});
       if(stdout.subarray(0,8).toString('hex')!=='89504e470d0a1a0a')throw Error('Invalid screenshot');dimensions.set(job.serial,[stdout.readUInt32BE(16),stdout.readUInt32BE(20)]);
@@ -81,7 +116,7 @@ export async function run(config,{once=false}={}){
   do{
     try{
       const {stdout}=await call(['devices','-l']);const devices=parseDevices(stdout);
-      const report={devices,version:'2',live:config.live===true};
+      const report={devices,version:'2',verifyLaunch:true,live:config.live===true};
       const {job,stream}=await request('/poll',report);
       video.sync(report.live&&stream&&devices.some(d=>d.serial===stream.serial&&d.state==='device')?stream:null);
       if(job){const heartbeat=setInterval(()=>request('/heartbeat',report).catch(()=>{}),5000);let result;try{result=await execute(job);}catch(e){result={ok:false,error:String(e.stderr||e.message).slice(0,2000)};}finally{clearInterval(heartbeat);}

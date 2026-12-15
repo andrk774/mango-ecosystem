@@ -1,7 +1,7 @@
 const adminURL=path=>(document.querySelector('meta[name=mango-admin-base]')?.content||'')+path;
 const $=s=>document.querySelector(s), csrf=$('meta[name=csrf-token]').content;
 let serial='',status=null,selectedJob='',shownScreen='',busy=false,uploading=false;
-const labels={screen:'Экран',info:'Устройство',logs:'Logcat',apps:'Приложения',install:'Установка APK',launch:'Запуск',key:'Кнопка',tap:'Касание',swipe:'Прокрутка'};
+const labels={verifyLaunch:'Проверка запуска',screen:'Экран',info:'Устройство',logs:'Logcat',apps:'Приложения',install:'Установка APK',launch:'Запуск',key:'Кнопка',tap:'Касание',swipe:'Прокрутка'};
 const stages={queued:'в очереди',running:'выполняется',done:'готово',error:'ошибка'};
 async function api(path,body){const response=await fetch(adminURL('/lab/api/'+path),{signal:AbortSignal.timeout(path==='live'?2400:12000),method:body?'POST':'GET',headers:body?{'Content-Type':'application/json','X-CSRF-Token':csrf}:{},body:body?JSON.stringify(body):undefined});const data=await response.json();if(!response.ok)throw Error(data.error||'Ошибка запроса');return data;}
 function notice(text){$('#notice').textContent=text;}
@@ -29,7 +29,7 @@ function stopLive(){
   mode('Снимки');
 }
 function choose(next){
-  stopLive();hideScreen();serial=next;selectedJob='';$('#output').textContent='';
+  stopLive();hideScreen();serial=next;checklist();selectedJob='';$('#output').textContent='';
   $('#live').checked=false;
   $('#start').value=asLocal(Date.now()+60000);
 }
@@ -155,7 +155,7 @@ function render(){
   $('#screen').classList.toggle('watching',!canControl());
   $('#screen-empty').hidden=!$('#screen').hidden;
   $('#screen-empty').textContent=serial?'Нажмите «Обновить экран»':'Выберите подключённое устройство';
-  renderBookings(d);
+  renderBookings(d);refreshChecks();
   const screen=status.jobs.find(j=>j.serial===serial&&j.action==='screen'&&j.status==='done');
   if(!online||!serial){stopLive();hideScreen();$('#live').checked=false;}
   else if(!video){
@@ -203,9 +203,51 @@ $('#install').onclick=async()=>{
     const {id}=await api('jobs',{serial:target,action:'install',apk:meta.id});selectedJob=id;notice('APK передан. Ожидаем результат установки на телефон.');
   }catch(e){notice(e.message);}finally{uploading=false;progress.hidden=true;await refresh();}
 };
-const checks=['Вход с Mango ID','Доставка push в фоне','Звонок и звук','Работа без Google-сервисов'];let manual={};
-function checklist(){const project=$('#project').value;$('#checklist').replaceChildren();for(const check of checks){const label=document.createElement('label');label.className='check';label.textContent=check;const select=document.createElement('select');for(const [value,text] of [['not_tested','Не проверено'],['passed','Пройдено'],['failed','Ошибка']]){const o=document.createElement('option');o.value=value;o.textContent=text;select.append(o);}select.value=manual[project]?.[check]||'not_tested';select.onchange=()=>{manual[project]??={};manual[project][check]=select.value;};label.append(select);$('#checklist').append(label);}}
-$('#project').onchange=checklist;checklist();$('#report').onclick=()=>save('mango-android-checks.json',JSON.stringify({generatedAt:new Date().toISOString(),serial,source:'manual tester assessment',checks:manual},null,2),'application/json');
+const checks=['Вход с Mango ID','Доставка push в фоне','Звонок и звук','Работа без Google-сервисов'];
+const packages={'SocialNet':'com.socialnet.mobile','Mango Messenger':'com.mango.messenger','CloudBox':'ru.mangoecosystem.cloudbox'};
+const manual=new Map();
+function resultsFor(project){
+  const key=JSON.stringify([serial,project]);
+  if(!manual.has(key))manual.set(key,Object.fromEntries(checks.map(check=>[check,'not_tested'])));
+  return manual.get(key);
+}
+function checklist(){
+  const project=$('#project').value,results=resultsFor(project);
+  $('#checklist').replaceChildren();
+  for(const check of checks){
+    const label=el('label',check);label.className='check';
+    const select=document.createElement('select');
+    for(const [value,text] of [['not_tested','Не проверено'],['passed','Пройдено'],['failed','Ошибка']])
+      select.add(new Option(text,value));
+    select.value=results[check];
+    select.disabled=!serial;
+    select.onchange=()=>{results[check]=select.value;};
+    label.append(select);$('#checklist').append(label);
+  }
+}
+function launchResults(){
+  const pkg=packages[$('#project').value];
+  return (status?.jobs||[]).filter(j=>j.serial===serial&&j.action==='verifyLaunch'&&j.package===pkg)
+    .map(j=>({package:j.package,status:j.status,created:j.created,finished:j.finished,text:j.error||j.result?.text||''}));
+}
+function refreshChecks(){
+  const latest=launchResults()[0],supported=status?.agent?.verifyLaunch;
+  $('#verify-launch').disabled=!supported||!canControl()||uploading||['queued','running'].includes(latest?.status);
+  $('#report').disabled=!serial;
+  $('#launch-status').textContent=latest
+    ?pretty(latest.created)+' · '+stages[latest.status]+'\n'+latest.text
+    :supported?'Проверка запуска ещё не проводилась.':'Для проверки нужен подключённый агент с поддержкой проверки запуска.';
+}
+$('#project').onchange=()=>{checklist();refreshChecks();};
+checklist();
+$('#verify-launch').onclick=()=>command('verifyLaunch',{package:packages[$('#project').value]});
+$('#report').onclick=()=>{
+  if(!serial)return;
+  const project=$('#project').value;
+  const report={generatedAt:new Date().toISOString(),serial,model:device()?.model,project,
+    package:packages[project],launchTests:launchResults(),manualChecks:resultsFor(project)};
+  save('mango-android-checks.json',JSON.stringify(report,null,2),'application/json');
+};
 $('#download-log').onclick=()=>save('mango-lab-result.txt',$('#output').textContent);
 function wantsScreen(){
   return $('#live').checked&&!document.hidden&&status?.online&&serial;

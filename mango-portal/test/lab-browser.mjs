@@ -21,7 +21,7 @@ try{
     page.setDefaultTimeout(8000);
     page.on('pageerror',e=>errors.push(e.message));
     const serial='TEST-DEVICE',phone={serial,state:'device',model:'Galaxy · тест интерфейса',role:'operator',control:true,group:''};
-    const state={admin:true,revision:0,groups:[],reservations:[],online:true,configured:true,agent:{devices:[phone],live:true,version:'2'},jobs:[]};
+    const state={admin:true,revision:0,groups:[],reservations:[],online:true,configured:true,agent:{devices:[phone],verifyLaunch:true,live:true,version:'2'},jobs:[]};
     const jpeg=await page.evaluate(()=>document.createElement('canvas').toDataURL('image/jpeg').split(',')[1]);
     let frame=0;
     await page.route('**/lab/api/**',async r=>{
@@ -45,6 +45,18 @@ try{
     const checkWidth=async()=>assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Overflow '+width);
     await checkWidth();
     assert(await page.locator('#capture').isEnabled());
+    await page.locator('#verify-launch').click();
+    await page.waitForFunction(()=>document.querySelector('#connection').className==='online');
+    assert(commands.some(c=>c.action==='verifyLaunch'&&c.package==='com.socialnet.mobile'));
+    await page.locator('#checklist select').first().selectOption('passed');
+    await page.locator('#project').selectOption('Mango Messenger');
+    assert.equal(await page.locator('#checklist select').first().inputValue(),'not_tested');
+    await page.locator('#project').selectOption('SocialNet');
+    const download=page.waitForEvent('download');
+    await page.locator('#report').click();
+    const report=JSON.parse(readFileSync(await (await download).path(),'utf8'));
+    assert.equal(report.serial,serial);assert.equal(report.manualChecks['Вход с Mango ID'],'passed');
+    assert.deepEqual(report.launchTests,[]);
     await page.locator('#manage').click();
     await page.locator('#project-name').fill('SocialNet');
     await page.locator('#assign input').check();
@@ -72,6 +84,7 @@ try{
       state.admin=false;phone.role='observer';phone.control=false;
       await page.locator('#role').getByText('Наблюдатель').waitFor();
       assert(await page.locator('#install').isDisabled());
+      assert(await page.locator('#verify-launch').isDisabled());
       assert(await page.locator('#manage').isHidden());
     }
     await checkWidth();assert.deepEqual(errors,[]);
