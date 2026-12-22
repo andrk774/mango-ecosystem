@@ -7,6 +7,7 @@ import {
   presets,
   sample,
   fmt,
+  routeLength,
   validateTrack,
 } from "./course.mjs";
 import { loadPhysics, Flight, stepSize } from "./physics.mjs";
@@ -122,13 +123,7 @@ function beep(hz = 580, t = 0.1) {
   osc.stop(audio.currentTime + t);
 }
 const locate = ["Йосемити · США", "Лаутербруннен · Швейцария"];
-const length = (c) =>
-  Math.round(
-    c.points.reduce((n, b, i) => {
-      const a = c.points[i - 1] || start;
-      return n + Math.hypot(...a.map((v, k) => v - b[k]));
-    }, 0),
-  );
+const length = (course) => Math.round(routeLength(course));
 const gatesText = (n) =>
   n + " " + ([1, 2, 3, 4, 21, 22, 23, 24].includes(n) ? "ворота" : "ворот");
 function preview(c, active) {
@@ -327,7 +322,7 @@ function finish(reason) {
   paused = true;
   const issue = assessment.success(elapsed, session.lesson);
   const win = reason === "finish" && !issue;
-  if (!tape.length || tape.at(-1)[0] < elapsed)
+  if (!tape.length || tape.at(-1)[0] < +elapsed.toFixed(5))
     tape.push([elapsed, ...pack(flight.pose())]);
   if (win && session.task === "career")
     write(
@@ -418,6 +413,7 @@ function showPlay() {
 function playPause() {
   if (elapsed >= session.time) elapsed = 0;
   replay.playing = !replay.playing;
+  if (!replay.playing) stopMovie();
   showPlay();
 }
 $("#seek").oninput = (e) => (elapsed = Number(e.target.value));
@@ -455,7 +451,7 @@ function tips() {
   );
 }
 function display(p, time) {
-  const rival = ghost ? sample(ghost.frames, time) : null;
+  const rival = ghost ? sample(ghost.frames, time, ghost.splits) : null;
   const { course, config, lesson } = session;
   if (session.task === "duel") {
     const peer = bot(course, time);
@@ -565,7 +561,7 @@ function tick(now) {
         showPlay();
       }
       $("#seek").value = elapsed;
-      current = sample(session.frames, elapsed);
+      current = sample(session.frames, elapsed, session.splits);
     } else if (network) {
       network.send(phoneInput(input()));
     } else {

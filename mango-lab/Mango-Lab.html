@@ -1156,7 +1156,13 @@ dialog button,
 #inspect label input {
   width: 46%;
 }
+.trial.held {
+  background: var(--teal);
+  color: var(--pale);
+}
 .trial {
+  touch-action: none;
+  user-select: none;
   background: var(--pale);
   color: var(--teal);
   width: 100%;
@@ -6895,7 +6901,58 @@ function renderGraph() {
         );
   }
 
+  const heldInputs = new Map();
+  function releaseInputs() {
+    if (!heldInputs.size) return;
+    for (const [el, sources] of heldInputs) {
+      sources.clear();
+      el.classList.remove("held");
+      const m = mem[el.dataset.test];
+      if (m) m.pressed = false;
+    }
+    heldInputs.clear();
+    tick();
+  }
+  function bindInput(el) {
+    const sources = new Set();
+    function press(source, down) {
+      if (!el.isConnected || sources.has(source) === down) return;
+      if (down) sources.add(source);
+      else sources.delete(source);
+      if (sources.size) heldInputs.set(el, sources);
+      else heldInputs.delete(el);
+      const m = (mem[el.dataset.test] ??= {});
+      m.pressed = sources.size > 0;
+      el.classList.toggle("held", m.pressed);
+      tick();
+    }
+    el.onpointerdown = (e) => {
+      if (e.button !== 0) return;
+      el.setPointerCapture(e.pointerId);
+      press(e.pointerId, true);
+    };
+    el.onpointerup =
+      el.onpointercancel =
+      el.onlostpointercapture =
+        (e) => press(e.pointerId, false);
+    el.onkeydown = el.onkeyup = (e) => {
+      if (e.key !== " " && e.key !== "Enter") return;
+      e.preventDefault();
+      if (!e.repeat) press(e.key, e.type === "keydown");
+    };
+    el.onblur = () => {
+      press(" ", false);
+      press("Enter", false);
+    };
+    // Assistive technologies can send a click without a preceding press.
+    el.onclick = (e) => {
+      if (e.detail !== 0 || e.pointerType) return;
+      press("click", true);
+      press("click", false);
+    };
+  }
   function inspect() {
+    releaseInputs();
     const n = find(selected),
       b = Graph.boards[p.board],
       d = n && Graph.def[n.type];
@@ -6938,16 +6995,7 @@ function renderGraph() {
         commit(() => {
           n.value = +e.target.value;
         });
-    all("[data-test]").forEach(
-      (el) =>
-        (el.onclick = () => {
-          const a = (mem[el.dataset.test] ??= {});
-          a.pressed = true;
-          tick();
-          a.pressed = false;
-          tick();
-        }),
-    );
+    all("[data-test]").forEach(bindInput);
     all("[data-level]").forEach(
       (el) =>
         (el.oninput = () => {
@@ -7017,7 +7065,9 @@ function renderGraph() {
     if (view === "canvas") fit();
   };
   window.addEventListener("resize", resize);
+  window.addEventListener("blur", releaseInputs);
   finish = () => {
+    window.removeEventListener("blur", releaseInputs);
     running = false;
     clearInterval(timer);
     window.removeEventListener("resize", resize);

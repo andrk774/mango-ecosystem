@@ -4,10 +4,10 @@ import {
   kinds,
   checkedProps,
   directPath,
-  generated,
+  randomRoute,
   footprints,
 } from "./maps.mjs";
-import { $, panel, close, note, escape, download } from "./ui.mjs";
+import { $, panel } from "./ui.mjs";
 import { start, validateTrack, gates, clamp } from "./course.mjs";
 
 export function loadMesh(data) {
@@ -134,6 +134,8 @@ export function workshop(course, commit) {
     selected = null,
     drag,
     disposed = false;
+  // Switching views must also work before a draft is ready to save.
+  const back = () => commit({ ...course, points, objects: props });
   const kindsList = Object.entries(kinds).filter(([k]) => k !== "mesh");
   panel(
     "Mango World",
@@ -149,6 +151,7 @@ export function workshop(course, commit) {
       renderer.dispose();
       renderer.forceContextLoss();
     },
+    back,
   );
   const canvas = $("#builder"),
     renderer = new T.WebGLRenderer({ canvas, antialias: true }),
@@ -249,16 +252,17 @@ export function workshop(course, commit) {
     draw();
   };
   function place(x, z) {
-    if (Math.max(Math.abs(x), Math.abs(z)) > 50 || props.length >= 150) return;
+    if (Math.max(Math.abs(x), Math.abs(z)) > 50) return;
     const key = tool.value,
       h = +level.value;
     if (key === "gate") {
       if (points.length < 24) {
-        points.push([x, clamp(h, 3, 16), z]);
+        points.push([clamp(x, -46, 46), clamp(h, 3, 16), clamp(z, -46, 46)]);
         select(points.at(-1));
       }
       return;
     }
+    if (props.length >= 150) return;
     const [w, d, height, y] = {
       road: [20, 4, 0.05, 0],
       bridge: [18, 6, 0.6, h],
@@ -351,15 +355,24 @@ export function workshop(course, commit) {
     select(null);
   };
   $("#rollMap").onclick = () => {
+    const next = randomRoute(props);
+    if (!next) {
+      hint.textContent =
+        "Не удалось подобрать свободный маршрут. Передвиньте препятствия или расставьте ворота вручную.";
+      return;
+    }
+    hint.textContent = "";
     snapshot();
-    points.splice(0, points.length, ...generated());
+    points.splice(0, points.length, ...next);
     select(null);
   };
   $("#modelFile").onclick = () => $("#asset").click();
   $("#asset").onchange = async (e) => {
     try {
       const f = e.target.files[0];
-      if (!f || f.size > 3000000) throw Error("Лимит 3 МБ");
+      if (!f) return;
+      e.target.value = "";
+      if (f.size > 3000000) throw Error("Лимит 3 МБ");
       const added = /json$/i.test(f.name)
         ? footprints(JSON.parse(await f.text()))
         : [loadMesh(await f.arrayBuffer())];
@@ -374,22 +387,17 @@ export function workshop(course, commit) {
       hint.textContent = "Импорт не выполнен. " + e.message;
     }
   };
-  const apply = (done) => {
+  $("#checkPath").onclick = () => {
     try {
-      const checked = validateTrack({ ...course, points, objects: props });
+      validateTrack({ ...course, points, objects: props });
       const issue = directPath(points, props);
       if (issue) throw Error(issue);
-      if (done) {
-        close();
-        commit(checked);
-      } else
-        hint.textContent =
-          "Прямые участки свободны. Проверьте развороты в полёте.";
+      hint.textContent =
+        "Прямые участки свободны. Проверьте развороты в полёте.";
     } catch (e) {
       hint.textContent = e.message;
     }
   };
-  $("#checkPath").onclick = () => apply(false);
-  $("#back").onclick = () => apply(true);
+  $("#back").onclick = back;
   draw();
 }

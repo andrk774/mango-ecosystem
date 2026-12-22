@@ -84,6 +84,15 @@ export function generated(random = Math.random, n = 7) {
   }
   return points;
 }
+// In the editor existing scenery may block even the launch corridor.
+// Keep the current draft if none of the candidates clears the obstacles.
+export function randomRoute(objects, random = Math.random) {
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const points = generated(random);
+    if (!directPath(points, objects)) return points;
+  }
+  return null;
+}
 // Import only local coordinates from GeoJSON. One rectangular volume per footprint.
 export function footprints(json) {
   const shapes = json?.features

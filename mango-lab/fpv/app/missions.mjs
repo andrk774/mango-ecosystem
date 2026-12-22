@@ -1,5 +1,13 @@
 import { Vector3 } from "three";
-import { start, clamp, courses, presets, lessons, fmt } from "./course.mjs";
+import {
+  start,
+  routeLength,
+  clamp,
+  courses,
+  presets,
+  lessons,
+  fmt,
+} from "./course.mjs";
 import { generated } from "./maps.mjs";
 import { panel, escape, read, write, download, $, all } from "./ui.mjs";
 export const missions = {
@@ -195,9 +203,10 @@ export function speak(line) {
   if (local) utter.voice = local;
   speechSynthesis.speak(utter);
 }
+const rivalSpeed = 2.4;
 export function bot(course, t) {
   let a = start,
-    remaining = t * 2.4;
+    remaining = t * rivalSpeed;
   for (const b of course.points) {
     const d = b.map((n, j) => n - a[j]),
       l = Math.hypot(...d);
@@ -252,6 +261,8 @@ export function markers(id, t) {
 export class Assessment {
   constructor(session) {
     this.id = session.task;
+    if (this.id === "duel")
+      this.rivalFinish = routeLength(session.course) / rivalSpeed;
     this.active = new Set();
     this.changes = 0;
     this.rot = 0;
@@ -300,17 +311,22 @@ export class Assessment {
     this.changes += u.reduce((v, x, i) => v + Math.abs(x - this.input[i]), 0);
     this.input = u;
     this.maxSpeed = Math.max(this.maxSpeed, p[7]);
+    // The flight can cross the final gate on the same step as the rival.
+    if (id === "duel" && (!f.end || f.end === "finish")) {
+      const gap = t - this.rivalFinish;
+      // Repeated additions of 1/120 s accumulate small floating-point errors.
+      if (gap >= -1e-9) {
+        f.end =
+          f.end === "finish" && gap <= 1e-9
+            ? "Ничья"
+            : "Соперник финишировал первым";
+        return;
+      }
+    }
     if (f.end) return;
     const done = () => {
       f.end = "finish";
     };
-    if (
-      id === "duel" &&
-      !bot({ points: f.gates.map((g) => [g.x, g.y, g.z]) }, t)
-    ) {
-      f.end = "Соперник финишировал первым";
-      return;
-    }
     if (styleKeys.includes(id)) {
       this.rot += f.w.z * dt;
       if (Math.abs(this.rot) > Math.PI * 1.92) {

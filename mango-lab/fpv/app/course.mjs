@@ -145,6 +145,12 @@ export function validateTrack(v, { allowEmpty = false } = {}) {
   if (v.objects != null) result.objects = checkedProps(v.objects);
   return result;
 }
+export function routeLength(course) {
+  return course.points.reduce((n, b, i) => {
+    const a = course.points[i - 1] || start;
+    return n + Math.hypot(...a.map((v, k) => v - b[k]));
+  }, 0);
+}
 export function gates(course) {
   return course.points.map(([x, y, z], i) => {
     const a = course.points[i - 1] || start;
@@ -205,7 +211,18 @@ export function axes(raw, cfg) {
     );
   });
 }
-export function sample(frames, time) {
+export function sample(frames, time, splits) {
+  const pose = interpolate(frames, time);
+  // Pose frames are sampled at 20 Hz. Splits keep the full physics timestamp.
+  if (splits) {
+    let i = pose[9];
+    while (i > 0 && splits[i - 1] > time) i--;
+    while (i < splits.length && splits[i] <= time) i++;
+    pose[9] = i;
+  }
+  return pose;
+}
+function interpolate(frames, time) {
   const n = frames.length;
   if (time <= frames[0][0]) return frames[0].slice(1);
   if (time >= frames[n - 1][0]) return frames[n - 1].slice(1);

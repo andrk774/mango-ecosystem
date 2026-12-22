@@ -80,6 +80,77 @@ with sync_playwright() as pw:
     )
     lab.close()
 
+    direct = dict(
+        graph,
+        nodes=[
+            dict(id=1, x=0, y=0, type="button", pins=[25], value=0),
+            dict(id=2, x=200, y=0, type="led", pins=[26], value=0),
+        ],
+    )
+    lab = load(
+        browser, "Lab", {"ml2.space/Studio/draft": {"name": "hold", "p": direct}}
+    )
+    button = lab.locator('[data-test="1"]')
+    button.hover()
+    lab.mouse.down()
+    check(
+        lab.inner_text("#value2") == "1", "holding a Flow button powers a direct output"
+    )
+    lab.mouse.move(4, 4)
+    lab.mouse.up()
+    check(
+        lab.inner_text("#value2") == "0",
+        "releasing outside the button resets its output",
+    )
+    button.focus()
+    lab.keyboard.down("Space")
+    check(lab.inner_text("#value2") == "1", "Space holds the simulated input")
+    lab.keyboard.up("Space")
+    check(lab.inner_text("#value2") == "0", "key release resets the input")
+    lab.close()
+
+    together = dict(
+        direct,
+        nodes=direct["nodes"]
+        + [
+            dict(id=3, x=120, y=0, type="both", pins=[], value=0),
+            dict(id=4, x=0, y=180, type="touch", pins=[], value=0),
+        ],
+        edges=[[1, 3, 0], [4, 3, 1], [3, 2, 0]],
+    )
+    lab = load(
+        browser, "Lab", {"ml2.space/Studio/draft": {"name": "AND", "p": together}}
+    )
+    cdp = lab.context.new_cdp_session(lab)
+    cdp.send(
+        "Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 2}
+    )
+    inputs = lab.locator("[data-test]")
+    inputs.last.scroll_into_view_if_needed()
+    fingers = []
+    for n in range(2):
+        bounds = inputs.nth(n).bounding_box()
+        fingers.append(
+            dict(
+                id=n + 1,
+                x=bounds["x"] + bounds["width"] / 2,
+                y=bounds["y"] + bounds["height"] / 2,
+            )
+        )
+        cdp.send(
+            "Input.dispatchTouchEvent", dict(type="touchStart", touchPoints=fingers)
+        )
+        check(
+            lab.inner_text("#value2") == str(n),
+            f"AND output for {n+1} simultaneous touches",
+        )
+    cdp.send("Input.dispatchTouchEvent", dict(type="touchCancel", touchPoints=[]))
+    check(
+        all(lab.inner_text(f"#value{i}") == "0" for i in range(1, 5)),
+        "cancel releases both inputs and AND output",
+    )
+    lab.close()
+
     saved = {"name": "Saved", "p": graph}
     lab = load(
         browser,
@@ -193,6 +264,11 @@ with sync_playwright() as pw:
     )
     page.evaluate(
         """() => {
+        const start = MediaRecorder.prototype.start;
+        MediaRecorder.prototype.start = function(...args) {
+            this.addEventListener('dataavailable', e => { if (e.data.size) window.hasFrames=true; });
+            start.apply(this,args);
+        };
         const seek = document.querySelector('#seek');
         seek.value=7;
         seek.dispatchEvent(new Event('input'));
@@ -201,7 +277,26 @@ with sync_playwright() as pw:
     )
     page.wait_for_function("parseFloat(document.querySelector('#seek').value)!==7")
     check(float(page.input_value("#seek")) >= 7, "WebM starts at the selected position")
+    page.wait_for_function("window.hasFrames", timeout=20000)
+    with page.expect_download(timeout=20000) as recording:
+        click('[data-act="replayPause"]')
+    check(recording.value.path().stat().st_size > 0, "pause saves a nonempty WebM")
+    check(page.inner_text("#movie") == "WebM", "pausing the replay stops recording")
+    page.evaluate(
+        """()=>{
+        const capture = HTMLCanvasElement.prototype.captureStream;
+        HTMLCanvasElement.prototype.captureStream = function(...args) {
+            window.failedStream = capture.apply(this,args);
+            return window.failedStream;
+        };
+        MediaRecorder.prototype.start = () => {throw new Error("encoder unavailable")};
+    }"""
+    )
     click("#movie")
+    check(
+        page.evaluate("failedStream.getTracks().every(t => t.readyState === 'ended')"),
+        "release the capture stream when starting the encoder fails",
+    )
     click('[data-act="exit"]')
 
     click('[data-act="journal"]')
@@ -318,6 +413,65 @@ with sync_playwright() as pw:
                 json.loads(export.value.path().read_text()) == large,
                 "JSON export preserves all 36000 coordinates",
             )
+        click("#clear")
+        page.fill("#trackName", "")
+        click("#world")
+        page.select_option("#brush", "bridge")
+        page.locator("#builder").click()
+        click("#checkPath")
+        check(bool(page.inner_text("#hint")), "incomplete track cannot pass validation")
+        click("#back")
+        check(
+            page.is_visible("#trackName"),
+            "return to the 2D editor with an unfinished draft",
+        )
+        if page.is_visible("#trackName"):
+            click("#save")
+            check(bool(page.inner_text("#error")), "incomplete draft cannot be saved")
+            page.fill("#trackName", "Черновик")
+            # The first candidate hits the bridge at gate 3. The next clears it.
+            page.evaluate(
+                """() => {
+                const random = Math.random;
+                let n = 0;
+                Math.random = () => n++ < 13 ? 0.3 : 0.75;
+                try { document.querySelector('#random').click(); }
+                finally { Math.random = random; }
+            }"""
+            )
+            click("#world")
+            click("#checkPath")
+            check(
+                "свободны" in page.inner_text("#hint"),
+                "generated gates avoid the existing bridge",
+            )
+            page.evaluate(
+                """() => {
+                const random = Math.random;
+                Math.random = () => 0.3;
+                try { document.querySelector('#rollMap').click(); }
+                finally { Math.random = random; }
+            }"""
+            )
+            check(
+                "Не удалось" in page.inner_text("#hint"),
+                "3D editor reports blocked candidates",
+            )
+            click("#checkPath")
+            check(
+                "свободны" in page.inner_text("#hint"),
+                "failed generation preserves the draft",
+            )
+            page.keyboard.press("Escape")
+            check(page.is_visible("#trackName"), "Escape returns from 3D to the draft")
+            if page.is_visible("#trackName"):
+                with page.expect_download() as export:
+                    click("#export")
+                draft = json.loads(export.value.path().read_text())
+                check(
+                    draft["name"] == "Черновик" and draft["objects"][0][0] == "bridge",
+                    "name and bridge survive a round trip through both editors",
+                )
     page.close()
     browser.close()
 assert not errors, errors

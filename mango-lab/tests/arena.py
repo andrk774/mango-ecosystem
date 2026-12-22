@@ -1,4 +1,5 @@
 """Run with dist/race.cjs and a temporary FPV_SCORES file on loopback."""
+
 import os
 import shutil
 
@@ -18,6 +19,27 @@ with sync_playwright() as playwright:
             viewport={"width": size[0], "height": size[1]}, has_touch=True
         )
         page.on("pageerror", lambda error: errors.append(str(error)))
+        page.add_init_script(
+            """
+        window.starts = 0;
+        window.WebSocket = class extends WebSocket {
+            constructor(...args) {
+                super(...args);
+                this.addEventListener('message', e => {
+                    if (JSON.parse(e.data).type === 'start') {
+                        window.raceSocket = this;
+                        window.starts++;
+                    }
+                });
+            }
+            send(data) {
+                const m = JSON.parse(data);
+                if (m.type === 'input' && window.starts >= 2) window.sticksAfterResume = m.sticks;
+                super.send(data);
+            }
+        };
+        """
+        )
         page.goto(url + path)
         if not path.startswith("pad"):
             page.wait_for_selector("#fly:enabled")
@@ -67,6 +89,11 @@ with sync_playwright() as playwright:
     expect(host.locator("#go")).to_be_enabled()
     guest.reload()
     guest.wait_for_selector("#resumeRoom")
+    guest.fill("#nick", "Другой")
+    guest.fill("#password", "ошибка")
+    guest.click("#join")
+    expect(guest.locator("#err")).to_contain_text("пароль")
+    expect(guest.locator("#resumeRoom")).to_be_visible()
     guest.click("#resumeRoom")
     expect(guest.locator("#content")).to_contain_text("Второй (вы)")
     print("Invitation, password check and resume OK", flush=True)
@@ -75,6 +102,10 @@ with sync_playwright() as playwright:
     for page in [host, guest]:
         page.wait_for_selector("#hud:visible")
         page.keyboard.down("KeyS")
+    host.evaluate("raceSocket.close()")
+    host.wait_for_function("window.sticksAfterResume !== undefined", timeout=12000)
+    assert host.evaluate("sticksAfterResume[1]") == -1, "held input lost on reconnect"
+    print("Reconnected mid-flight with controls intact", flush=True)
     for page in [host, guest]:
         expect(page.locator("#sheet h2")).to_have_text("Итоги гонки", timeout=40000)
         expect(page.locator("#content")).to_contain_text("Второй")

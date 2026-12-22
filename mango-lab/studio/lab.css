@@ -348,7 +348,13 @@ dialog button,
 #inspect label input {
   width: 46%;
 }
+.trial.held {
+  background: var(--teal);
+  color: var(--pale);
+}
 .trial {
+  touch-action: none;
+  user-select: none;
   background: var(--pale);
   color: var(--teal);
   width: 100%;

@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { directPath, generated, randomRoute } from "../fpv/app/maps.mjs";
 import Graph from "../flow/graph.js";
-import { courses, presets } from "../fpv/app/course.mjs";
+import { courses, presets, sample } from "../fpv/app/course.mjs";
 import { validRecord } from "../fpv/app/journal.mjs";
 
 test("Flow selects the proper text color for SSD1306 and ST7789", () => {
@@ -209,4 +210,57 @@ test("deck touchdown uses speed relative to the moving platform", async (t) => {
     assert.equal(f.end === "finish", success);
     assert.equal(a.goal.includes("повторите посадку"), !success);
   }
+});
+
+test("duel requires beating the rival, including the last physics step", async (t) => {
+  const { Assessment, bot } = await missionsFixture(t, 0);
+  const course = { points: [[0, 3.5, 20]] };
+  const finish = (time, end = "finish") => {
+    const a = new Assessment({ task: "duel", course });
+    const f = {
+      t: time,
+      end,
+      gates: [{ x: 0, y: 3.5, z: 20 }],
+      pose: () => [0, 3.5, 20, 0, 0, 0, 1, 1, 1, 1],
+    };
+    a.step(f, [0, 0, 0, 0], 1 / 120);
+    return f.end;
+  };
+  assert.ok(bot(course, 6.249));
+  assert.ok(!bot(course, 6.25));
+  assert.equal(finish(6.249), "finish");
+  assert.equal(finish(6.25), "Ничья");
+  let tFinish = 0;
+  for (let i = 0; i < 750; i++) tFinish += 1 / 120;
+  assert.equal(finish(tFinish), "Ничья");
+  assert.notEqual(finish(6.251), "finish");
+  assert.equal(finish(6.251, "collision"), "collision");
+});
+
+test("a split between recorded frames advances the replay exactly at the gate", () => {
+  assert.equal(sample(replay.frames, 1.899, replay.splits)[9], 0);
+  assert.equal(sample(replay.frames, 1.9, replay.splits)[9], 1);
+  assert.equal(sample(replay.frames, 2, replay.splits)[9], 1);
+  assert.equal(sample(replay.frames, 0.2, replay.splits)[9], 0);
+});
+test("a damaged result flag cannot make a replay the personal best", () => {
+  const course = { ...courses[0], points: courses[0].points.slice(0, 1) };
+  assert.ok(validRecord({ ...replay, course, win: true }));
+  assert.ok(!validRecord({ ...replay, course, win: "false" }));
+});
+
+test("random routes avoid existing obstacles and give up on a blocked start", () => {
+  const bridge = [["bridge", 0, 0, 18, 6, 0.6, 5]];
+  assert.ok(
+    directPath(
+      generated(() => 0.3),
+      bridge,
+    ),
+  );
+  let calls = 0;
+  const route = randomRoute(bridge, () => (calls++ < 13 ? 0.3 : 0.75));
+  assert.ok(route?.length);
+  assert.equal(directPath(route, bridge), "");
+  const blocked = [["wall", 0, 30, 14, 1, 8, 0]];
+  assert.equal(randomRoute(blocked), null);
 });

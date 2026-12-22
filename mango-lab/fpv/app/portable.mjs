@@ -79,6 +79,7 @@ export function movie(replay) {
     stopMovie();
     return false;
   }
+  let stream;
   try {
     if (
       !window.MediaRecorder ||
@@ -86,16 +87,18 @@ export function movie(replay) {
       !$("#sky").captureStream
     )
       throw Error();
-    const stream = $("#sky").captureStream(30),
-      parts = [];
-    recorder = new MediaRecorder(stream, {
+    stream = $("#sky").captureStream(30);
+    const parts = [];
+    const current = new MediaRecorder(stream, {
       mimeType: "video/webm",
       videoBitsPerSecond: 3500000,
     });
+    recorder = current;
     recorder.ondataavailable = (e) => {
       if (e.data.size) parts.push(e.data);
     };
     recorder.onstop = () => {
+      if (recorder === current) stopMovie();
       stream.getTracks().forEach((t) => t.stop());
       if (parts.length)
         download("Mango-Replay.webm", new Blob(parts, { type: "video/webm" }));
@@ -108,6 +111,7 @@ export function movie(replay) {
     $("#speed").textContent = "1×";
     return true;
   } catch {
+    stream?.getTracks().forEach((t) => t.stop());
     recorder = null;
     note("Запись WebM недоступна в этом браузере");
     return false;

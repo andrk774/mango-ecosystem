@@ -1,5 +1,5 @@
 import { workshop } from "./construction.mjs";
-import { directPath, generated } from "./maps.mjs";
+import { directPath, randomRoute } from "./maps.mjs";
 import {
   GateTimer,
   fmt,
@@ -45,7 +45,13 @@ export function editor(course, custom, commit) {
     workshop(draft, (c) => editor(c, custom, commit));
   };
   $("#random").onclick = () => {
-    points = generated();
+    const next = randomRoute(objects);
+    if (!next) {
+      $("#error").textContent =
+        "Не удалось подобрать свободный маршрут. Передвиньте препятствия или расставьте ворота вручную.";
+      return;
+    }
+    points = next;
     i = 0;
     update();
   };

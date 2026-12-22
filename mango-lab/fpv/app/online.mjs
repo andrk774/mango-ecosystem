@@ -341,6 +341,8 @@ export function online(hooks) {
     if ($("#go")) $("#go").onclick = () => send(socket, { type: "start" });
   }
   function launch(m) {
+    // A resume resends the current start. Only a new phase needs a new flight.
+    if (phase === m.phase) return;
     phase = m.phase;
     following = 0;
     active = false;
@@ -394,7 +396,7 @@ export function online(hooks) {
     room.leave();
     if ($("#err")) {
       $("#err").textContent = message;
-      $("#resumeRoom")?.remove();
+      if (!storedSession()) $("#resumeRoom")?.remove();
       for (const el of all("#content button")) el.disabled = false;
       $("#err").scrollIntoView({ block: "nearest" });
       return;
@@ -413,6 +415,7 @@ export function online(hooks) {
     const ws = (socket = channel());
     ws.onopen = () => send(ws, payload);
     ws.onclose = (event) => {
+      active = false;
       if (event.code === 4001) return fail("Полёт продолжен в другой вкладке.");
       if (!credentials) return fail("Связь с сервером прервана.");
       if (!deadline) deadline = performance.now() + 20000;

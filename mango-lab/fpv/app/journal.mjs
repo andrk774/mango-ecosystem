@@ -67,6 +67,7 @@ function validCourse(course, task) {
 export function validRecord(r) {
   if (
     !r ||
+    typeof r.win !== "boolean" ||
     !validCourse(r.course, r.task) ||
     !r.config ||
     typeof r.config !== "object" ||
