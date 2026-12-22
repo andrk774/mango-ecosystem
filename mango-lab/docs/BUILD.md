@@ -1,4 +1,4 @@
-# Сборка и проверка · Mango Lab 0.4.0
+# Сборка и проверка · Mango Lab 0.4.1
 
 ## Исходники
 
@@ -54,6 +54,8 @@ python -m pip install -r tests/requirements.txt
 npm test
 g++ -std=c++17 -Wall -Werror -fsanitize=undefined tests/motion.cpp -o .venv/motion
 .venv/motion
+python tests/regressions.py
+python tests/exam.py
 python tests/studio.py
 python tests/panels.py
 (cd mqtt && go test -buildvcs=false ./... && go vet -buildvcs=false ./... && go build -buildvcs=false -o ../.venv/mango-mqtt .)

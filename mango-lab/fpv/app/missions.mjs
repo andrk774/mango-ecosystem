@@ -170,13 +170,15 @@ export function menu(run, training = false) {
   );
   for (const el of all("[data-task]")) el.onclick = () => run(el.dataset.task);
   if ($("#cert"))
-    $("#cert").onclick = () =>
-      download(
-        "Mango-Academy.txt",
-        "Mango Academy • Игровой сертификат пилота\n" +
-          read("diploma", "") +
-          "\nДействует только в симуляторе.",
-      );
+    $("#cert").onclick = () => downloadDiploma(read("diploma", ""));
+}
+export function downloadDiploma(result) {
+  download(
+    "Mango-Academy.txt",
+    "Mango Academy • Игровой сертификат пилота\n" +
+      result +
+      "\nДействует только в симуляторе.",
+  );
 }
 export function speak(line) {
   if (!read("coach", false) || !window.speechSynthesis || !line) return;

@@ -85,7 +85,7 @@ for (let i = 0; i < 100; i++)
     validateTrack({ ...courses[0], points: generated() }),
   );
 const rec = {
-  course: courses[0],
+  course: { ...courses[0], points: courses[0].points.slice(0, 1) },
   mode: "assist",
   wind: 0,
   config: presets[0],
@@ -93,14 +93,14 @@ const rec = {
   win: true,
   frames: [
     [0, 0, 3.5, 35, 0, 0, 0, 1, 0, 1, 0],
-    [1, 0, 3.5, 20, 0, 0, 0, 1, 4, 1, 1],
+    [12, 0, 3.5, 20, 0, 0, 0, 1, 4, 1, 1],
   ],
-  splits: [1],
+  splits: [12],
 };
 assert(validRecord(rec));
 assert(!validRecord({ ...rec, frames: [[]] }));
 assert.equal(sample(rec.frames, 0.5)[9], 0);
-assert.equal(sample(rec.frames, 1)[9], 1);
+assert.equal(sample(rec.frames, 12)[9], 1);
 assert.equal(fmt(59.996), "1:00.00");
 let stored = [rec];
 for (const time of [16, 15, 18]) {
@@ -128,6 +128,19 @@ for (const id in missions) {
     a.step(f, u, stepSize);
   }
   assert(f.pose().every(Number.isFinite), id);
+  assert(
+    validRecord({
+      ...s,
+      win: false,
+      time: f.t,
+      splits: f.splits,
+      frames: [
+        [0, ...f.pose()],
+        [+f.t.toFixed(5), ...f.pose()],
+      ],
+    }),
+    "recording rejected: " + id,
+  );
   assert(!f.end, id + " ended before input");
   f.dispose();
 }

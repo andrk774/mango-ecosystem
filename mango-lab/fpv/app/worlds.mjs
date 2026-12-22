@@ -70,7 +70,7 @@ const palette = [
   "#d1847c",
   "#5176bb",
 ];
-export const visual = {
+const defaults = {
   place: 0,
   weather: "clear",
   clock: "auto",
@@ -87,9 +87,23 @@ export const visual = {
   warp: 0,
   exposure: true,
   gpu: false,
-  ...read("visual", {}),
 };
-if (!places[visual.place]) visual.place = 0;
+const saved = read("visual", {});
+export const visual = { ...defaults };
+for (const [key, value] of Object.entries(defaults)) {
+  if (typeof saved[key] === typeof value) visual[key] = saved[key];
+}
+if (!Number.isInteger(visual.place) || !places[visual.place]) visual.place = 0;
+if (![24, 30, 60, 90, 120].includes(visual.fps)) visual.fps = defaults.fps;
+for (const [key, min, max] of [
+  ["fov", 56, 120],
+  ["delay", 0, 400],
+  ["noise", 0, 100],
+  ["warp", 0, 75],
+]) {
+  if (!Number.isFinite(visual[key]) || visual[key] < min || visual[key] > max)
+    visual[key] = defaults[key];
+}
 export function worldMenu(updated) {
   panel(
     "Место полёта",

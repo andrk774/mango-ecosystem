@@ -44,6 +44,7 @@ import {
   Assessment,
   speak,
   program,
+  downloadDiploma,
   missions,
   menu,
   taskSession,
@@ -315,16 +316,17 @@ function finish(reason) {
       "stage",
       Math.max(+read("stage", 0) || 0, courses.indexOf(session.course) + 1),
     );
-  if (win && session.task === "exam")
-    write(
-      "diploma",
+  let diploma;
+  if (win && session.task === "exam") {
+    diploma =
       new Date().toLocaleDateString("ru") +
-        " · " +
-        fmt(elapsed) +
-        " · Плавность " +
-        assessment.smooth +
-        "%",
-    );
+      " · " +
+      fmt(elapsed) +
+      " · Плавность " +
+      assessment.smooth +
+      "%";
+    write("diploma", diploma);
+  }
   if (session.lesson == null && !session.task) {
     model = normalizeModel({ ...model, ...flight.service() });
     write("model", model);
@@ -358,13 +360,14 @@ function finish(reason) {
     `<p>${escape(session.course.name)} · ${modes[session.mode]}</p><h2>${fmt(elapsed)}</h2>
  ${!session.course.points.length ? "" : `<p>Пройдено ворот — ${flight.index} из ${session.course.points.length}</p>`}
  ${assessment.report(reason)}
- ${session.task === "exam" && win ? '<button data-act="practice">Мой сертификат</button>' : ""}
+ ${diploma ? '<button id="cert">Мой сертификат</button>' : ""}
  ${ghost ? `<p>Предыдущий рекорд · ${fmt(ghost.time)}</p>` : ""}
  <div class="rack">${win && session.lesson != null && session.lesson < 6 ? `<button class="orange" data-lesson="${session.lesson + 1}">Дальше</button>` : ""}<button class="orange" data-act="retry">Ещё раз</button><button data-record="0">Повтор</button><button data-act="exit">На главную</button></div>
  ${flight.splits.map((t, i) => `<div class="row line"><span>Ворота ${i + 1}</span><b>${fmt(t)}</b></div>`).join("")}`,
     null,
     home,
   );
+  if (diploma) $("#cert").onclick = () => downloadDiploma(diploma);
 }
 function journal() {
   panel(
@@ -496,7 +499,7 @@ function display(p, time) {
           ? `Ворота ${i + 1} / ${course.points.length} · Высота ${next[1]} м${lesson === 6 ? " · до 0:55" : ""}`
           : "Финиш";
   if (assessment?.goal) $("#objective").textContent = assessment.goal;
-  else if (session.task && !next && !replay)
+  else if (session.task && !course.points.length)
     $("#objective").textContent = missions[session.task]?.[0] || "Полёт";
   if (visual.stereo && view === "fpv") marker.hidden = true;
   $("#timer").textContent = fmt(time);
@@ -689,10 +692,13 @@ const actions = {
     const custom = selected >= courses.length;
     editor(tracks[selected], custom, (c) => {
       const idx = custom ? selected : tracks.length;
-      if (c) tracks[idx] = c;
-      else tracks.splice(idx, 1);
-      write("custom", tracks.slice(courses.length));
+      const next = tracks.slice(courses.length);
+      if (c) next[idx - courses.length] = c;
+      else next.splice(idx - courses.length, 1);
+      if (!write("custom", next)) return false;
+      tracks.splice(courses.length, tracks.length, ...next);
       choose(c ? idx : 0);
+      return true;
     });
   },
   pause,
@@ -766,7 +772,7 @@ async function initGame() {
   $("#boot").hidden = true;
   $("#movie").onclick = () => {
     if (replay && movie(replay)) {
-      elapsed = 0;
+      if (elapsed >= session.time) elapsed = 0;
       showPlay();
     }
   };

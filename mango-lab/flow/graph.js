@@ -132,7 +132,12 @@ const Graph = (() => {
     if (p.nodes.some((n) => n.type in bus)) b.i2c?.forEach((v) => used.add(v));
     if (p.nodes.some((n) => n.type === "tft"))
       b.spi?.forEach((v) => used.add(v));
-    const allowed = options(b, type);
+    // Leave SDA and SCL for displays and sensors when choosing NEW pins.
+    // Explicit pin assignments still go through plan() without remapping.
+    const shared = new Set(b.i2c);
+    const allowed = [...options(b, type)].sort(
+      (x, y) => Number(shared.has(x)) - Number(shared.has(y)),
+    );
     for (let i = 0; i < channels(type); i++)
       pins.push(
         allowed.find(
@@ -351,6 +356,8 @@ const Graph = (() => {
         either: +!!(a || b),
         add: Math.min(65535, a + b),
         mult: Math.min(65535, a * v),
+        led: +!!a,
+        pixels: +!!a,
         servo: a ? v : 0,
       };
       m.y = val[n.type] ?? a;
@@ -505,7 +512,9 @@ const Graph = (() => {
                 ".begin(SSD1306_SWITCHCAPVCC,0x3C,true,false))while(true) delay(1000);"
             : s + ".init(240,320);",
         );
-        add(s + ".setTextSize(3);" + s + ".setTextColor(0xffff);");
+        add(
+          `${s}.setTextSize(3);${s}.setTextColor(${oled ? "SSD1306_WHITE" : "0xffff"});`,
+        );
         emit(
           `if(${s}Last!=${a}){${s}Last=${a};${s}.fillScreen(0);${s}.setCursor(0,0);${s}.print(${a});${oled ? s + ".display();" : ""}}`,
         );

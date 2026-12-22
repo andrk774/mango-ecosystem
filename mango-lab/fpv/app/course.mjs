@@ -111,7 +111,7 @@ export const lessons = [
     courses[1].points,
   ],
 ];
-export function validateTrack(v) {
+export function validateTrack(v, { allowEmpty = false } = {}) {
   if (
     !v ||
     ![0, 1].includes(v.map) ||
@@ -119,7 +119,7 @@ export function validateTrack(v) {
     !v.name.trim() ||
     v.name.length > 36 ||
     !Array.isArray(v.points) ||
-    v.points.length < 1 ||
+    (!allowEmpty && v.points.length < 1) ||
     v.points.length > 24
   )
     throw Error("Нужны название и от 1 до 24 ворот");

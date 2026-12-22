@@ -122,26 +122,32 @@ export function editor(course, custom, commit) {
       $("#error").textContent = e.message;
     }
   };
-  $("#save").onclick = () =>
-    apply((c) => {
-      close();
-      commit(c);
-    });
+  function persist(track) {
+    if (commit(track)) close();
+    else
+      $("#error").textContent =
+        "Изменения не сохранены. Освободите место или скачайте трассу через «В JSON».";
+  }
+  $("#save").onclick = () => apply(persist);
   if (custom)
     $("#drop").onclick = () => {
       if (confirm("Удалить трассу из списка?")) {
-        close();
-        commit(null);
+        persist(null);
       }
     };
   $("#export").onclick = () =>
-    apply((c) => download("mango-track.json", JSON.stringify(c, null, 2)));
+    apply((c) => download("mango-track.json", JSON.stringify(c)));
   $("#import").onclick = () => $("#file").click();
   $("#file").onchange = async (e) => {
     try {
       const file = e.target.files[0];
-      if (!file || file.size > 600000) throw Error();
-      const c = validateTrack(JSON.parse(await file.text()));
+      if (!file) return;
+      e.target.value = "";
+      // Older, indented exports with 36,000 mesh coordinates exceed 600 KB.
+      if (file.size > 2_000_000) throw Error();
+      const text = await file.text();
+      if (!el.isConnected) return;
+      const c = validateTrack(JSON.parse(text));
       $("#trackName").value = c.name;
       $("#map").value = c.map;
       objects = c.objects || [];
@@ -149,8 +155,9 @@ export function editor(course, custom, commit) {
       i = 0;
       update();
     } catch {
+      if (!el.isConnected) return;
       $("#error").textContent =
-        "Нужен файл Mango FPV до 600 КБ с корректными воротами";
+        "Нужен файл Mango FPV до 2 МБ с корректными воротами";
     }
   };
   update();

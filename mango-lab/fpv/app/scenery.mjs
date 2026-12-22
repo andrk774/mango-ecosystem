@@ -577,6 +577,7 @@ export function createScene(canvas) {
   let land,
     air,
     arches = [],
+    totalGates = 0,
     balloons = [],
     currentMap = -1,
     active = -1,
@@ -621,6 +622,7 @@ export function createScene(canvas) {
       if (o.isMesh) o.castShadow = true;
     });
     for (const obj of [...route.children]) dispose(obj);
+    totalGates = course.points.length;
     arches = gates(course)
       .slice(0, course.lapLength)
       .map((g, i) => ring(route, g, i));
@@ -662,7 +664,8 @@ export function createScene(canvas) {
   }
   function pilot(s, view, time, config, best, remote, info, found) {
     const [x, y, z, a, b, c, d, , , index] = s;
-    const i = arches.length ? index % arches.length : 0;
+    // Reuse the arches for the next lap only while the race is in progress.
+    const i = index < totalGates ? index % arches.length : arches.length;
     const q = new T.Quaternion(a, b, c, d);
     if (active !== i) {
       active = i;

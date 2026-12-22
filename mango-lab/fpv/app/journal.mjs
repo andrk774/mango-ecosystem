@@ -1,3 +1,5 @@
+import { validateTrack } from "./course.mjs";
+
 // Personal best is chosen by elapsed time, irrespective of insertion order.
 const stable = (value) =>
   Array.isArray(value)
@@ -39,36 +41,65 @@ export function keepRecent(records, result) {
     saved.pop();
   return saved;
 }
+// Older saves may contain an incomplete replay. Skip just that entry.
+function validCourse(course, task) {
+  if (!Array.isArray(course?.points) || course.points.length > 24) return false;
+  try {
+    const { points, lapLength } = course;
+    if (lapLength !== undefined) {
+      if (
+        task !== "endurance" ||
+        !Number.isInteger(lapLength) ||
+        lapLength < 2 ||
+        points.length !== 2 * lapLength
+      )
+        return false;
+      const lap = points.slice(0, lapLength);
+      if (JSON.stringify(lap) !== JSON.stringify(points.slice(lapLength)))
+        return false;
+      validateTrack({ ...course, points: lap });
+    } else validateTrack(course, { allowEmpty: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
 export function validRecord(r) {
+  if (
+    !r ||
+    !validCourse(r.course, r.task) ||
+    !r.config ||
+    typeof r.config !== "object" ||
+    !Number.isFinite(r.time) ||
+    r.time < 0 ||
+    r.time > 302 ||
+    !["angle", "assist", "acro"].includes(r.mode) ||
+    !Array.isArray(r.splits) ||
+    !Array.isArray(r.frames) ||
+    !r.frames.length ||
+    r.frames.length >= 12000
+  )
+    return false;
+  const n = r.course.points.length;
+  // Frame timestamps are rounded to five decimal places when recording.
   return (
-    r &&
-    r.course &&
-    Array.isArray(r.course.points) &&
-    r.course.points.length <= 24 &&
-    r.course.points.every(
-      (p) => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite),
+    r.splits.length <= n &&
+    (!r.win || r.splits.length === n) &&
+    r.splits.every(
+      (t, i) => Number.isFinite(t) && t > (r.splits[i - 1] ?? 0) && t <= r.time,
     ) &&
-    [0, 1].includes(r.course.map) &&
-    typeof r.course.name === "string" &&
-    r.config &&
-    Number.isFinite(r.time) &&
-    r.time >= 0 &&
-    r.time <= 302 &&
-    ["angle", "assist", "acro"].includes(r.mode) &&
-    Array.isArray(r.splits) &&
-    r.splits.every(Number.isFinite) &&
-    Array.isArray(r.frames) &&
-    r.frames.length > 0 &&
-    r.frames.length < 12000 &&
     r.frames.every(
       (f, i) =>
         Array.isArray(f) &&
         f.length === 11 &&
         f.every(Number.isFinite) &&
         Number.isInteger(f[10]) &&
-        f[10] >= 0 &&
-        f[10] <= r.course.points.length &&
-        (!i || f[0] >= r.frames[i - 1][0]),
-    )
+        f[10] <= n &&
+        (i
+          ? f[0] >= r.frames[i - 1][0] && f[10] >= r.frames[i - 1][10]
+          : f[0] === 0 && f[10] === 0),
+    ) &&
+    Math.abs(r.frames.at(-1)[0] - r.time) < 1e-5 &&
+    r.frames.at(-1)[10] === r.splits.length
   );
 }

@@ -716,6 +716,10 @@ function renderGraph() {
     else usbPanel(viewport, p);
     inspect();
     tick();
+    // A new circuit only receives its simulated sensor readings on the first tick.
+    if (!failed)
+      for (const control of all("[data-level]"))
+        control.value = mem[control.dataset.level].y;
   }
   const timer = setInterval(tick, 80);
   const resize = () => {

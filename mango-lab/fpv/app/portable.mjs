@@ -1,5 +1,6 @@
 import { $, panel, note, download, close } from "./ui.mjs";
-const version = "0.4.0";
+import pkg from "../../package.json" with { type: "json" };
+const version = pkg.version;
 let upgrade = "",
   install;
 async function check() {

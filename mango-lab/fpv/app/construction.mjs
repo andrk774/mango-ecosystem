@@ -236,9 +236,15 @@ export function workshop(course, commit) {
   }
   const type = (p) => points.includes(p);
   const pair = (p) => (type(p) ? [0, 2] : [1, 2]);
+  let editingHeight = false;
   const select = (p) => {
     selected = p;
-    if (p) level.value = type(p) ? p[1] : p[5];
+    editingHeight = false;
+    level.min = type(p) ? 3 : 1;
+    level.max = type(p) ? 16 : 22;
+    level.step = 0.5;
+    if (p && p[0] !== "road")
+      level.value = type(p) ? p[1] : p[p[0] === "bridge" ? 6 : 5];
     $("#heightVal").value = level.value + " м";
     draw();
   };
@@ -302,12 +308,17 @@ export function workshop(course, commit) {
     }
   };
   canvas.onpointerup = canvas.onlostpointercapture = () => (drag = null);
+  level.onchange = () => {
+    editingHeight = false;
+  };
   level.oninput = () => {
     $("#heightVal").value = level.value + " м";
-    if (selected) {
+    if (selected && selected[0] !== "road") {
+      if (!editingHeight) snapshot();
+      editingHeight = true;
       if (type(selected)) selected[1] = clamp(+level.value, 3, 16);
       else if (selected[0] === "bridge") selected[6] = +level.value;
-      else if (selected[0] !== "road") selected[5] = +level.value;
+      else selected[5] = +level.value;
       draw();
     }
   };
@@ -324,6 +335,11 @@ export function workshop(course, commit) {
     if (selected && !type(selected)) {
       snapshot();
       [selected[3], selected[4]] = [selected[4], selected[3]];
+      if (selected[0] === "mesh") {
+        const vertices = selected[7];
+        for (let i = 0; i < vertices.length; i += 3)
+          [vertices[i], vertices[i + 2]] = [vertices[i + 2], -vertices[i]];
+      }
       draw();
     }
   };
