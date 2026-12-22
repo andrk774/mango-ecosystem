@@ -1,0 +1,25 @@
+{
+  "name": "mango-lab-studio",
+  "version": "0.4.0",
+  "private": true,
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "0.21.0",
+    "esptool-js": "0.7.1",
+    "lucide": "0.468.0",
+    "qrcode-generator": "2.0.4",
+    "three": "0.180.0",
+    "ws": "8.23.4"
+  },
+  "devDependencies": {
+    "@fontsource-variable/manrope": "5.3.2",
+    "esbuild": "0.25.12",
+    "prettier": "3.5.3"
+  },
+  "scripts": {
+    "build": "node tools/fpv.cjs && node tools/assets.cjs && python3 tools/studio.py",
+    "test": "node tests/flow.cjs && node tests/graph.cjs && node tests/fpv.mjs && node tests/garage.mjs && node tests/missions.mjs",
+    "race": "node dist/race.cjs",
+    "test:race": "node tests/race.mjs",
+    "test:arena": "node tests/arena.mjs"
+  }
+}

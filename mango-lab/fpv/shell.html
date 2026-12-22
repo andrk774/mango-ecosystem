@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e282c"><title>Mango FPV · Лётная школа</title>
+<style>/*STYLE*/</style></head>
+<body>
+<canvas id="sky" aria-label="Полётная площадка"></canvas>
+<div id="home">
+<header>
+<div class="brand"><svg width="46" height="46" viewBox="-28 -28 56 56" aria-hidden="true" fill="none" stroke="#ff783f" stroke-width="5">
+<path d="M-13 -13L13 13M-13 13L13 -13" stroke-width="5"/><circle cx="-13" cy="-13" r="10"/><circle cx="13" cy="-13" r="10"/><circle cx="13" cy="13" r="10"/><circle cx="-13" cy="13" r="10"/><circle r="5" fill="white" stroke="none"/></svg>
+Mango <em>FPV</em></div>
+<nav>
+<button data-act="school" data-icon="GraduationCap">Школа</button>
+<button data-act="hangar" data-icon="Wrench">Ангар</button>
+<button data-act="online" data-icon="Radio">Сеть</button>
+<button data-act="journal" data-icon="Trophy">Журнал</button>
+</nav>
+<div class="icons">
+<button data-act="sound" title="Звук" aria-label="Звук"></button>
+<button data-act="settings" title="Управление" aria-label="Управление" data-icon="SlidersHorizontal"></button>
+<button data-act="full" title="На весь экран" aria-label="На весь экран" data-icon="Maximize"></button>
+</div>
+</header>
+<section id="pitch">
+<button id="location" data-act="world" class="eyebrow"></button>
+<h1 id="name"></h1>
+<div class="metrics" id="metrics"></div>
+<div class="actions"><button data-act="fly" class="orange" id="fly" disabled data-icon="Play">В полёт</button><button data-act="modes" data-icon="Joystick" class="ghost">Режимы</button></div>
+</section>
+<div id="machine"></div>
+<section id="dock">
+<div class="sectionLabel"><b>Трассы</b><div class="docktools"><button data-act="library" data-icon="Route">Карты</button><button data-act="cinema" data-icon="Camera">Графика</button><button data-act="tools" data-icon="SlidersHorizontal">Ещё</button></div></div>
+<div id="cards"></div>
+</section>
+</div>
+<section id="hud" hidden>
+<div id="top">
+<div id="pilotTag" class="glass"></div>
+<div id="timer" class="glass">0:00.00</div>
+<div class="icons glass"><button data-act="view" data-icon="Camera" aria-label="Камера"></button><button id="pause" data-act="pause" data-icon="Pause" aria-label="Пауза"></button><button data-act="exit" data-icon="X" aria-label="Выйти"></button></div></div>
+<div id="objective" class="glass"></div><div id="posInfo"></div>
+<div id="target" hidden></div><div id="reticle"></div>
+<canvas id="radar" width="230" height="230"></canvas>
+<div id="leftJoy" class="joy"><b></b><i>Газ · Поворот</i></div>
+<div id="rightJoy" class="joy"><b></b><i>Крен · Тангаж</i></div>
+<div id="telemetry" class="glass"></div>
+<div id="stats" hidden></div><button id="special" class="orange" hidden></button><div id="count"></div>
+<div id="playback" class="glass" hidden><button data-act="replayPause" aria-label="Старт или пауза"></button><input id="seek" aria-label="Позиция записи" type="range" step=".01" min="0"><button data-act="speed" id="speed">1×</button><button id="movie">WebM</button></div>
+</section>
+<dialog id="sheet"><div id="content"></div></dialog>
+<div role="status" id="notice" hidden></div>
+<div id="boot"><strong>Mango FPV</strong><span>Готовим полётную площадку…</span></div>
+<script>/*SCRIPT*/</script></body></html>

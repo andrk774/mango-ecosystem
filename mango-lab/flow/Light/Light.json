@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "board": "dev",
+  "rules": [
+    {
+      "source": "button",
+      "input": 25,
+      "op": "follow",
+      "output": 26,
+      "value": 1000
+    }
+  ]
+}

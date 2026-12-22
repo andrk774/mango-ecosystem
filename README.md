@@ -43,6 +43,10 @@ Mango ID объединяет вход в приложения. Портал п�
 
 ## Mango Lab
 
+**[Мастерская электроники и симулятор Mango FPV](mango-lab/README.md)** · 0.4.0 Preview. Откройте схему в Flow, соберите виртуальный дрон или пройдите [лётную школу](mango-lab/docs/FPV.md). Оба приложения работают локально без учётной записи.
+
+### Лаборатория Android
+
 ![Панель лаборатории с бронированием, экраном и фильтром журнала](docs/screenshots/lab.png)
 
 *Снимки сделаны локально в Chromium. В лаборатории показаны имитация агента и демонстрационный экран веб-клиента SocialNet. Физический телефон в этой проверке не участвовал.*
@@ -59,6 +63,7 @@ Mango ID объединяет вход в приложения. Портал п�
 | Mango ID | [Запуск](mango-id/docs/RUNNING_RU.md) | Отдельный IdP или единый вход |
 | Mango Portal | [Запуск](mango-portal/docs/RUNNING_RU.md) | Требует OIDC + Redis |
 | Mango Docs | [Запуск](mango-docs/docs/RUNNING_RU.md) | Отдельный стенд или расширение CloudBox |
+| Mango Lab и FPV | [Запуск и сборка](mango-lab/README.md) · [Гонки](mango-lab/docs/ARENA.md) | Автономные HTML или локальный сервер |
 | Android Lab | [Запуск](mango-android-lab/docs/RUNNING_RU.md) | Агент + защищённый Portal |
 | Identity Sync | [Запуск](mango-identity-sync/docs/RUNNING_RU.md) | Дополнительный координатор логинов |
 | SocialNet | [Запуск](https://github.com/andrk774/socialnet/blob/master/docs/RUNNING_MODES_RU.md) | Отдельно / hybrid / ecosystem при наличии интеграции |

@@ -1,0 +1,438 @@
+import { sharedTracks } from "./shared.mjs";
+const share = sharedTracks();
+import http from "node:http";
+import { isIPv4 } from "node:net";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { randomBytes } from "node:crypto";
+import { WebSocketServer } from "ws";
+import { Flight, loadPhysics, stepSize } from "./app/physics.mjs";
+import { courses, presets, fmt } from "./app/course.mjs";
+import { scoreboard } from "./app/arena-scores.mjs";
+import { controllerHTML } from "./app/arena-pad.mjs";
+import {
+  formats,
+  validName,
+  validSticks,
+  canStart,
+  legIndex,
+  teams,
+  place,
+} from "./app/arena-rules.mjs";
+
+const host = process.env.FPV_HOST || "127.0.0.1",
+  port = Number(process.env.FPV_PORT || 8791);
+if (
+  !isIPv4(host) ||
+  !/^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(host)
+)
+  throw Error("Use a loopback or private local IPv4 address of one interface");
+const source = typeof __dirname === "string" ? __dirname : "dist";
+const page = readFileSync(resolve(source, "fpv.html"), "utf8").replace(
+  "<script>",
+  "<script>window.mangoRace=true;",
+);
+const scores = scoreboard(
+  resolve(process.env.FPV_SCORES || "mango-scores.json"),
+);
+const rooms = new Map(),
+  pairings = new Map();
+const assets = new Map();
+for (const [file, mime] of Object.entries({
+  "fpv.webmanifest": "application/manifest+json",
+  "fpv-sw.js": "text/javascript",
+  "icon-192.png": "image/png",
+  "icon-512.png": "image/png",
+  "version.json": "application/json",
+})) {
+  const path = resolve(source, file);
+  if (existsSync(path)) assets.set("/" + file, [mime, readFileSync(path)]);
+}
+const allowed = (req) => req.headers.host === host + ":" + port;
+const server = http.createServer((req, res) => {
+  function serve(mime, data) {
+    res.writeHead(200, {
+      "Content-Type": mime,
+      "Cache-Control": "no-store",
+      "X-Frame-Options": "DENY",
+      "X-Content-Type-Options": "nosniff",
+      "Cross-Origin-Resource-Policy": "same-origin",
+      "Referrer-Policy": "no-referrer",
+    });
+    res.end(data);
+  }
+  if (allowed(req) && req.url.startsWith("/tracks.json"))
+    return share(req, res, serve);
+  if (allowed(req) && req.method === "GET") {
+    if (req.url === "/") return serve("text/html; charset=utf-8", page);
+    if (req.url === "/pad")
+      return serve("text/html; charset=utf-8", controllerHTML);
+    if (assets.has(req.url)) return serve(...assets.get(req.url));
+    if (req.url === "/rooms.json") {
+      const list = [...rooms.values()]
+        .filter((r) => !r.done)
+        .map((r) => ({
+          code: r.code,
+          track: r.track,
+          format: r.format,
+          phase: r.phase,
+          locked: !!r.password,
+          pilots: pilots(r).length,
+          viewers: r.group.filter((p) => p.viewer).length,
+        }));
+      return serve("application/json", JSON.stringify(list));
+    }
+    if (req.url === "/scores.json")
+      return serve("application/json", JSON.stringify(scores.public()));
+  }
+  res.writeHead(404);
+  res.end();
+});
+const wss = new WebSocketServer({
+  server,
+  path: "/race",
+  maxPayload: 512,
+  perMessageDeflate: false,
+  verifyClient: ({ req, origin }) =>
+    allowed(req) && origin === "http://" + req.headers.host,
+});
+
+const zero = [0, 0, 0, 0],
+  grace = 20000;
+const random = (bytes) => randomBytes(bytes).toString("hex").toUpperCase();
+function codeFor(map, bytes) {
+  let code;
+  do {
+    code = random(bytes);
+  } while (map.has(code));
+  return code;
+}
+const pilots = (room) => room.group.filter((p) => !p.viewer);
+function send(p, data) {
+  if (p.ws.readyState === 1 && p.ws.bufferedAmount < 40000)
+    p.ws.send(JSON.stringify(data));
+}
+function lobby(room, only) {
+  const players = pilots(room).map(({ id, name, until }) => ({
+    id,
+    name,
+    away: !!until,
+  }));
+  for (const p of only ? [only] : room.group)
+    send(p, {
+      type: "lobby",
+      you: p.id,
+      token: p.token,
+      viewer: p.viewer,
+      code: room.code,
+      owner: players[0]?.id,
+      track: room.track,
+      format: room.format,
+      locked: !!room.password,
+      phase: room.phase,
+      players,
+      viewers: room.group.length - players.length,
+    });
+}
+function announce(room, p) {
+  send(p, {
+    type: "start",
+    phase: room.phase,
+    qualifiers: room.qualifiers,
+    finalists: room.finalists,
+    delay: room.start - performance.now(),
+  });
+}
+function start(room, racers, phase) {
+  room.phase = phase;
+  room.start = performance.now() + (phase === "final" ? 8000 : 3000);
+  room.next = room.start;
+  room.last = 0;
+  const relay = phase === "relay";
+  const crews = relay
+    ? teams.map((_, i) => racers.filter((p, k) => k % 2 === i))
+    : racers.map((p) => [p]);
+  room.entries = crews.map((crew, i) => ({
+    crew,
+    id: crew[0].id,
+    name: relay ? teams[i] : crew[0].name,
+    flight: new Flight(courses[room.track], presets[0]),
+  }));
+  for (const p of room.group) {
+    p.sticks = zero;
+    announce(room, p);
+  }
+}
+function free(room) {
+  for (const e of room.entries || []) e.flight.dispose();
+  room.entries = null;
+}
+function dispose(room) {
+  rooms.delete(room.code);
+  free(room);
+  for (const p of room.group) {
+    p.room = null;
+    p.ws.close();
+  }
+}
+function leave(p) {
+  const room = p.room;
+  if (!room) return;
+  p.room = null;
+  room.group = room.group.filter((q) => q !== p);
+  if (!room.start) {
+    if (!pilots(room).length) dispose(room);
+    else lobby(room);
+  } else if (!room.group.length) dispose(room);
+}
+function driver(entry) {
+  const { flight: f, crew } = entry;
+  return crew[legIndex(f.index, f.gates.length, crew.length)];
+}
+function snapshot(e) {
+  return {
+    id: e.id,
+    name: e.name,
+    names: e.crew.map((p) => p.name),
+    ids: e.crew.map((p) => p.id),
+    driver: driver(e).id,
+    pose: e.flight.pose(),
+    time: e.flight.t,
+    end: e.flight.end,
+  };
+}
+function complete(room, players, now) {
+  players.sort(place);
+  scores.record(room.track, players, room.format === "relay");
+  free(room);
+  if (room.phase === "qualification") {
+    const finalists = players
+      .map((result) => room.group.find((p) => p.id === result.id))
+      .filter(Boolean)
+      .slice(0, 2);
+    if (finalists.length === 2) {
+      room.qualifiers = players;
+      room.finalists = finalists.map((p) => p.name);
+      return start(room, finalists, "final");
+    }
+  }
+  if (room.qualifiers) {
+    for (const q of room.qualifiers)
+      if (!players.some((p) => p.id === q.id)) {
+        players.push({
+          ...q,
+          end: "Квалификация · " + (q.end === "finish" ? fmt(q.time) : q.end),
+        });
+      }
+  }
+  room.done = { type: "results", players };
+  room.expiry = now + grace;
+  for (const p of room.group) send(p, room.done);
+}
+function simulate(room, now) {
+  if (room.done) {
+    if (now >= room.expiry) dispose(room);
+    return;
+  }
+  for (const p of room.group) if (p.until && now >= p.until) leave(p);
+  if (!room.start || !room.entries) {
+    if (now - room.created > 900000) dispose(room);
+    return;
+  }
+  while (room.next <= now) {
+    for (const e of room.entries) {
+      if (e.flight.end) continue;
+      const p = driver(e);
+      if (!p.room) e.flight.end = "Отключение";
+      else e.flight.step(p.until || now - p.seen > 500 ? zero : p.sticks);
+    }
+    room.next += stepSize * 1000;
+  }
+  if (now - room.last < 32) return;
+  room.last = now;
+  const players = room.entries.map(snapshot);
+  for (const p of room.group)
+    send(p, { type: "state", players, delay: room.start - now });
+  if (players.every((p) => p.end)) complete(room, players, now);
+}
+
+wss.on("connection", (ws) => {
+  ws.on("error", () => ws.terminate());
+  if (wss.clients.size > 48) return ws.close();
+  let p = { ws, id: random(6), sticks: zero, seen: 0 };
+  const idle = setTimeout(() => {
+    if (!p.room && !p.partner) ws.close();
+  }, 120000);
+  let since = performance.now(),
+    count = 0;
+  function fail(message) {
+    send(p, { type: "error", message });
+    ws.close();
+  }
+  ws.alive = true;
+  ws.on("pong", () => {
+    ws.alive = true;
+  });
+  ws.on("close", () => {
+    clearTimeout(idle);
+    if (p.ws !== ws) return;
+    if (p.pairCode && pairings.get(p.pairCode) === p)
+      pairings.delete(p.pairCode);
+    if (p.partner) p.partner.ws.close();
+    if (!p.room) return;
+    p.sticks = zero;
+    p.until = performance.now() + grace;
+    if (!p.room.start) lobby(p.room);
+  });
+  ws.on("message", (payload, binary) => {
+    const now = performance.now();
+    if (p.ws !== ws || ws.readyState !== 1) return;
+    if (now - since >= 1000) {
+      since = now;
+      count = 0;
+    }
+    if (++count > 100 || binary) return ws.close();
+    let m;
+    try {
+      m = JSON.parse(payload);
+    } catch {
+      return ws.close();
+    }
+    if (!m || typeof m !== "object") return ws.close();
+    if (p.partner || p.pairCode) {
+      if (p.pad && m.type === "input" && validSticks(m.sticks))
+        send(p.partner, { type: "input", sticks: m.sticks });
+      return;
+    }
+    if (!p.room) {
+      if (m.type === "receiver") {
+        p.pairCode = codeFor(pairings, 4);
+        pairings.set(p.pairCode, p);
+        return send(p, { type: "pair", code: p.pairCode });
+      }
+      if (m.type === "pad") {
+        const receiver = pairings.get(m.code);
+        if (!receiver || receiver.ws.readyState !== 1)
+          return fail("Код недоступен. Создайте новый.");
+        pairings.delete(m.code);
+        p.pad = true;
+        p.partner = receiver;
+        receiver.partner = p;
+        send(receiver, { type: "paired" });
+        return send(p, { type: "paired" });
+      }
+      if (m.type === "resume") {
+        const room = rooms.get(m.code),
+          old = room?.group.find((q) => q.token === m.token);
+        if (
+          !old ||
+          typeof m.token !== "string" ||
+          (old.until && now >= old.until)
+        )
+          return fail("Сеанс истёк. Подключитесь к комнате заново.");
+        const previous = old.ws;
+        p = old;
+        p.ws = ws;
+        p.until = 0;
+        p.sticks = zero;
+        previous.close(4001, "Resumed in another connection");
+        if (room.done) return send(p, room.done);
+        lobby(room, room.start ? p : null);
+        if (room.start) announce(room, p);
+        return;
+      }
+      if (!["create", "join", "watch"].includes(m.type) || !validName(m.name))
+        return fail("Проверьте имя");
+      p.name = m.name.trim();
+      p.viewer = m.type === "watch";
+      const password = m.password ?? "";
+      if (typeof password !== "string" || password.length > 32)
+        return fail("Допустимо до 32 символов пароля");
+      if (m.type === "create") {
+        if (rooms.size >= 48) return fail("Все комнаты заняты");
+        if (!Number.isInteger(m.track) || !courses[m.track])
+          return fail("Нет такой трассы");
+        const format = m.format ?? "race";
+        if (typeof format !== "string" || !Object.hasOwn(formats, format))
+          return fail("Нет такого формата");
+        const code = codeFor(rooms, 3);
+        p.room = {
+          track: m.track,
+          code,
+          created: now,
+          group: [],
+          password,
+          format,
+        };
+        rooms.set(code, p.room);
+      } else {
+        const room = rooms.get(m.code);
+        if (
+          !room ||
+          room.done ||
+          room.group.length >= 16 ||
+          (!p.viewer && (room.start || pilots(room).length >= 6))
+        )
+          return fail("Комната недоступна. Попробуйте войти зрителем.");
+        if (room.password !== password) return fail("Проверьте пароль комнаты");
+        if (
+          !p.viewer &&
+          pilots(room).some(
+            (q) =>
+              q.name.normalize().toLowerCase() ===
+              p.name.normalize().toLowerCase(),
+          )
+        )
+          return fail("Выберите другое имя. Этот пилот уже в комнате.");
+        p.room = room;
+      }
+      p.token = random(16);
+      p.room.group.push(p);
+      lobby(p.room, p.room.start ? p : null);
+      if (p.room.start) announce(p.room, p);
+      return;
+    }
+    const r = p.room;
+    if (m.type === "leave") {
+      leave(p);
+      return ws.close();
+    }
+    if (p.viewer || r.done) return;
+    if (m.type === "start" && !r.start) {
+      const list = pilots(r);
+      if (
+        list[0] === p &&
+        canStart(r.format, list.length) &&
+        list.every((q) => !q.until)
+      )
+        start(r, list, r.format === "tournament" ? "qualification" : r.format);
+    }
+    if (
+      m.type === "input" &&
+      r.start &&
+      validSticks(m.sticks) &&
+      r.entries.some((e) => driver(e) === p)
+    ) {
+      p.sticks = m.sticks;
+      p.seen = now;
+    }
+  });
+});
+loadPhysics().then(() => {
+  setInterval(() => {
+    const now = performance.now();
+    for (const room of rooms.values()) simulate(room, now);
+  }, 8);
+  setInterval(() => {
+    for (const ws of wss.clients) {
+      if (!ws.alive) ws.terminate();
+      else {
+        ws.alive = false;
+        ws.ping();
+      }
+    }
+  }, 5000);
+  server.listen(port, host, () =>
+    console.log(`Mango FPV http://${host}:${port}/`),
+  );
+});

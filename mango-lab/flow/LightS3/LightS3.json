@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "board": "s3",
+  "rules": [
+    {
+      "source": "button",
+      "input": 16,
+      "op": "follow",
+      "output": 17,
+      "value": 1000
+    }
+  ]
+}

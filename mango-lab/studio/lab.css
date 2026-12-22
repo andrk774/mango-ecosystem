@@ -1,0 +1,685 @@
+:root {
+  --card: #fff;
+  --dot: #cbd7d5;
+  --chip: #eff4f3;
+}
+:root.night {
+  color-scheme: dark;
+  --card: #182e39;
+  --paper: #0e202a;
+  --ink: #f1f5f4;
+  --muted: #adc2ca;
+  --line: #354e58;
+  --teal: #71ecc2;
+  --pale: #163f39;
+  --dot: #374950;
+  --chip: #28414b;
+}
+[hidden] {
+  display: none !important;
+}
+.bar {
+  gap: 20px;
+  padding-inline: max(3%, calc((100% - 1240px) / 2));
+}
+nav button {
+  padding: 10px;
+  gap: 6px;
+}
+nav {
+  overflow: auto;
+  scrollbar-width: none;
+}
+#prefs,
+.wrap,
+.rail,
+.seg,
+.cap,
+.floating,
+.circuit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#prefs button {
+  color: #d9e9e6;
+  background: #1e3b48;
+  padding: 8px;
+  border: 0;
+  min-height: 34px;
+  font-size: 12px;
+}
+#profile {
+  max-width: 104px;
+  overflow: hidden;
+}
+.wrap,
+.rail {
+  flex-wrap: wrap;
+}
+.wrap {
+  margin-block: 12px;
+}
+main,
+footer {
+  width: min(1240px, 94%);
+}
+.actions {
+  flex-wrap: wrap;
+}
+.hero {
+  margin: 26px 0 21px;
+}
+.hero p {
+  font-size: 14px;
+  max-width: 540px;
+}
+dialog {
+  background: var(--card);
+  width: 620px;
+  max-width: 94vw;
+  max-height: 90dvh;
+}
+dialog h3,
+dialog input {
+  margin-top: 14px;
+}
+dialog input {
+  max-width: 100%;
+}
+.bench,
+.tile {
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: 0 5px 12px #122c3906;
+  background: var(--card);
+  overflow: hidden;
+}
+.rail {
+  padding: 12px 16px;
+  font-size: 13px;
+}
+.bench button,
+.tile button,
+dialog button,
+.actions button {
+  font-size: 13px;
+  padding: 9px 13px;
+  min-height: 38px;
+}
+.bench input,
+.bench select,
+.tile select,
+.tile input {
+  font-size: 14px;
+  padding: 8px 10px;
+  max-width: 100%;
+}
+#projectName {
+  font-weight: 680;
+  max-width: min(220px, 68%);
+  border-color: transparent;
+  background: var(--paper);
+}
+.spacer {
+  flex: 1;
+}
+.seg,
+.floating {
+  background: var(--paper);
+  gap: 2px;
+  border-radius: 12px;
+  padding: 4px;
+}
+.seg button,
+.floating button {
+  border: none;
+  background: none;
+  color: var(--muted);
+}
+.seg .on {
+  background: var(--card);
+  box-shadow: 0 1px 3px #122c3922;
+  color: var(--teal);
+}
+.desk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 276px;
+  border-block: 1px solid var(--line);
+}
+#viewport {
+  position: relative;
+  min-width: 0;
+  min-height: 464px;
+  overflow: hidden;
+  background: var(--paper);
+}
+#space,
+.hintline,
+.floating,
+#world,
+#wires,
+.brick,
+.brick button {
+  position: absolute;
+}
+#space {
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  background-image: radial-gradient(var(--dot) 1.15px, transparent 1.2px);
+  background-size: 19px 19px;
+}
+#world {
+  transform-origin: 0 0;
+}
+#wires {
+  overflow: visible;
+  width: 1px;
+  height: 1px;
+  fill: none;
+  stroke: #719594;
+  stroke-width: 3;
+}
+#wires .hit {
+  stroke: transparent;
+  stroke-width: 17;
+  cursor: crosshair;
+}
+#wires .hit:hover {
+  stroke: #fa725b80;
+  stroke-width: 7;
+}
+#wires .lit {
+  stroke: #14b783;
+  stroke-dasharray: 9 5;
+  animation: signal 0.85s linear infinite;
+}
+@keyframes signal {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+.tone0 {
+  --color: #087f70;
+  --tint: #ddf7f1;
+}
+.tone1 {
+  --color: #7148c8;
+  --tint: #ede9ff;
+}
+.tone2 {
+  --color: #ae5810;
+  --tint: #fff0d8;
+}
+.brick {
+  width: 196px;
+  height: 124px;
+  padding: 16px;
+  border-radius: 17px;
+  background: var(--card);
+  box-shadow:
+    0 5px 13px #24485b12,
+    0 0 0 1px var(--line);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  cursor: move;
+}
+.brick.chosen {
+  outline: 2px solid var(--color);
+  outline-offset: 3px;
+}
+.brick > div {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  font-weight: 650;
+  font-size: 12px;
+  color: var(--muted);
+}
+.brick small,
+.brick output {
+  margin-left: auto;
+  font: 12px monospace;
+}
+.brick > div:first-child {
+  color: var(--color);
+}
+.brick > div:first-child svg,
+.shelf i,
+.wrap [data-add] svg {
+  border-radius: 8px;
+  padding: 4px;
+  background: var(--tint);
+  color: var(--color);
+  width: 27px;
+  height: 27px;
+}
+.brick output {
+  padding: 4px 9px;
+  background: var(--chip);
+  border-radius: 6px;
+}
+.brick output.lit {
+  background: #9bf8d8;
+  color: #143833;
+}
+.brick .socket {
+  padding: 0;
+  width: 20px;
+  height: 20px;
+  top: 62px;
+  min-height: 0;
+  border: 4px solid var(--card);
+  box-shadow: 0 0 0 1px var(--color);
+  background: var(--color);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+.socket.in {
+  left: 0;
+}
+.socket.out {
+  left: 100%;
+}
+.socket.ready {
+  box-shadow: 0 0 0 6px #feb64588;
+}
+.floating {
+  bottom: 16px;
+  left: 15px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-shadow: 0 4px 8px #1635510d;
+}
+.hintline {
+  pointer-events: none;
+  left: 16px;
+  top: 14px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--card);
+  max-width: 91%;
+  font-size: 12px;
+  color: var(--muted);
+}
+#inspect {
+  padding: 18px;
+  border-left: 1px solid var(--line);
+  font-size: 14px;
+  overflow: auto;
+  max-height: 65vh;
+}
+#inspect > select {
+  width: 100%;
+}
+#inspect p,
+.tile p,
+.wiring p {
+  font-size: 13px;
+}
+.cap {
+  margin-bottom: 12px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+.cap:not(:first-child) {
+  margin-top: 20px;
+  border-top: 1px solid var(--line);
+  padding-top: 17px;
+}
+#inspect .wrap {
+  justify-content: space-between;
+}
+#inspect label,
+.tile label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-block: 7px;
+}
+#inspect label input {
+  width: 46%;
+}
+.trial {
+  background: var(--pale);
+  color: var(--teal);
+  width: 100%;
+  margin: 3px 0;
+  border: 1px solid var(--line);
+}
+#status {
+  color: var(--teal);
+}
+#status.bad {
+  color: #da6740;
+}
+#counts {
+  font: 13px monospace;
+  color: var(--muted);
+}
+.wiring {
+  padding: 22px;
+  max-height: 65vh;
+  overflow: auto;
+}
+.wiring .pcb {
+  max-width: 240px;
+  display: block;
+  margin: auto;
+}
+.circuit {
+  gap: 0;
+  margin-top: 9px;
+}
+.circuit i {
+  flex: 1;
+  min-width: 10px;
+  height: 3px;
+  background: var(--color);
+}
+.circuit b,
+.circuit strong {
+  padding: 8px;
+  background: var(--navy);
+  color: white;
+  border-radius: 7px;
+  font-family: monospace;
+  font-size: 14px;
+}
+.circuit strong {
+  width: 45%;
+  background: var(--tint);
+  color: var(--color);
+}
+.editor {
+  position: relative;
+  height: 440px;
+  background: #102632;
+}
+.editor textarea,
+.editor pre {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  white-space: pre;
+  overflow: auto;
+  resize: none;
+  border: none;
+  background: transparent;
+  color: white;
+  font: 14px/1.55 monospace;
+  padding: 14px;
+  border-radius: 0;
+}
+.editor textarea {
+  color: transparent;
+  caret-color: white;
+  outline: none;
+}
+.editor textarea::selection {
+  background: #4373aa77;
+}
+.shelf,
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+.shelf > div {
+  position: relative;
+}
+.shelf [data-open] {
+  width: 100%;
+  flex-direction: column;
+  padding: 16px;
+  overflow-wrap: anywhere;
+  background: var(--paper);
+}
+.shelf [data-erase] {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  border: 0;
+  background: none;
+}
+.shelf i {
+  display: inline-flex;
+  margin: 1px;
+}
+.tile {
+  padding: 18px;
+  min-width: 0;
+}
+.tile canvas,
+.tile video,
+dialog canvas {
+  max-width: 100%;
+  border-radius: 12px;
+}
+.tile h3 {
+  font-size: 18px;
+  letter-spacing: -0.4px;
+}
+.tile p + button {
+  margin-top: 16px;
+}
+.tile input {
+  max-width: 65%;
+}
+.night
+  :is(
+    .workspace,
+    .info,
+    .node,
+    .step,
+    .flow,
+    .tools,
+    .docgrid > div,
+    input,
+    select,
+    dialog,
+    button:not(
+        .accent,
+        .primary,
+        .on,
+        .socket,
+        .trial,
+        .go,
+        .active,
+        .selected,
+        .quiet
+      )
+  ) {
+  background-color: var(--card);
+  color: var(--ink);
+  border-color: var(--line);
+}
+.night nav button:not(.selected) {
+  background: none;
+}
+.night .brick > div:first-child,
+.night .quiet,
+.night h1 span,
+.night .button:not(.accent) {
+  color: var(--ink);
+}
+.night .accent,
+.night .go {
+  color: #152d36;
+}
+.night .primary {
+  background: #116653;
+  color: #fff;
+}
+.night .chip,
+.night .tag {
+  background: var(--chip);
+  color: var(--ink);
+}
+@media (max-width: 1150px) {
+  .bar {
+    height: auto;
+    flex-wrap: wrap;
+    padding-block: 10px;
+    gap: 6px;
+  }
+  .logo {
+    flex: 1;
+  }
+  nav {
+    order: 3;
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 800px) {
+  .desk {
+    display: block;
+  }
+  #inspect {
+    border-left: none;
+    border-top: 1px solid var(--line);
+    max-height: none;
+  }
+  #viewport {
+    min-height: 360px;
+  }
+  #space {
+    min-height: 360px;
+  }
+  .rail {
+    padding: 10px;
+    gap: 6px;
+  }
+  .seg {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .seg button {
+    padding: 7px 5px;
+  }
+  .seg svg {
+    display: none;
+  }
+  .bench .rail button {
+    padding: 7px;
+    font-size: 12px;
+  }
+  .bar {
+    padding-inline: 3%;
+  }
+  .logo {
+    font-size: 19px;
+  }
+  .logo svg {
+    width: 29px;
+    margin-right: 3px;
+  }
+  #prefs {
+    gap: 3px;
+  }
+  #prefs button {
+    padding: 6px;
+  }
+  #profile {
+    max-width: 60px;
+  }
+  #counts {
+    font-size: 11px;
+  }
+  .actions {
+    gap: 5px;
+  }
+  .actions button {
+    padding: 8px;
+  }
+  .hero {
+    gap: 12px;
+  }
+  .wiring {
+    padding: 12px;
+  }
+  .brick .socket {
+    width: 27px;
+    height: 27px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #wires .lit {
+    animation: none;
+  }
+}
+#maze {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  margin-top: 14px;
+  max-width: 355px;
+}
+#maze button {
+  padding: 0;
+  aspect-ratio: 1;
+  min-height: 0;
+  color: #dd7222;
+  font-size: 22px;
+  background: var(--chip);
+}
+#maze button.wall {
+  background: #26455d;
+  opacity: 1;
+}
+#maze button.piece {
+  background: #ffae35;
+  color: #113546;
+  opacity: 1;
+}
+@media (max-width: 640px) {
+  .bar nav {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-flow: row;
+    grid-template-rows: auto auto;
+    width: 100%;
+  }
+  .bar nav button {
+    display: flex;
+    flex-direction: row;
+    font-size: 12px;
+    min-height: 35px;
+    gap: 4px;
+    padding: 5px;
+  }
+  .bar nav svg {
+    width: 15px;
+    height: 15px;
+  }
+  .bench #projectName {
+    max-width: calc(100% - 140px);
+  }
+  #viewport:has(#space),
+  #space {
+    min-height: 520px;
+  }
+  #counts {
+    display: none;
+  }
+  #status {
+    max-width: 55%;
+  }
+  #space .brick {
+    font-size: 17px;
+  }
+  #scene canvas {
+    height: auto !important;
+  }
+}

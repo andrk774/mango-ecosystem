@@ -1,0 +1,423 @@
+#pragma once
+static const char SCREEN[] = R"page(<!doctype html>
+<html lang="ru">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>Mango / RC</title
+  ><style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0 auto;
+      max-width: 600px;
+      background: #111b2a;
+      color: #ecf4ff;
+      font: 16px system-ui;
+      padding: 16px;
+    }
+    b {
+      color: #ffbc57;
+    }
+    header,
+    footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    header {
+      margin: 6px 0 16px;
+    }
+    header span {
+      font-size: 13px;
+      color: #86e3c2;
+    }
+    img {
+      display: block;
+      object-fit: contain;
+      width: 100%;
+      max-height: 44vh;
+      aspect-ratio: 4/3;
+      border: 1px solid #41506a;
+      border-radius: 18px;
+      background: #08101e;
+    }
+    p {
+      font-size: 14px;
+      color: #c3d4e9;
+      min-height: 2.5em;
+    }
+    button,
+    #pad {
+      background: #24374b;
+      color: white;
+      border: 1px solid #526379;
+      border-radius: 15px;
+      padding: 16px 10px;
+      font: inherit;
+      flex: 1;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    button:active,
+    .on {
+      color: #152333;
+      background: #ffbc57;
+    }
+    #pad {
+      text-align: center;
+      line-height: 78px;
+      margin-bottom: 8px;
+      touch-action: none;
+    }
+    #drive {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 7px;
+    }
+    #drive button {
+      font-size: 22px;
+      padding: 20px 4px;
+    }
+    #stop {
+      color: #ffb7ae;
+      border-color: #c65a5b;
+    }
+    #stop:active {
+      color: black;
+    }
+    input {
+      margin: 10px 0;
+      background: #101927;
+      color: white;
+      border: 1px solid #526379;
+      border-radius: 12px;
+      padding: 14px;
+      font: inherit;
+      width: 100%;
+    }
+    small {
+      display: block;
+      margin-top: 16px;
+      color: #a2b7cd;
+    }
+    a {
+      color: #fbd298;
+    }
+    #letters {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      gap: 3px;
+      margin-top: 8px;
+    }
+    #letters button {
+      padding: 10px 1px;
+    }
+    #stick {
+      margin: 12px auto;
+      touch-action: none;
+      display: block;
+      width: 140px;
+      height: 140px;
+      border-radius: 50%;
+      background: radial-gradient(#4e9e92 0 15%, #25495b 16% 55%, #132333 56%);
+    }
+    #stick[hidden] {
+      display: none;
+    }
+    #frameBox {
+      overflow: auto;
+    }
+    select {
+      padding: 6px;
+      border-radius: 6px;
+    }
+  </style>
+  <header>
+    <strong><b>●</b> Mango RC</strong
+    ><span id="status">Ожидание камеры</span>
+  </header>
+  <div id="frameBox"><img id="view" alt="Камера" /></div>
+  <footer>
+    <small id="delay"></small
+    ><select id="quality" aria-label="Качество JPEG">
+      <option value="1">Эконом</option>
+      <option selected value="2">Обычно</option>
+      <option value="3">Чётче</option></select
+    ><button id="zoom">1×</button>
+  </footer>
+  <p id="note"></p>
+  <div id="drive" hidden>
+    <i></i><button data-op="F">↑</button><i></i><button data-op="L">←</button
+    ><button id="stop">Стоп</button><button data-op="R">→</button><i></i
+    ><button data-op="B">↓</button>
+  </div>
+  <button id="stick" hidden>Джойстик</button>
+  <section id="keyboard" hidden>
+    <div id="pad">Сенсорная панель</div>
+    <footer>
+      <button data-c="left">Левая</button><button data-c="right">Правая</button
+      ><button data-c="scrollup">↑</button
+      ><button data-c="scrolldown">↓</button>
+    </footer>
+    <input
+      id="type"
+      placeholder="Ввод с клавиатуры · EN"
+      autocorrect="off"
+      autocapitalize="off"
+      autocomplete="off"
+    />
+    <footer>
+      <button data-c="k,8">Стереть</button><button data-c="k,13">Enter</button>
+    </footer>
+    <button id="layout">EN</button>
+    <div id="letters"></div>
+  </section>
+  <small
+    >Сеанс истекает через 5 минут без команд · Локальная сеть ·
+    <a href="/">Обновить сеанс</a></small
+  >
+  <script>
+    const el = (x) => document.getElementById(x),
+      rc = "RC" === "RC",
+      headers = { "X-Mango": "__SESSION__" };
+    el("drive").style.display = rc ? "grid" : "none";
+    el("keyboard").hidden = rc;
+    const help = rc
+      ? "Удерживайте стрелку для движения. После 8 с отпустите её и нажмите заново."
+      : "Разрешите доступ переключателем на плате. Выберите на компьютере такую же раскладку, как на панели. Два пальца для прокрутки.";
+    el("note").textContent = help;
+    let stickId = null;
+    let seq = 0,
+      frame = -1e6,
+      url,
+      op = "",
+      held = 0,
+      active = false,
+      busy = false;
+    const fresh = () => performance.now() - frame < 950 && !document.hidden;
+    async function send(code) {
+      const abort = new AbortController(),
+        timer = setTimeout(() => abort.abort(), 340);
+      try {
+        return (
+          await fetch("/input", {
+            method: "POST",
+            headers,
+            signal: abort.signal,
+            body: ++seq + ":" + code,
+          })
+        ).ok;
+      } catch {
+        return false;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    function halt() {
+      stickId = null;
+      if (!op) return;
+      op = "";
+      active = false;
+      held++;
+      document.querySelectorAll(".on").forEach((b) => b.classList.remove("on"));
+      send("S");
+    }
+    async function camera() {
+      const ac = new AbortController(),
+        timer = setTimeout(() => ac.abort(), 1400);
+      try {
+        if (document.hidden) throw Error();
+        const begin = performance.now();
+        const r = await fetch("/frame", { headers, signal: ac.signal });
+        if (!r.ok) throw Error();
+        const data = await r.blob();
+        if (!data.size || data.type !== "image/jpeg") throw Error();
+        const next = URL.createObjectURL(data);
+        el("view").src = next;
+        if (url) URL.revokeObjectURL(url);
+        url = next;
+        await el("view").decode();
+        frame = performance.now();
+        el("delay").textContent = "JPEG " + Math.round(frame - begin) + " мс";
+        el("status").textContent = "Камера подключена";
+      } catch {
+        frame = -1e6;
+        halt();
+        el("view").removeAttribute("src");
+        el("status").textContent = rc
+          ? "Связь потеряна"
+          : "Проверьте доступ и сеанс";
+      } finally {
+        clearTimeout(timer);
+        setTimeout(camera, fresh() ? 65 : 700);
+      }
+    }
+    camera();
+    for (const b of document.querySelectorAll("[data-op]")) {
+      b.oncontextmenu = (e) => e.preventDefault();
+      b.onpointerdown = async (e) => {
+        if (!e.isPrimary || op || !fresh()) return;
+        b.setPointerCapture(e.pointerId);
+        op = b.dataset.op;
+        b.classList.add("on");
+        const n = ++held,
+          ok = await send("A");
+        if (held === n) {
+          if (ok) active = true;
+          else halt();
+        }
+      };
+      b.onlostpointercapture = b.onpointercancel = b.onpointerup = halt;
+    }
+    el("stop").onpointerdown = () => {
+      halt();
+      send("S");
+    };
+    window.addEventListener("blur", halt);
+    window.addEventListener("pagehide", halt);
+    document.addEventListener("visibilitychange", halt);
+    setInterval(async () => {
+      if (!fresh()) halt();
+      if (!active || busy) return;
+      const n = held;
+      busy = true;
+      const ok = await send(op);
+      busy = false;
+      if (!ok && n === held) halt();
+    }, 105);
+    let prev = 0;
+    async function key(code) {
+      if (!fresh() || busy || rc) return;
+      busy = true;
+      const ok = await send(code);
+      busy = false;
+      el("note").textContent = ok
+        ? help
+        : "Команда не подтверждена. Проверьте переключатель и обновите сеанс.";
+    }
+    for (const b of document.querySelectorAll("[data-c]"))
+      b.onclick = () => key(b.dataset.c);
+    const touches = new Map();
+    const pad = el("pad");
+    pad.onpointerdown = (e) => {
+      pad.setPointerCapture(e.pointerId);
+      touches.set(e.pointerId, [e.clientX, e.clientY]);
+    };
+    pad.onlostpointercapture =
+      pad.onpointerup =
+      pad.onpointercancel =
+        (e) => touches.delete(e.pointerId);
+    pad.onpointermove = (e) => {
+      if (!touches.has(e.pointerId) || performance.now() - prev < 40 || busy)
+        return;
+      const [x, y] = touches.get(e.pointerId),
+        dy = e.clientY - y;
+      const delta = (n) => Math.max(-75, Math.min(75, Math.round(2 * n)));
+      if (touches.size === 1)
+        key("m," + delta(e.clientX - x) + "," + delta(dy));
+      else if (Math.abs(dy) > 8) key(dy > 0 ? "scrolldown" : "scrollup");
+      else return;
+      touches.set(e.pointerId, [e.clientX, e.clientY]);
+      prev = performance.now();
+    };
+    const en = "qwertyuiop[]asdfghjkl;'zxcvbnm,./`",
+      ru = "йцукенгшщзхъфывапролджэячсмитьбю.ё";
+    let russian = false;
+    function keys() {
+      el("letters").replaceChildren();
+      el("layout").textContent = russian ? "RU" : "EN";
+      for (const c of (russian ? ru : en) + " ") {
+        const b = document.createElement("button");
+        b.textContent = c === " " ? "␣" : c;
+        b.onclick = () => type(c);
+        el("letters").append(b);
+      }
+    }
+    function type(c) {
+      if (russian && ru.includes(c)) c = en[ru.indexOf(c)];
+      if (/^[ -~]$/.test(c)) key("k," + c.charCodeAt(0));
+    }
+    el("layout").onclick = () => {
+      russian = !russian;
+      keys();
+    };
+    keys();
+    el("type").oninput = (e) => {
+      type(e.target.value);
+      e.target.value = "";
+    };
+    let mag = 1;
+    el("zoom").onclick = () => {
+      mag = mag === 3 ? 1 : mag + 1;
+      el("view").style.width = mag * 100 + "%";
+      el("view").style.maxHeight = mag * 44 + "vh";
+      el("frameBox").style.maxHeight = "44vh";
+      el("zoom").textContent = mag + "×";
+    };
+    el("quality").onchange = async (e) => {
+      halt();
+      if (!fresh() || !(await send("quality" + e.target.value)))
+        el("note").textContent = "Изменение качества не подтверждено";
+    };
+    const stick = el("stick");
+    stick.hidden = !rc;
+    function direction(e) {
+      const r = stick.getBoundingClientRect(),
+        dx = e.clientX - r.left - r.width / 2,
+        dy = e.clientY - r.top - r.height / 2;
+      if (Math.hypot(dx, dy) < 20) return "";
+      return Math.abs(dx) > Math.abs(dy)
+        ? dx > 0
+          ? "R"
+          : "L"
+        : dy > 0
+          ? "B"
+          : "F";
+    }
+
+    stick.onpointerdown = (e) => {
+      if (!e.isPrimary || op || !fresh() || !rc) return;
+      stickId = e.pointerId;
+      stick.setPointerCapture(stickId);
+      stick.onpointermove(e);
+    };
+    stick.onpointermove = async (e) => {
+      if (e.pointerId !== stickId || !fresh()) return;
+      const next = direction(e);
+      if (!next) {
+        if (op) halt();
+        return;
+      }
+      if (op) {
+        op = next;
+        return;
+      }
+      op = next;
+      const id = ++held,
+        ok = await send("A");
+      if (id === held) {
+        if (ok) active = true;
+        else halt();
+      }
+    };
+    stick.onlostpointercapture =
+      stick.onpointerup =
+      stick.onpointercancel =
+        () => {
+          stickId = null;
+          halt();
+        };
+    el("type").onkeydown = (e) => {
+      if (e.key === "Enter" || e.key === "Backspace") {
+        e.preventDefault();
+        key(e.key === "Enter" ? "k,13" : "k,8");
+      }
+    };
+  </script>
+</html>
+)page";

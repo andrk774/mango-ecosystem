@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="ru">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>Mango MQTT</title
+  ><style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: auto;
+      color: #112338;
+      background: #eff2f4;
+      max-width: 950px;
+      font: 16px system-ui;
+      padding: 24px;
+    }
+    header {
+      padding: 22px 0;
+      border-top: 6px solid #f58c25;
+    }
+    h1 {
+      margin: 0;
+      letter-spacing: -1px;
+    }
+    main {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr));
+      gap: 16px;
+    }
+    article {
+      border: 1px solid #d7e2e6;
+      background: white;
+      padding: 22px;
+      border-radius: 20px;
+      min-width: 0;
+    }
+    strong {
+      font-size: 21px;
+    }
+    i {
+      float: right;
+      font-style: normal;
+      color: #778593;
+    }
+    .ok {
+      color: #00795d;
+    }
+    pre {
+      max-height: 130px;
+      overflow: auto;
+      font: 14px monospace;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      background: #f1f7f6;
+      padding: 12px;
+      border-radius: 10px;
+    }
+    small {
+      display: block;
+      color: #546778;
+      margin: 14px 0 6px;
+    }
+    button {
+      margin: 8px 5px 0 0;
+      background: #173147;
+      color: white;
+      border: none;
+      padding: 10px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    button:disabled {
+      opacity: 0.45;
+    }
+    details {
+      background: #fff;
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 15px;
+    }
+    summary {
+      cursor: pointer;
+    }
+    input,
+    select {
+      max-width: 100%;
+      padding: 7px;
+    }
+    label {
+      display: block;
+      margin: 8px 0;
+      overflow-wrap: anywhere;
+    }
+    footer {
+      padding: 20px 0;
+      color: #405668;
+      font-size: 14px;
+    }
+    output {
+      display: block;
+      color: #8c4902;
+    }
+  </style>
+  <header>
+    <h1>Mango MQTT</h1>
+    <p id="count">Получение списка устройств…</p>
+    <output></output>
+  </header>
+  <details>
+    <summary>Группа и автоматизация</summary>
+    <p>
+      Выделите устройства. Каждая команда отправляется только подключённым
+      клиентам.
+    </p>
+    <div id="groups">
+      <button data-group="on">Включить группу</button
+      ><button data-group="off">Выключить группу</button
+      ><button data-group="ping">Проверить группу</button>
+    </div>
+    <p>
+      Правило действует до закрытия страницы. Учитываются новые значения
+      числового поля JSON после включения. Для срабатывания показатель должен
+      пересечь порог снизу вверх.
+    </p>
+    <select id="from"></select>
+    <input
+      id="field"
+      placeholder="temperature"
+      value="temperature"
+      maxlength="40"
+    />
+    ≥ <input id="threshold" type="number" value="27" style="width: 5em" /> →
+    <select id="to"></select>
+    <select id="op">
+      <option>off</option>
+      <option>on</option>
+      <option>ping</option>
+    </select>
+    <button id="automate">Включить правило</button><small id="rule"></small>
+  </details>
+  <main></main>
+
+  <footer>
+    Данные обновляются раз в 2 секунды. Время показывает получение сообщения
+    панелью, включая сохранённые сообщения после запуска. Команды не
+    сохраняются. Проверьте ответ устройства.
+  </footer>
+  <script>
+    const byId = (id) => document.getElementById(id);
+    const hist = new Map();
+    let rule = null;
+    byId("automate").onclick = () => {
+      if (rule) rule = null;
+      else {
+        const source = byId("from").value,
+          target = byId("to").value,
+          field = byId("field").value,
+          level = byId("threshold").valueAsNumber,
+          value = byId("op").value;
+        if (!source || !target || !field || !Number.isFinite(level)) return;
+        rule = { source, target, field, level, value, below: false };
+      }
+      for (const id of ["from", "to", "field", "threshold", "op"])
+        byId(id).disabled = !!rule;
+      byId("automate").textContent = rule
+        ? "Остановить правило"
+        : "Включить правило";
+      byId("rule").textContent = rule
+        ? "Ожидание значения ниже порога"
+        : "Выключено";
+    };
+    document.querySelectorAll("[data-group]").forEach(
+      (b) =>
+        (b.onclick = async () => {
+          const ids = [...cards]
+            .filter(
+              ([id, el]) =>
+                el.querySelector("input").checked &&
+                !el.querySelector("button").disabled,
+            )
+            .map(([id]) => id);
+          if (!ids.length) {
+            statusBar.textContent = "Выберите устройства в сети";
+            return;
+          }
+          if (
+            b.dataset.group !== "ping" &&
+            !confirm(ids.join(", ") + " → " + b.dataset.group + "?")
+          )
+            return;
+          let accepted = 0;
+          for (const id of ids)
+            if (await action(id, b.dataset.group)) accepted++;
+          statusBar.textContent =
+            "Брокер принял " + accepted + " из " + ids.length;
+        }),
+    );
+    function update(d, el) {
+      const h = hist.get(d.ID);
+      if (!d.Online) {
+        if (rule?.source === d.ID) rule.below = false;
+        return;
+      }
+      if (h.stamp === d.Sample || !d.Sample) return;
+      h.stamp = d.Sample;
+      let obj;
+      try {
+        obj = JSON.parse(d.Telemetry);
+      } catch {
+        return;
+      }
+      if (!obj || typeof obj !== "object") return;
+      const valid = Object.entries(obj).filter(([, v]) => Number.isFinite(v));
+      if (
+        rule?.source === d.ID &&
+        Object.hasOwn(obj, rule.field) &&
+        Number.isFinite(obj[rule.field])
+      ) {
+        const low = obj[rule.field] < rule.level;
+        if (rule.below && !low) {
+          action(rule.target, rule.value);
+          byId("rule").textContent =
+            "Порог пересечён · " + new Date().toLocaleTimeString();
+        } else if (low) byId("rule").textContent = "Готово к срабатыванию";
+        rule.below = low;
+      }
+      if (!valid.length) return;
+      if (!h.field || !valid.some(([k]) => k === h.field)) {
+        h.field = valid[0][0];
+        h.points = [];
+      }
+      h.points.push(obj[h.field]);
+      if (h.points.length > 120) h.points.shift();
+      const plot = el.querySelector("canvas"),
+        ctx = plot.getContext("2d"),
+        lo = Math.min(...h.points),
+        hi = Math.max(...h.points);
+      plot.hidden = false;
+      el.querySelector("label span").textContent =
+        h.field + " · " + h.points.at(-1) + " (" + lo + "…" + hi + ")";
+      ctx.fillStyle = "#0f3340";
+      ctx.fillRect(0, 0, 400, 96);
+      ctx.strokeStyle = "#88efb9";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      h.points.forEach((v, i) =>
+        ctx.lineTo(
+          5 + (390 * i) / Math.max(h.points.length - 1, 1),
+          85 - ((v - lo) * 75) / (hi - lo || 1),
+        ),
+      );
+      ctx.stroke();
+      ctx.fillStyle = "#ffb842";
+      ctx.fillRect(
+        (h.points.length > 1 ? 395 : 5) - 3,
+        82 - ((h.points.at(-1) - lo) * 75) / (hi - lo || 1),
+        6,
+        6,
+      );
+    }
+    let cards = new Map();
+    const statusBar = document.querySelector("output");
+    async function action(ID, Value) {
+      try {
+        const r = await fetch("/command", {
+          method: "POST",
+          headers: { "X-Mango": "panel", "Content-Type": "application/json" },
+          body: JSON.stringify({ ID, Value }),
+        });
+        statusBar.textContent = r.ok
+          ? ID + " · брокер принял " + Value
+          : "Команда отклонена · " + r.status;
+        return r.ok;
+      } catch {
+        statusBar.textContent = "Нет соединения";
+      }
+    }
+    function draw(d) {
+      let el = cards.get(d.ID);
+      if (!el) {
+        el = document.createElement("article");
+        cards.set(d.ID, el);
+        el.innerHTML =
+          "<i></i><strong></strong><small>Состояние</small><pre></pre><small>Телеметрия</small><pre></pre><small></small>";
+        el.querySelector("strong").textContent = d.ID;
+        for (const [v, s] of Object.entries({
+          on: "Вкл",
+          off: "Выкл",
+          ping: "Проверить",
+        })) {
+          const b = document.createElement("button");
+          b.textContent = s;
+          b.onclick = () => action(d.ID, v);
+          el.append(b);
+        }
+        for (const key of ["from", "to"]) byId(key).add(new Option(d.ID, d.ID));
+        hist.set(d.ID, { points: [] });
+        el.insertAdjacentHTML(
+          "beforeend",
+          '<label><input type="checkbox"> Группа · <span></span></label><canvas hidden width="400" height="96" style="width:100%"></canvas>',
+        );
+        document.querySelector("main").append(el);
+      }
+      update(d, el);
+      el.querySelector("i").textContent = d.Online ? "● В сети" : "Отключено";
+      el.querySelector("i").className = d.Online ? "ok" : "";
+      el.querySelectorAll("pre")[0].textContent = d.State || "—";
+      el.querySelectorAll("pre")[1].textContent = d.Telemetry || "—";
+      el.querySelectorAll("small")[2].textContent = d.Received
+        ? new Date(d.Received).toLocaleString("ru")
+        : "Ожидание данных";
+      el.querySelectorAll("button").forEach((b) => (b.disabled = !d.Online));
+    }
+    async function refresh() {
+      try {
+        const r = await fetch("/api");
+        if (!r.ok) throw Error();
+        const rows = await r.json();
+        document.getElementById("count").textContent =
+          "Устройств в сети · " +
+          rows.filter((d) => d.Online).length +
+          " из " +
+          rows.length;
+        rows.forEach(draw);
+      } catch {
+        document.getElementById("count").textContent = "Сервер недоступен";
+        if (rule) rule.below = false;
+        document
+          .querySelectorAll("article button")
+          .forEach((b) => (b.disabled = true));
+      }
+      setTimeout(refresh, 2000);
+    }
+    refresh();
+  </script>
+</html>
