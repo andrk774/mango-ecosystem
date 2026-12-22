@@ -51,4 +51,7 @@ Mango <em>FPV</em></div>
 <dialog id="sheet"><div id="content"></div></dialog>
 <div role="status" id="notice" hidden></div>
 <div id="boot"><strong>Mango FPV</strong><span>Готовим полётную площадку…</span></div>
-<script>/*SCRIPT*/</script></body></html>
+<script>
+window.studioHost = window.frameElement?.workspace;
+if (window.studioHost) window.mangoRace = window.studioHost.arena;
+/*SCRIPT*/</script></body></html>

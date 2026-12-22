@@ -5,7 +5,7 @@ let upgrade = "",
   install;
 async function check() {
   if (
-    !/^https?:$/.test(location.protocol) ||
+    !/^https?:$/.test((window.studioHost?.location ?? location).protocol) ||
     location.hostname.endsWith("androidplatform.net")
   )
     return "Обновления доступны при запуске через сервер.";
@@ -32,6 +32,7 @@ export async function setupPortable() {
     install = e;
   });
   if (
+    !window.studioHost &&
     window.mangoRace &&
     "serviceWorker" in navigator &&
     window.isSecureContext
@@ -57,6 +58,42 @@ export function toolsMenu() {
  <div class="tiny">Оборудование</div><div class="rack"><button data-act="phone">Телефон-пульт</button><button data-act="telemetry">Экран ESP32</button><button data-act="timing">Таймер ESP32</button></div>
  <div class="tiny">Mango FPV · ${version} Preview</div><p id="version">Для установки запустите сервер гонок на 127.0.0.1 и выберите «Установить» в меню совместимого браузера.</p><div class="rack">${install ? '<button id="install">Установить</button>' : ""}<button id="updates">Проверить обновления</button></div>`,
   );
+  if (!window.studioHost) {
+    $("#version").insertAdjacentHTML(
+      "beforebegin",
+      '<button id="migrate">Экспорт в Mango Studio</button>',
+    );
+    $("#migrate").onclick = () => {
+      const fpv = {};
+      try {
+        for (const k of [
+          "custom",
+          "model",
+          "records",
+          "selected",
+          "controls",
+          "visual",
+          "coach",
+          "diploma",
+          "laps",
+          "nick",
+          "stage",
+          "school",
+        ]) {
+          const raw = localStorage.getItem("fpv1." + k);
+          if (raw !== null) fpv[k] = JSON.parse(raw);
+        }
+        download(
+          "Mango-FPV.json",
+          JSON.stringify({ format: "mango-studio", version: 1, lab: {}, fpv }),
+        );
+      } catch {
+        note("Не удалось прочитать сохранения");
+      }
+    };
+  } else
+    $("#version").textContent =
+      "Установка доступна через настройки Mango Studio.";
   if ($("#install"))
     $("#install").onclick = () => {
       install.prompt();

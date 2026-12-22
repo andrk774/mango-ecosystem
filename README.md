@@ -41,9 +41,9 @@ Mango ID объединяет вход в приложения. Портал п�
 
 *Снимки рабочего пространства сделаны в Chromium с демонстрационными пользователями и событиями.*
 
-## Mango Lab
+## Mango Studio
 
-**[Мастерская электроники и симулятор Mango FPV](mango-lab/README.md)** · 0.4.3 Preview. Откройте схему в Flow, соберите виртуальный дрон или пройдите [лётную школу](mango-lab/docs/FPV.md). Оба приложения работают локально без учётной записи.
+**[Mango Studio 0.5.0 Preview](mango-lab/README.md)** объединяет мастерскую электроники и симулятор Mango FPV. [Скачайте автономный HTML](mango-lab/Mango-Studio.html) через **Download raw file**. Соберите схему, настройте виртуальный дрон и пройдите [лётную школу](mango-lab/docs/FPV.md). Учётная запись не нужна.
 
 ### Лаборатория Android
 
@@ -63,7 +63,7 @@ Mango ID объединяет вход в приложения. Портал п�
 | Mango ID | [Запуск](mango-id/docs/RUNNING_RU.md) | Отдельный IdP или единый вход |
 | Mango Portal | [Запуск](mango-portal/docs/RUNNING_RU.md) | Требует OIDC + Redis |
 | Mango Docs | [Запуск](mango-docs/docs/RUNNING_RU.md) | Отдельный стенд или расширение CloudBox |
-| Mango Lab и FPV | [Запуск и сборка](mango-lab/README.md) · [Гонки](mango-lab/docs/ARENA.md) | Автономные HTML или локальный сервер |
+| Mango Studio | [Запуск и сборка](mango-lab/README.md) · [Гонки](mango-lab/docs/ARENA.md) | Один HTML или локальный сервер |
 | Android Lab | [Запуск](mango-android-lab/docs/RUNNING_RU.md) | Агент + защищённый Portal |
 | Identity Sync | [Запуск](mango-identity-sync/docs/RUNNING_RU.md) | Дополнительный координатор логинов |
 | SocialNet | [Запуск](https://github.com/andrk774/socialnet/blob/master/docs/RUNNING_MODES_RU.md) | Отдельно / hybrid / ecosystem при наличии интеграции |

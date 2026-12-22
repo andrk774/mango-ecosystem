@@ -123,7 +123,7 @@ function prefs() {
     route();
   });
   bind("#profile", () => {
-    const saved = read("profiles", []);
+    const saved = listProfiles();
     const list = Array.isArray(saved)
       ? saved.filter((s) => typeof s === "string" && s)
       : [];
@@ -134,6 +134,7 @@ function prefs() {
     );
     function activate(s) {
       profile = s;
+      project = readQuick();
       write("active", profile);
       dismiss();
       prefs();
@@ -150,6 +151,13 @@ function prefs() {
       }
     });
   });
+  if (!studioShell) {
+    qs("#prefs").insertAdjacentHTML(
+      "beforeend",
+      cmd("oldExport", "Download", "", tr("Копия для Studio", "Studio backup")),
+    );
+    bind("#oldExport", exportProfile);
+  } else decoratePrefs();
   bind("#find", () => {
     popup(
       tr("Поиск в мастерской", "Search workshop"),
@@ -158,7 +166,13 @@ function prefs() {
     const search = qs("#query");
     function filter() {
       const items = [
-        ...Object.keys(pages).map((n) => [n, () => (location.hash = n)]),
+        ...Object.keys(pages).map((n) => [
+          studioShell ? navLabel(n) + " · " + n : n,
+          () => (location.hash = n),
+        ]),
+        ...(studioShell
+          ? customRoutes().map((r, i) => [r.name, () => selectRoute(i)])
+          : []),
         ...tmpl.map(([seq, r, e], i) => [
           tr(r, e) + " · " + seq.join(" → "),
           () => openProject(Graph.make("dev", seq), tr(r, e)),
@@ -196,6 +210,7 @@ function setupLab() {
   prefs();
   if (
     location.protocol.startsWith("http") &&
+    document.querySelector('link[rel="manifest"]') &&
     ["/", "/index.html"].includes(location.pathname) &&
     "serviceWorker" in navigator
   )
@@ -267,7 +282,7 @@ function gallery() {
       }),
   );
 }
-function renderGraph() {
+function renderGraph(action) {
   const raw = read(localKey("draft"), null, {});
   let saved = readFlowProject(raw);
   if (raw && !saved) {
@@ -817,6 +832,7 @@ function renderGraph() {
   };
   drawBench();
   fit();
+  if (action === "usb" || action === "pins") qs("#" + action).click();
 }
 function spec(n, p) {
   const b = Graph.boards[p.board];

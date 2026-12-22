@@ -25,7 +25,7 @@ with sync_playwright() as pw:
     page.set_default_timeout(5600)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
-    page.goto("http://127.0.0.1:" + os.environ.get("MANGO_PORT", "8790") + "/")
+    page.goto("http://127.0.0.1:" + os.environ.get("MANGO_PORT", "8790") + "/#Flow")
     page.evaluate("navigator.serviceWorker.ready.then(()=>true)")
     click = page.click
     q = page.locator
@@ -102,12 +102,13 @@ with sync_playwright() as pw:
         assert f.value.path().stat().st_size == 4194304
     tab("Lab")
     page.screenshot(path=out / "Lab.png", full_page=True)
-    expect(q("#launchFPV")).to_have_attribute("href", "/fpv.html")
-    with page.context.expect_page() as opened:
-        click("#launchFPV")
-    sim = opened.value
-    expect(sim.locator("#fly")).to_be_enabled(timeout=20000)
-    sim.close()
+    expect(q("#launchFPV")).to_have_attribute("href", "#FPV")
+    click("#launchFPV")
+    expect(page.frame_locator("#flightFrame").locator("#fly")).to_be_enabled(
+        timeout=30000
+    )
+    page.go_back()
+    expect(q("#controllerTest")).to_be_visible()
     page.evaluate(
         """Object.defineProperty(navigator,"getGamepads",{value:()=>[{connected:true,mapping:"standard",id:"Test controller",axes:[.5,-.5,0,0],buttons:[{pressed:true}]}],configurable:true})"""
     )

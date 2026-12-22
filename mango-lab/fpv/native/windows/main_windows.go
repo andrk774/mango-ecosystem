@@ -13,7 +13,7 @@ import (
 
 // The build stages these resources alongside this source in a temporary directory.
 //
-//go:embed Mango-FPV.html
+//go:embed Mango-Studio.html
 var game []byte
 
 //go:embed Mango-Devices-LICENSES.txt
@@ -21,7 +21,7 @@ var notices []byte
 
 func alert(message string) {
 	body, _ := windows.UTF16PtrFromString(message)
-	caption, _ := windows.UTF16PtrFromString("Mango FPV")
+	caption, _ := windows.UTF16PtrFromString("Mango Studio")
 	windows.MessageBox(0, body, caption, windows.MB_ICONERROR)
 }
 
@@ -51,16 +51,16 @@ func main() {
 		return
 	}
 	if version, err := webviewloader.GetInstalledVersion(); version == "" || err != nil {
-		alert("Установите Microsoft Edge WebView2 Runtime x64 и запустите игру снова.")
+		alert("Установите Microsoft Edge WebView2 Runtime x64 и запустите студию снова.")
 		return
 	}
 	base, err := os.UserCacheDir()
 	dir := filepath.Join(base, "MangoFPV")
-	gamePath := filepath.Join(dir, "Mango-FPV.html")
+	gamePath := filepath.Join(dir, "Mango-Studio.html")
 	if err != nil || os.MkdirAll(dir, 0700) != nil ||
 		install(filepath.Join(dir, "LICENSES.txt"), notices) != nil ||
 		install(gamePath, game) != nil {
-		alert("Не удалось сохранить файлы игры. Проверьте свободное место и доступ к LocalAppData.")
+		alert("Не удалось сохранить файлы студии. Проверьте свободное место и доступ к LocalAppData.")
 		return
 	}
 	screen := windows.NewLazySystemDLL("user32.dll").NewProc("GetSystemMetrics")
@@ -70,13 +70,13 @@ func main() {
 		AutoFocus: true,
 		DataPath:  filepath.Join(dir, "WebView2"),
 		WindowOptions: webview.WindowOptions{
-			Title: "Mango FPV", Center: true, IconId: 2,
+			Title: "Mango Studio", Center: true, IconId: 2,
 			Width:  min(1440, uint(width)*9/10),
 			Height: min(900, uint(height)*9/10),
 		},
 	})
 	if w == nil {
-		alert("Не удалось создать окно игры. Проверьте Microsoft Edge WebView2 Runtime.")
+		alert("Не удалось создать окно студии. Проверьте Microsoft Edge WebView2 Runtime.")
 		return
 	}
 	defer w.Destroy()

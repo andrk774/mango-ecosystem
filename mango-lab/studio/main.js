@@ -113,16 +113,8 @@ let project = Flow.make(),
   current = "Flow",
   finish = () => {};
 const fresh = () => ({ pressed: false, level: 0, latch: false, was: false });
-const saveQuick = () => {
-  try {
-    localStorage.setItem("mango.flow.v1", JSON.stringify(project));
-  } catch {}
-};
-try {
-  let p = JSON.parse(localStorage.getItem("mango.flow.v1"));
-  Flow.check(p);
-  project = p;
-} catch {}
+const saveQuick = () => writeShared(storageKey("quick"), project);
+project = readQuick();
 function branch(r, k) {
   const b = Flow.boards[project.board],
     pins = (arr) => Object.fromEntries(arr.map((i) => [i, "GPIO " + i]));
@@ -702,8 +694,8 @@ python device.py --id desk</pre><p>Откройте панель и выбери
 }
 paths.Lab = paths.Open;
 paths.Quick = paths.Led;
-setupLab();
 const pages = {
+  ...(studioShell ? studioPages : {}),
   Flow: renderGraph,
   Lab: renderLab,
   Quick: renderFlow,
@@ -713,28 +705,42 @@ const pages = {
   KVM: () => renderDevice(true),
   MQTT: renderMQTT,
 };
-function navigate(name) {
+function navigate(name, action = "") {
   finish();
   finish = () => {};
   current = name;
+  document.body.classList.toggle("in-flight", name === "FPV");
+  document.body.classList.remove("nav-open");
   all("nav button").forEach((b) => {
-    b.classList.toggle("selected", b.textContent === name);
-    b.setAttribute("aria-pressed", String(b.textContent === name));
+    const active = b.id === "tab" + name;
+    b.classList.toggle("selected", active);
+    b.setAttribute("aria-pressed", String(active));
   });
-  pages[name]();
-  document.title = "Mango Lab · " + name;
+  if (studioShell) recordVisit(name);
+  pages[name](action);
+  document.title = "Mango Studio · " + (studioShell ? navLabel(name) : name);
   window.scrollTo(0, 0);
 }
-qs("nav").innerHTML = Object.keys(pages)
-  .map((k) => button("tab" + k, k, "", k))
-  .join("");
-for (const n of Object.keys(pages))
-  qs("#tab" + n).onclick = () => {
-    location.hash = n;
-  };
 function route() {
-  const n = location.hash.slice(1);
-  navigate(Object.hasOwn(pages, n) ? n : "Flow");
+  if (qs("#modal").open) dismiss();
+  const raw = location.hash.slice(1);
+  const [name, action] = raw.split("/");
+  if (studioShell) {
+    layoutStudio();
+    if (/^race=[A-F0-9]{6}$/.test(raw)) return navigate("FPV", "online");
+  }
+  navigate(
+    Object.hasOwn(pages, name) ? name : studioShell ? "Home" : "Flow",
+    action,
+  );
+}
+setupLab();
+if (!studioShell) {
+  qs("nav").innerHTML = Object.keys(pages)
+    .map((k) => button("tab" + k, k, "", k))
+    .join("");
+  for (const n of Object.keys(pages))
+    qs("#tab" + n).onclick = () => (location.hash = n);
 }
 window.onhashchange = route;
 route();

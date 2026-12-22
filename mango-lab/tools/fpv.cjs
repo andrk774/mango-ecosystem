@@ -60,7 +60,7 @@ fs.writeFileSync(
     icons,
   }),
 );
-fs.writeFileSync("dist/version.json", JSON.stringify({ fpv }));
+fs.writeFileSync("dist/version.json", JSON.stringify({ fpv, studio: fpv }));
 fs.writeFileSync(
   "dist/fpv-sw.js",
   read("fpv/fpv-sw.js").replace(

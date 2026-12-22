@@ -55,6 +55,8 @@ def reject(path, payload, status, origin=base):
 
 
 reject("/compile", {}, 403, "https://example.com")
+reject("/accessory", {"name":"MangoGate"}, 403, "https://example.com")
+reject("/accessory", {"name":"unknown"}, 400)
 reject("/compile", {"board": "dev", "nodes": []}, 400)
 if os.getenv("CHECK_NO_GEMINI"):
     assert b"GEMINI_API_KEY" in reject("/assistant", {"text": "test"}, 400)

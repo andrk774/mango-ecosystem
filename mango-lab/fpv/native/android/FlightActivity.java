@@ -26,8 +26,11 @@ import java.util.concurrent.Executors;
 
 @SuppressWarnings("deprecation")
 public final class FlightActivity extends Activity {
-    private static final String GAME = "file:///android_asset/Mango-FPV.html";
+    private static final String GAME = "file:///android_asset/Mango-Studio.html";
     private static final int OPEN = 1, SAVE = 2;
+    private static boolean isStudio(String url) {
+        return GAME.equals(url) || (url != null && url.startsWith(GAME + "#"));
+    }
     private WebView game;
     private WebMessagePort files;
     private ValueCallback<Uri[]> chooser;
@@ -51,11 +54,12 @@ public final class FlightActivity extends Activity {
         settings.setAllowContentAccess(false);
         game.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return !GAME.equals(request.getUrl().toString());
+                if (!request.isForMainFrame() && "about:srcdoc".equals(request.getUrl().toString())) return false;
+                return !isStudio(request.getUrl().toString());
             }
 
             @Override public void onPageFinished(WebView view, String url) {
-                if (GAME.equals(url)) connectFiles();
+                if (isStudio(url) && files == null) connectFiles();
             }
         });
         game.setWebChromeClient(new WebChromeClient() {
@@ -91,13 +95,13 @@ public final class FlightActivity extends Activity {
         // A message port to the packaged main document avoids exposing Java
         // objects to JavaScript. Only the system picker can select a destination.
         game.evaluateJavascript(script, ignored -> {
-            if (isDestroyed() || !GAME.equals(game.getUrl())) return;
+            if (isDestroyed() || !isStudio(game.getUrl())) return;
             if (files != null) files.close();
             WebMessagePort[] pair = game.createWebMessageChannel();
             files = pair[0];
             files.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
                 @Override public void onMessage(WebMessagePort port, WebMessage message) {
-                    if (GAME.equals(game.getUrl())) receive(message.getData());
+                    if (isStudio(game.getUrl())) receive(message.getData());
                 }
             });
             game.postWebMessage(new WebMessage("mango-files", new WebMessagePort[] {pair[1]}), Uri.EMPTY);
@@ -128,7 +132,7 @@ public final class FlightActivity extends Activity {
         if (message == null) return;
         if (!saving && message.startsWith("open:")) {
             String name = message.substring(5);
-            if (name.length() > 96 || !name.matches("[^/]+[.](json|csv|txt|png|webm)")) {
+            if (name.length() > 96 || !name.matches("[^/]+[.](json|csv|txt|png|webm|ino|stl|md|bin|hex)")) {
                 reply("failed");
                 return;
             }
@@ -212,10 +216,10 @@ public final class FlightActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        game.evaluateJavascript("(() => { const b = document.querySelector('#sheet[open] #dismiss') || " +
-            "document.querySelector('#hud:not([hidden]) #pause:not([hidden])') || " +
-            "document.querySelector('#hud:not([hidden]) [data-act=exit]');" +
-            "if (b) b.click(); return !!b; })()", handled -> {
+        game.evaluateJavascript("(() => { const d=document.querySelector('#flightFrame')?.contentDocument || document;" +
+            "const b = d.querySelector('#sheet[open] #dismiss') || d.querySelector('#hud:not([hidden]) #pause:not([hidden])') || " +
+            "d.querySelector('#hud:not([hidden]) [data-act=exit]') || document.querySelector('#modal[open] form button,#leaveFlight');" +
+            "if (b) { b.click(); return true; } if(location.hash && location.hash!=='#Home'){location.hash='Home';return true;} return false; })()", handled -> {
                 if (!"true".equals(handled)) finish();
             });
     }

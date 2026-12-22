@@ -791,6 +791,62 @@ async function initGame() {
     }
   };
   art.loop(tick);
+  const host = window.studioHost;
+  if (host) {
+    window.releaseStudio = () => {
+      window.exitStudioRoom?.();
+      close();
+      release();
+      flight?.dispose();
+      audio?.close();
+    };
+    const a = host.action;
+    if (host.locale === "en") {
+      document.documentElement.lang = "en";
+      const labels = {
+        school: "School",
+        hangar: "Hangar",
+        online: "Online",
+        journal: "Log",
+        fly: "Fly",
+        modes: "Modes",
+        practice: "Training",
+        library: "Courses",
+        cinema: "Graphics",
+        tools: "Tools",
+      };
+      for (const b of all("#home [data-act]")) {
+        const label = labels[b.dataset.act];
+        if (label)
+          for (const n of b.childNodes)
+            if (n.nodeType === 3 && n.textContent.trim()) n.textContent = label;
+      }
+      $(".sectionLabel b").textContent = "Courses";
+    }
+    if (/^track-\d+$/.test(a)) {
+      const n = Number(a.slice(6));
+      if (tracks[n]) choose(n);
+    } else if (a === "world" || a === "new") {
+      if (a === "new") choose(0);
+      actions.edit();
+      $(a === "new" ? "#clear" : "#world").click();
+    } else if (
+      [
+        "hangar",
+        "school",
+        "settings",
+        "journal",
+        "library",
+        "edit",
+        "cinema",
+        "timing",
+        "telemetry",
+        "online",
+      ].includes(a)
+    )
+      actions[a]();
+    return;
+  }
   setupPortable();
   if (window.mangoRace && /^#race=[A-F0-9]{6}$/.test(location.hash)) openRoom();
 }

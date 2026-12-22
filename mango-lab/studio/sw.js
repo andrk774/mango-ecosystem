@@ -1,6 +1,5 @@
 const files = [
   "/",
-  "/index.html",
   "/fpv.html",
   "/manifest.webmanifest",
   "/icon-192.png",
@@ -24,15 +23,16 @@ self.addEventListener("activate", (e) =>
 );
 self.addEventListener("fetch", (e) => {
   const u = new URL(e.request.url);
+  const key = u.pathname === "/index.html" ? "/" : u.pathname;
   if (
     e.request.method === "GET" &&
     u.origin === location.origin &&
-    files.includes(u.pathname)
+    files.includes(key)
   )
     e.respondWith(
       caches
         .open(cache)
-        .then((c) => c.match(u.pathname))
+        .then((c) => c.match(key))
         .then((x) => x || fetch(e.request)),
     );
 });

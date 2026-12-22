@@ -1,6 +1,6 @@
 {
-  "name": "mango-lab-studio",
-  "version": "0.4.3",
+  "name": "mango-studio",
+  "version": "0.5.0",
   "private": true,
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",
@@ -16,6 +16,7 @@
     "prettier": "3.5.3"
   },
   "scripts": {
+    "start": "node tools/serve.cjs",
     "build": "node tools/fpv.cjs && node tools/assets.cjs && python3 tools/studio.py",
     "test": "node tests/flow.cjs && node tests/graph.cjs && node tests/fpv.mjs && node tests/garage.mjs && node tests/missions.mjs && node --test tests/regressions.mjs",
     "race": "node dist/race.cjs",

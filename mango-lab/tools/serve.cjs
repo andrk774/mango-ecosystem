@@ -1,6 +1,5 @@
 // Local build and optional assistant. Never accept a sketch, path or shell command.
-const http = require("node:http"),
-  fs = require("node:fs/promises"),
+const fs = require("node:fs/promises"),
   os = require("node:os"),
   path = require("node:path");
 const execFile = require("node:util").promisify(
@@ -9,7 +8,7 @@ const execFile = require("node:util").promisify(
 const Graph = require("../flow/graph");
 const port = Number(process.env.MANGO_PORT || 8790);
 const files = {
-  "/version.json":"application/json",
+  "/version.json": "application/json",
   "/fpv.html": "text/html; charset=utf-8",
   "/index.html": "text/html; charset=utf-8",
   "/manifest.webmanifest": "application/manifest+json",
@@ -18,15 +17,30 @@ const files = {
   "/icon-512.png": "image/png",
 };
 async function build(p) {
-  const code = Graph.compile(p),
-    fqbn = Graph.boards[p.board].fqbn;
+  return compile("Flow", p.board, Graph.compile(p));
+}
+async function accessory({ name }) {
+  if (!["MangoTelemetry", "MangoGate"].includes(name))
+    throw Error("Unknown device");
+  const directory = path.join(__dirname, "../fpv/timer", name);
+  let code = await fs.readFile(path.join(directory, name + ".ino"), "utf8");
+  if (name === "MangoTelemetry") {
+    const header = await fs.readFile(path.join(directory, "Frame.h"), "utf8");
+    code = code.replace('#include "Frame.h"', () =>
+      header.replace("#pragma once", ""),
+    );
+  }
+  return compile(name, "dev", code);
+}
+async function compile(name, board, code) {
+  const fqbn = Graph.boards[board].fqbn;
   if (!fqbn) throw Error("Export only");
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mango-flow-"));
   try {
-    const src = path.join(dir, "Flow"),
+    const src = path.join(dir, name),
       out = path.join(dir, "out");
     await fs.mkdir(src);
-    await fs.writeFile(path.join(src, "Flow.ino"), code);
+    await fs.writeFile(path.join(src, name + ".ino"), code);
     let log;
     try {
       const { GEMINI_API_KEY, ...env } = process.env;
@@ -44,8 +58,8 @@ async function build(p) {
       );
     }
     const ext =
-      p.board === "nano" ? "hex" : p.board === "d1" ? "bin" : "merged.bin";
-    const file = "Flow.ino." + ext;
+      board === "nano" ? "hex" : board === "d1" ? "bin" : "merged.bin";
+    const file = name + ".ino." + ext;
     return {
       log: log.slice(-2000),
       file,
@@ -133,17 +147,26 @@ async function handle(req, res) {
   if (!["127.0.0.1:" + port, "localhost:" + port].includes(host))
     return send(403, {});
   const file = req.url === "/" ? "/index.html" : req.url;
-  if (req.method === "GET" && Object.hasOwn(files, file))
+  if (req.method === "GET" && Object.hasOwn(files, file)) {
+    const data = await fs.readFile(path.join(__dirname, "../dist", file));
+    // Only this server has the WebSocket endpoints. Static hosting also works.
     return send(
       200,
-      await fs.readFile(path.join(__dirname, "../dist", file)),
+      file === "/index.html"
+        ? Buffer.from(
+            data
+              .toString()
+              .replace("<body class=studio>", "<body class=studio data-arena>"),
+          )
+        : data,
       files[file],
     );
+  }
   if (
     req.method !== "POST" ||
     req.headers.origin !== "http://" + host ||
     req.headers["content-type"] !== "application/json" ||
-    !["/compile", "/assistant"].includes(file)
+    !["/compile", "/accessory", "/assistant"].includes(file)
   )
     return send(403, {});
   if (busy) return send(429, { error: "Busy" });
@@ -153,12 +176,17 @@ async function handle(req, res) {
       parts = [];
     for await (const data of req) {
       bytes += data.length;
-      if (bytes > (file === "/compile" ? 100000 : 3000000))
+      if (bytes > (file === "/assistant" ? 3000000 : 100000))
         return send(413, { error: "Size limit" });
       parts.push(data);
     }
     const input = JSON.parse(Buffer.concat(parts));
-    send(200, await (file === "/compile" ? build(input) : assist(input)));
+    const run = {
+      "/compile": build,
+      "/assistant": assist,
+      "/accessory": accessory,
+    }[file];
+    send(200, await run(input));
   } catch (e) {
     send(400, { error: e.message.slice(0, 2500) });
   } finally {
@@ -166,14 +194,5 @@ async function handle(req, res) {
   }
 }
 if (require.main === module)
-  http
-    .createServer((req, res) =>
-      handle(req, res).catch(() => {
-        res.writeHead(500);
-        res.end();
-      }),
-    )
-    .listen(port, "127.0.0.1", () =>
-      console.log("Mango Lab · http://127.0.0.1:" + port),
-    );
+  require("../dist/race.cjs").startStudio(port, handle);
 module.exports = { handle, build };

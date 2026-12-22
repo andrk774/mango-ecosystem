@@ -1,0 +1,230 @@
+// The original Studio profile keeps the 0.4 keys. Other workspaces are isolated.
+const studioShell = document.body.classList.contains("studio");
+const profilePrefix = (p) => "space/" + encodeURIComponent(p) + "/";
+const flightKeys = [
+  "custom",
+  "model",
+  "records",
+  "selected",
+  "controls",
+  "visual",
+  "coach",
+  "diploma",
+  "laps",
+  "nick",
+  "stage",
+  "school",
+];
+const localKeys = [
+  "draft",
+  "previous",
+  "gallery",
+  "macros",
+  "hidden",
+  "caption",
+  "dots",
+  "weather",
+  "blocks",
+  "walls",
+  "flight",
+  "volume",
+  "bright",
+  "record",
+  "recent",
+  "fleet",
+];
+const storageKey = (area, key, p = profile) => {
+  const prefix = "ml2." + profilePrefix(p);
+  if (area === "lab") return prefix + key;
+  if (area === "quick")
+    return p === "Studio" ? "mango.flow.v1" : prefix + "quick";
+  return (p === "Studio" ? "" : prefix) + "fpv1." + key;
+};
+function readShared(key, fallback) {
+  try {
+    return (
+      JSON.parse(memoryStore.get(key) ?? localStorage.getItem(key)) ?? fallback
+    );
+  } catch {
+    return fallback;
+  }
+}
+function writeShared(key, value) {
+  const data = JSON.stringify(value);
+  try {
+    localStorage.setItem(key, data);
+    memoryStore.delete(key);
+    return true;
+  } catch {
+    memoryStore.set(key, data);
+    toast(
+      tr(
+        "Недостаточно места. Скачайте копию профиля.",
+        "Storage full. Export your workspace.",
+      ),
+    );
+    return false;
+  }
+}
+const fpvGet = (k, d) => readShared(storageKey("fpv", k), d);
+const fpvSet = (k, v) => writeShared(storageKey("fpv", k), v);
+function readQuick() {
+  try {
+    const p = readShared(storageKey("quick"), null);
+    Flow.check(p);
+    return p;
+  } catch {
+    return Flow.make();
+  }
+}
+const customRoutes = () => {
+  const tracks = fpvGet("custom", []);
+  if (!Array.isArray(tracks)) return [];
+  return tracks.flatMap((t) => {
+    try {
+      return [LabKit.validateTrack(t)];
+    } catch {
+      return [];
+    }
+  });
+};
+const currentModel = () =>
+  LabKit.normalizeModel(fpvGet("model", LabKit.presets[0]));
+function listProfiles() {
+  const names = read("profiles", []);
+  return Array.from(
+    new Set([
+      "Studio",
+      profile,
+      ...(Array.isArray(names)
+        ? names.filter((n) => typeof n === "string" && n.length)
+        : []),
+    ]),
+  );
+}
+function backupData() {
+  const lab = {},
+    fpv = {};
+  const keys = new Set(localKeys);
+  try {
+    const prefix = storageKey("lab", "");
+    for (const k of Object.keys(localStorage))
+      if (k.startsWith(prefix + "maze-")) keys.add(k.slice(prefix.length));
+  } catch {}
+  for (const k of keys) lab[k] = get(k, undefined);
+  for (const k of flightKeys) fpv[k] = fpvGet(k, undefined);
+  return {
+    format: "mango-studio",
+    version: 1,
+    profile,
+    lab,
+    fpv,
+    quick: readQuick(),
+  };
+}
+function exportProfile() {
+  download("Mango-Studio.json", JSON.stringify(backupData()));
+}
+function validBackup(data) {
+  const obj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  const check = (ok) => {
+    if (!ok)
+      throw Error(tr("Некорректная копия профиля", "Invalid workspace backup"));
+  };
+  check(
+    data?.format === "mango-studio" &&
+      data.version === 1 &&
+      obj(data.lab) &&
+      obj(data.fpv),
+  );
+  const { lab, fpv, quick } = data;
+  for (const k of Object.keys(lab))
+    check(localKeys.includes(k) || /^maze-(\d+-)*\d+$/.test(k));
+  for (const k of Object.keys(fpv)) check(flightKeys.includes(k));
+  if (quick != null) Flow.check(quick);
+  const each = (list, predicate) => {
+    if (list !== undefined) check(Array.isArray(list) && list.every(predicate));
+  };
+  for (const k of ["draft", "previous"])
+    if (lab[k] != null) check(readFlowProject(lab[k]));
+  for (const k of ["gallery", "macros"]) each(lab[k], readFlowProject);
+  for (const k of ["hidden", "recent"])
+    each(lab[k], (s) => typeof s === "string");
+  for (const k of ["blocks", "walls"]) each(lab[k], Number.isInteger);
+  for (const k of [
+    "bright",
+    "volume",
+    "record",
+    ...Object.keys(lab).filter((k) => k.startsWith("maze-")),
+  ])
+    if (lab[k] != null) check(Number.isFinite(lab[k]));
+  each(
+    lab.dots,
+    (xy) => Array.isArray(xy) && xy.length === 2 && xy.every(Number.isFinite),
+  );
+  each(
+    lab.weather,
+    (row) =>
+      Array.isArray(row) &&
+      row.length === 4 &&
+      typeof row[0] === "string" &&
+      row.slice(1).every(Number.isFinite),
+  );
+  for (const k of ["caption", "flight"])
+    if (lab[k] != null) check(typeof lab[k] === "string");
+  each(lab.fleet, obj);
+  each(fpv.custom, (t) => LabKit.validateTrack(t));
+  each(fpv.records, LabKit.validRecord);
+  each(fpv.laps, Number.isFinite);
+  for (const k of ["model", "visual", "controls", "school"])
+    if (fpv[k] != null) check(obj(fpv[k]));
+  for (const k of ["nick", "diploma"])
+    if (fpv[k] != null) check(typeof fpv[k] === "string");
+  return data;
+}
+function restoreWorkspace(raw) {
+  const { lab, fpv, quick } = validBackup(JSON.parse(raw));
+  const profiles = listProfiles();
+  const base = tr("Импорт", "Import");
+  let index = 1,
+    name;
+  // Never reuse a namespace, including one left behind by an interrupted import.
+  const existing = Object.keys(localStorage);
+  do {
+    name = base + " " + index++;
+  } while (
+    profiles.includes(name) ||
+    existing.some((k) => k.startsWith(storageKey("lab", "", name)))
+  );
+  const changes = new Map();
+  for (const [area, values] of Object.entries({ lab, fpv, quick: { quick } }))
+    for (const [key, value] of Object.entries(values))
+      if (value !== undefined)
+        changes.set(storageKey(area, key, name), JSON.stringify(value));
+  changes.set("ml2.profiles", JSON.stringify([...profiles, name]));
+  changes.set("ml2.active", JSON.stringify(name));
+  const old = [];
+  try {
+    for (const [key, value] of changes) {
+      const before = localStorage.getItem(key);
+      localStorage.setItem(key, value);
+      old.push([key, before]);
+    }
+  } catch {
+    for (const [k, v] of old.reverse()) {
+      if (v === null) localStorage.removeItem(k);
+      else localStorage.setItem(k, v);
+    }
+    throw Error(
+      tr(
+        "Не хватает места для копии. Предыдущий профиль сохранён.",
+        "Not enough space. Your previous profile is unchanged.",
+      ),
+    );
+  }
+  for (const k of changes.keys()) memoryStore.delete(k);
+  profile = name;
+  project = readQuick();
+  prefs();
+  location.hash = "Home";
+}

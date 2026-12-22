@@ -83,7 +83,7 @@ function renderLab() {
         "Mango FPV · Лётная школа · WebGL 2",
         "Mango FPV · Flight school · WebGL 2",
       ),
-      `<p>${tr("Откройте Mango FPV. Стрелки управляют наклоном, W/S меняют высоту, A/D поворачивают дрон. На телефоне используйте стики.", "Open Mango FPV. Arrows tilt, W/S change altitude, A/D turn. Touch sticks on mobile.")}</p><div class="wrap"><a class="button primary" id="launchFPV" target="_blank" rel="noopener noreferrer" href="${location.protocol === "file:" ? "Mango-FPV.html" : "/fpv.html"}">${tr("В полёт", "Fly now")} ↗</a>${button("controllerTest", tr("Проверить пульт", "Test controller"))}<a target="_blank" rel="noopener noreferrer" href="https://hoardersam.github.io/hoarder-sams-fpv-drone-simulator/">Hoarder Sam ↗</a></div>`,
+      `<p>${tr("Откройте Mango FPV. Стрелки управляют наклоном, W/S меняют высоту, A/D поворачивают дрон. На телефоне используйте стики.", "Open Mango FPV. Arrows tilt, W/S change altitude, A/D turn. Touch sticks on mobile.")}</p><div class="wrap"><a class="button primary" id="launchFPV" href="${studioShell ? "#FPV" : "Mango-Studio.html#FPV"}">${tr("В полёт", "Fly now")} →</a>${button("controllerTest", tr("Проверить пульт", "Test controller"))}<a target="_blank" rel="noopener noreferrer" href="https://hoardersam.github.io/hoarder-sams-fpv-drone-simulator/">Hoarder Sam ↗</a></div>`,
     ],
     [
       "Home",

@@ -105,6 +105,7 @@ export function note(text) {
 }
 export function read(key, def) {
   try {
+    if (globalThis.studioHost) return globalThis.studioHost.get(key, def);
     return JSON.parse(localStorage.getItem("fpv1." + key)) ?? def;
   } catch {
     return def;
@@ -112,7 +113,9 @@ export function read(key, def) {
 }
 export function write(key, data) {
   try {
-    localStorage.setItem("fpv1." + key, JSON.stringify(data));
+    if (globalThis.studioHost) {
+      if (!globalThis.studioHost.put(key, data)) throw Error("storage");
+    } else localStorage.setItem("fpv1." + key, JSON.stringify(data));
     return true;
   } catch {
     note("Браузер не сохранил данные. Проверьте свободное место");
@@ -120,6 +123,7 @@ export function write(key, data) {
   }
 }
 export function download(name, data) {
+  if (globalThis.studioHost) return globalThis.studioHost.download(name, data);
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([data]));
   a.download = name;

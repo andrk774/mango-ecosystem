@@ -13,10 +13,11 @@ import {
 import { courses, fmt, stick } from "./course.mjs";
 import { formats, phases, teams, canStart, validName } from "./arena-rules.mjs";
 
+const arenaLocation = window.studioHost?.location ?? window.location;
 const channel = () =>
   new WebSocket(
-    (location.protocol === "https:" ? "wss://" : "ws://") +
-      location.host +
+    (arenaLocation.protocol === "https:" ? "wss://" : "ws://") +
+      arenaLocation.host +
       "/race",
   );
 const send = (socket, data) => {
@@ -26,7 +27,7 @@ const launchHelp = `<p>Распакуйте комплект и запустит
 <p>Для проверки откройте http://127.0.0.1:8791/ в двух окнах. Для телефона или других компьютеров задайте в FPV_HOST локальный IPv4 компьютера перед запуском и откройте напечатанный адрес на обоих устройствах.</p>
 <p class="alert">Только для доверенной сети Wi-Fi. Соединение без шифрования.</p>`;
 const loopback = () =>
-  location.hostname.startsWith("127.")
+  arenaLocation.hostname.startsWith("127.")
     ? '<p class="alert">Это адрес одного компьютера. Для QR на другом устройстве запустите сервер с FPV_HOST, равным локальному IP компьютера.</p>'
     : "";
 function qr(url, label) {
@@ -72,7 +73,7 @@ export function phonePanel() {
   }
   panel(
     title,
-    `<p>Подключите телефон к той же сети и отсканируйте QR-код камерой. Или на телефоне откройте ${escape(location.origin)}/pad и введите код в течение 2 минут.</p><div id="pair">Получаем код…</div>`,
+    `<p>Подключите телефон к той же сети и отсканируйте QR-код камерой. Или на телефоне откройте ${escape(arenaLocation.origin)}/pad и введите код в течение 2 минут.</p><div id="pair">Получаем код…</div>`,
     () => {
       if (!paired) unpair();
     },
@@ -84,7 +85,7 @@ export function phonePanel() {
     if (m.type === "pair") {
       $("#pair").innerHTML =
         `<h3>Код · <b id="pairCode">${m.code}</b></h3>` +
-        qr(location.origin + "/pad#" + m.code, "Подключить пульт");
+        qr(arenaLocation.origin + "/pad#" + m.code, "Подключить пульт");
     } else if (m.type === "paired") {
       paired = true;
       phonePanel();
@@ -157,7 +158,7 @@ const formatTips = {
   relay:
     "4 или 6 пилотов. Две команды по порядку входа через одного. Один дрон на команду, передача управления на воротах.",
 };
-const resumeKey = "mango.race.resume";
+const resumeKey = window.studioHost?.sessionKey ?? "mango.race.resume";
 function storedSession() {
   try {
     const saved = JSON.parse(sessionStorage.getItem(resumeKey));
@@ -171,7 +172,7 @@ function storedSession() {
 }
 export function online(hooks) {
   if (!window.mangoRace) return panel("Гонка по сети", launchHelp);
-  const invite = location.hash.match(/^#race=([0-9A-F]{6})$/)?.[1] || "";
+  const invite = arenaLocation.hash.match(/^#race=([0-9A-F]{6})$/)?.[1] || "";
   let socket,
     id,
     track,
@@ -207,6 +208,7 @@ export function online(hooks) {
       send(socket, { type: "input", sticks });
     },
   };
+  if (window.studioHost) window.exitStudioRoom = room.leave;
   const exit = () => {
     room.leave();
     hooks.exit();
@@ -334,7 +336,7 @@ export function online(hooks) {
         })
         .join("")}
       ${id === m.owner ? `<button id="go" class="orange" ${ready ? "" : "disabled"}>Общий старт</button>` : `<p>${m.viewer ? "Вы зритель. " : ""}Ждём старта ведущего</p>`}
-      <h3>Пригласить по QR-коду</h3>${qr(location.origin + "/#race=" + m.code, "Приглашение в гонку")}`,
+      <h3>Пригласить по QR-коду</h3>${qr(arenaLocation.origin + "/#race=" + m.code, "Приглашение в гонку")}`,
       null,
       exit,
     );

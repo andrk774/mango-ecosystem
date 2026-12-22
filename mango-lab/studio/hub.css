@@ -1,0 +1,898 @@
+@font-face {
+  font-family: Studio;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url(data:font/woff2;base64,/*latin*/) format("woff2");
+}
+@font-face {
+  font-family: Studio;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url(data:font/woff2;base64,/*cyrillic*/) format("woff2");
+  unicode-range: U+0400-04FF;
+}
+:root:not(.night) {
+  --paper: #f5f7f9;
+  --ink: #162836;
+  --muted: #617383;
+  --line: #e0e7eb;
+  --pale: #dff6ee;
+  --teal: #007a61;
+}
+.studio {
+  --rail: 226px;
+  --top: 74px;
+  --space: clamp(23px, 3vw, 62px);
+  font:
+    500 14px/1.5 Studio,
+    system-ui,
+    sans-serif;
+  padding-left: var(--rail);
+  padding-top: var(--top);
+}
+.studio .bar {
+  display: flex;
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 20;
+  height: var(--top);
+  width: 100%;
+  flex-wrap: nowrap;
+  background: var(--card);
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
+  padding: 0 var(--space) 0 0;
+  gap: var(--space);
+}
+.studio .logo {
+  flex: 0 0 var(--rail);
+  padding-left: 22px;
+  font-size: 21px;
+  letter-spacing: -0.95px;
+  cursor: pointer;
+}
+.studio .logo svg {
+  margin-right: 6px;
+  transform: rotate(-10deg);
+}
+.studio .logo span {
+  font-weight: 650;
+  color: var(--ink);
+}
+.studio .bar nav {
+  width: var(--rail);
+  position: fixed;
+  inset: var(--top) auto 0 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  border-right: 1px solid var(--line);
+  background: var(--card);
+  padding: 20px 14px;
+  overflow: auto;
+  margin: 0;
+}
+.studio .bar nav button {
+  width: 100%;
+  border: 0;
+  justify-content: flex-start;
+  padding: 9px 13px;
+  gap: 12px;
+  flex: 0 0 auto;
+  background: transparent;
+  border-radius: 11px;
+  font-weight: 650;
+  font-size: 13px;
+  color: var(--muted);
+  min-height: 40px;
+}
+.studio .bar nav button svg {
+  display: block;
+  color: inherit;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+}
+.studio .bar nav button:hover {
+  background: var(--chip);
+  color: var(--ink);
+  transform: none;
+}
+.studio .bar nav button.selected {
+  color: var(--teal);
+  background: var(--pale);
+}
+.studio .bar nav small {
+  padding: 18px 13px 7px;
+  font-size: 10px;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  font-weight: 800;
+  color: var(--muted);
+}
+.sideVersion {
+  display: flex;
+  align-items: center;
+  margin-top: auto;
+  font-size: 11px;
+  color: var(--muted);
+  padding: 24px 11px 0;
+  gap: 8px;
+  white-space: nowrap;
+}
+.sideVersion i,
+.overline i {
+  width: 7px;
+  height: 7px;
+  display: inline-block;
+  border-radius: 50%;
+  background: #12b58b;
+}
+.sideVersion b {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--chip);
+  font-size: 10px;
+}
+.studio #prefs {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  justify-content: flex-end;
+}
+.studio #prefs button {
+  color: var(--ink);
+  min-height: 38px;
+  min-width: 38px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.studio #prefs #profile {
+  margin-left: 11px;
+  gap: 8px;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+#profile i {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  font-style: normal;
+  background: #153948;
+  color: #fff;
+  font-weight: 750;
+}
+.studio #prefs #find {
+  width: min(36vw, 410px);
+  justify-content: flex-start;
+  color: var(--muted);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  margin-right: auto;
+  font-weight: 550;
+  padding-left: 14px;
+}
+#find kbd {
+  margin-left: auto;
+  border: 1px solid var(--line);
+  background: var(--card);
+  font:
+    600 10px Studio,
+    sans-serif;
+  padding: 1px 6px;
+  border-radius: 5px;
+}
+#veil,
+#openMenu {
+  display: none;
+}
+.studio main,
+.studio footer {
+  width: min(1260px, 100% - 2 * var(--space));
+  margin-inline: auto;
+}
+.studio main {
+  padding-top: 1px;
+  min-height: calc(100vh - 160px);
+}
+.studio footer {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 32px;
+  padding-block: 16px;
+}
+.hub {
+  padding: 26px 0 6px;
+}
+.hub h1,
+.hub h2,
+.hub p,
+.hub small,
+.hub b {
+  margin: 0;
+  line-height: 1.34;
+}
+.hub h1 {
+  font-size: clamp(25px, 2.2vw, 34px);
+  letter-spacing: -1.25px;
+  font-weight: 800;
+}
+.hub h2 {
+  font-size: 20px;
+  letter-spacing: -0.55px;
+  font-weight: 770;
+}
+.hub a {
+  text-decoration: none;
+  color: inherit;
+}
+.hub .primary {
+  color: white;
+  background: #08755e;
+}
+.hub a:focus-visible,
+.studio button:focus-visible {
+  outline: 3px solid #41abc7;
+  outline-offset: 2px;
+}
+.hubHead,
+.hubTitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.hubHead {
+  margin-bottom: 22px;
+}
+.hubHead p,
+.hub .cardBox p,
+.hub > p {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 10px 0 18px;
+}
+.hubHead p {
+  margin: 5px 0 0;
+}
+.hubHead button,
+.hub .button,
+.hub .cardBox button {
+  font-size: 13px;
+  min-height: 40px;
+  white-space: normal;
+  max-width: 100%;
+  font-weight: 750;
+}
+.studio .hub .accent {
+  background: #ffb344;
+  color: #202527;
+  border: 0;
+  padding-inline: 18px;
+}
+.flightFeature {
+  background:
+    radial-gradient(
+      ellipse 65% 170% at 85% 36%,
+      #286b74 0%,
+      #164654 42%,
+      #0e2b3c 81%
+    ),
+    #0e2b3c;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 24px;
+  color: white;
+}
+.blueprint,
+.orbits,
+.craft {
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  z-index: -1;
+}
+.blueprint {
+  background-image:
+    linear-gradient(#a0fff512 1px, transparent 1px),
+    linear-gradient(90deg, #a0fff512 1px, transparent 1px);
+  background-size: 38px 38px;
+  mask-image: linear-gradient(to right, transparent 15%, black 85%);
+}
+.orbits {
+  left: 48%;
+  inset-block: -80%;
+  background: repeating-radial-gradient(
+    circle at 50% 50%,
+    transparent 0,
+    transparent 54px,
+    #8df4e522 55px,
+    transparent 56px,
+    transparent 72px
+  );
+}
+.craft {
+  inset: -9% -4% -8% 40%;
+  background: url("data:image/webp;base64,/*drone*/") no-repeat center/contain;
+  filter: drop-shadow(2px 19px 13px #00132599);
+  transform: rotate(-7deg);
+}
+.featureCopy {
+  padding: clamp(28px, 3vw, 46px);
+  width: 55%;
+  min-height: 260px;
+}
+.overline,
+.featureTrail {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 11px;
+  letter-spacing: 2px;
+  font-weight: 800;
+  color: #9dffdf;
+}
+.overline i {
+  background: #68f0c3;
+  box-shadow: 0 0 0 4px #90ffe521;
+}
+.featureCopy h2 {
+  margin: 14px 0 8px;
+  letter-spacing: -1.25px;
+  font-size: clamp(25px, 2.8vw, 42px);
+  line-height: 1.13;
+  color: white;
+  font-weight: 770;
+}
+.featureCopy p {
+  font-size: 14px;
+  max-width: 355px;
+  color: #c8dbe5;
+  line-height: 1.59;
+}
+.featureTrail {
+  position: absolute;
+  right: 22px;
+  bottom: 17px;
+  letter-spacing: 0;
+  color: #e2f3f7;
+  background: #071c289c;
+  border: 1px solid #cffbff20;
+  backdrop-filter: blur(8px);
+  padding: 7px 12px;
+  border-radius: 20px;
+  font-weight: 600;
+  max-width: 35%;
+  overflow-wrap: anywhere;
+}
+.featureActions {
+  display: flex;
+  gap: 10px;
+  margin-top: 24px;
+}
+.studio .featureActions .button {
+  padding-inline: 19px;
+  border: 1px solid #cee7ff4f;
+  background: #ffffff0a;
+  color: #fff;
+}
+.studio .featureActions .flyBtn {
+  background: #f8fcfc;
+  color: #112d3a;
+  border: none;
+}
+.flyBtn svg {
+  fill: currentColor;
+  width: 14px;
+}
+.hubTitle {
+  margin: 28px 0 14px;
+}
+.hubTitle a {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--teal);
+  font-size: 13px;
+  font-weight: 700;
+}
+.tileSet,
+.columns {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+.columns {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+}
+.columns > section h2 {
+  margin: 12px 0;
+}
+.studioTile,
+.rowSet,
+.cardBox {
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  background: var(--card);
+  min-width: 0;
+}
+.cardBox {
+  padding: 23px;
+  overflow-wrap: anywhere;
+}
+.cardBox + .columns,
+.hub > p + .tileSet {
+  margin-top: 20px;
+}
+.cardBox label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 12px 0;
+}
+.cardBox label input {
+  width: 40%;
+}
+.cardBox .hubTitle {
+  margin: 0 0 15px;
+}
+.studioTile {
+  padding: 19px;
+  position: relative;
+  transition:
+    transform 0.16s,
+    border-color 0.16s;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.studioTile:hover {
+  transform: translateY(-3px);
+  border-color: #8abeb6;
+}
+.studioTile > svg {
+  position: absolute;
+  top: 19px;
+  right: 17px;
+  color: #8697a3;
+}
+.studioTile i,
+.studioRow i {
+  display: grid;
+  place-items: center;
+  margin-bottom: 14px;
+  width: 43px;
+  height: 43px;
+  border-radius: 13px;
+  background: #dbf7ec;
+  color: #008463;
+}
+.blue i {
+  background: #e3edff;
+  color: #3675c8;
+}
+.purple i {
+  background: #efebff;
+  color: #7252c6;
+}
+.orange i {
+  background: #ffefd8;
+  color: #ca6705;
+}
+.hub b {
+  font-size: 16px;
+  font-weight: 780;
+  letter-spacing: -0.3px;
+}
+.hub small,
+.studioRow small {
+  font-size: 12px;
+  display: block;
+  margin-top: 5px;
+  font-weight: 550;
+  color: var(--muted);
+}
+.studio .studioRow {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  width: 100%;
+  text-align: left;
+  gap: 13px;
+  padding: 15px 18px;
+  color: var(--ink);
+  justify-content: flex-start;
+  overflow-wrap: anywhere;
+}
+.studioRow span {
+  min-width: 0;
+}
+.studioRow > svg {
+  margin-left: auto;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.studioRow i {
+  margin: 0;
+  width: 37px;
+  height: 37px;
+  border-radius: 11px;
+  flex-shrink: 0;
+}
+.studioRow b {
+  font-size: 14px;
+  font-weight: 750;
+}
+.studioRow small {
+  margin-top: 2px;
+}
+.studio .studioRow + .studioRow {
+  border-top: 1px solid var(--line);
+}
+.studio .studioRow:hover {
+  background: var(--chip);
+  border-radius: 14px;
+  transform: none;
+}
+.studio.in-flight {
+  padding: 0;
+  overflow: hidden;
+  background: #102937;
+}
+.studio.in-flight .bar,
+.studio.in-flight footer {
+  display: none;
+}
+.studio.in-flight main {
+  width: 100%;
+  padding: 0;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+#flightFrame {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  border: none;
+  display: block;
+}
+#flightBar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 15px;
+  color: white;
+  background: #112937;
+  flex-shrink: 0;
+}
+#flightBar .wrap {
+  margin-left: auto;
+}
+#flightBar button,
+#flightBar a {
+  background: transparent;
+  border: none;
+  color: inherit;
+  font-size: 13px;
+  min-height: 37px;
+  padding: 6px;
+}
+#flightBar span {
+  font-weight: 800;
+  color: #ffb344;
+}
+@media (max-width: 1190px) {
+  .studio {
+    --rail: 76px;
+    --space: 22px;
+  }
+  .studio .logo {
+    flex-basis: auto;
+  }
+  .studio .bar nav button span,
+  .studio .bar nav small,
+  .sideVersion {
+    display: none;
+  }
+  .studio .bar nav button {
+    justify-content: center;
+    padding-inline: 0;
+  }
+  .studio .bar nav {
+    padding: 13px;
+  }
+  .studioTile {
+    padding: 15px;
+  }
+}
+@media (max-width: 960px) {
+  .studio {
+    --rail: 0px;
+    --top: 62px;
+    --space: 16px;
+  }
+  #openMenu {
+    display: inline-flex;
+    order: -1;
+  }
+  .studio .bar {
+    gap: 8px;
+    padding-left: 12px;
+  }
+  .studio .logo {
+    font-size: 19px;
+    order: 1;
+    padding-left: 45px;
+  }
+  .studio #prefs {
+    order: 2;
+  }
+  .studio .bar nav {
+    display: none;
+    position: fixed;
+    width: 235px;
+    inset: var(--top) auto 0 0;
+    padding: 16px;
+  }
+  .studio.nav-open .bar nav {
+    display: flex;
+    flex-direction: column;
+  }
+  .studio.nav-open .bar nav button {
+    justify-content: flex-start;
+    padding: 9px 12px;
+  }
+  .studio .bar nav button span,
+  .studio .bar nav small {
+    display: block;
+  }
+  .studio.nav-open #veil {
+    display: block;
+    position: fixed;
+    inset: var(--top) 0 0;
+    width: 100%;
+    height: 100%;
+    background: #0d203683;
+    border: 0;
+    border-radius: 0;
+    z-index: 18;
+  }
+  #openMenu {
+    position: absolute;
+    left: 12px;
+  }
+  .studio #prefs #find {
+    margin-left: auto;
+    margin-right: 0;
+    width: auto;
+  }
+  #find span,
+  #find kbd {
+    display: none;
+  }
+  .tileSet {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .featureCopy {
+    width: 59%;
+    padding: 26px;
+  }
+}
+@media (max-width: 680px) {
+  .studio {
+    --space: 14px;
+  }
+  .studio #prefs {
+    gap: 4px;
+    overflow: visible;
+  }
+  .studio #prefs #profile {
+    font-size: 0;
+    gap: 0;
+    margin: 0;
+  }
+  .studio #prefs #profile svg {
+    display: none;
+  }
+  .studio .bar #prefs button {
+    padding: 6px;
+    min-width: 32px;
+    border: none;
+  }
+  .studio #prefs #find {
+    min-width: 32px;
+    background: none;
+    border: 0;
+    padding: 6px;
+  }
+  .studio .logo {
+    font-size: 17px;
+    letter-spacing: -0.65px;
+    padding-left: 35px;
+  }
+  .studio .logo svg {
+    width: 27px;
+    margin-right: 4px;
+  }
+  #profile i {
+    font-size: 12px;
+    width: 30px;
+    height: 30px;
+  }
+  .studio #prefs #locale {
+    display: none;
+  }
+  .hub {
+    padding-top: 20px;
+  }
+  .hubHead {
+    margin-bottom: 16px;
+  }
+  .hubHead h1 {
+    font-size: 23px;
+    letter-spacing: -0.8px;
+  }
+  .studio .hubHead .accent {
+    font-size: 12px;
+    min-height: 35px;
+    padding-inline: 10px;
+    gap: 4px;
+  }
+  .hubHead .wrap {
+    flex-wrap: wrap;
+  }
+  .flightFeature {
+    border-radius: 18px;
+  }
+  .featureCopy {
+    width: 100%;
+    padding: 21px 20px 20px;
+    min-height: 325px;
+    display: flex;
+    flex-direction: column;
+  }
+  .featureCopy h2 {
+    font-size: 26px;
+    margin-block: 9px 4px;
+  }
+  .featureCopy p {
+    font-size: 12px;
+    max-width: 294px;
+  }
+  .featureTrail {
+    display: none;
+  }
+  .craft {
+    inset: 30% -5% 9% 1%;
+    transform: rotate(-6deg);
+  }
+  .orbits {
+    left: 6%;
+    top: -50%;
+    bottom: -72%;
+  }
+  .featureActions {
+    margin-top: auto;
+  }
+  .studio .featureActions .button {
+    padding: 9px;
+    flex: 1 1 auto;
+    min-height: 36px;
+  }
+  .hubTitle {
+    margin: 22px 0 12px;
+  }
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .columns > .cardBox + .cardBox {
+    margin-top: 14px;
+  }
+  .studioTile {
+    padding: 14px;
+  }
+  .studioTile i {
+    width: 36px;
+    height: 36px;
+    margin-bottom: 10px;
+  }
+  .studioTile > svg {
+    top: 15px;
+    right: 12px;
+  }
+  .studioTile b {
+    font-size: 14px;
+  }
+  .studioTile small {
+    font-size: 11px;
+    line-height: 1.45;
+  }
+  .hubTitle h2 {
+    font-size: 18px;
+  }
+  .cardBox {
+    padding: 16px;
+  }
+  #flightBar {
+    gap: 4px;
+    padding: 2px 8px;
+  }
+  #flightBar a {
+    font-size: 0;
+    gap: 0;
+  }
+  .studio footer {
+    font-size: 10px;
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 370px) {
+  .studio #prefs #theme,
+  .studio .logo svg {
+    display: none;
+  }
+  .hubHead h1 {
+    font-size: 20px;
+  }
+  .studio .hubHead .accent {
+    font-size: 0;
+    padding: 9px;
+    gap: 0;
+  }
+  .studio .hubHead .accent svg {
+    width: 18px;
+  }
+  .studioTile {
+    padding: 11px;
+  }
+}
+#logMangoGate,
+#logMangoTelemetry {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font: 12px/1.5 monospace;
+  max-height: 145px;
+  overflow-y: auto;
+}
+#logMangoGate:empty,
+#logMangoTelemetry:empty {
+  display: none;
+}
+.studio .wrap {
+  flex-wrap: wrap;
+}
+.studio .bar nav button:focus-visible {
+  outline-offset: -2px;
+}
+.fleetItem {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-top: 1px solid var(--line);
+  padding-right: 12px;
+}
+.studio .fleetItem button:last-child {
+  background: transparent;
+  color: var(--muted);
+  border: none;
+  padding: 9px;
+}

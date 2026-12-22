@@ -20,7 +20,7 @@ import {
   place,
 } from "./app/arena-rules.mjs";
 
-const host = process.env.FPV_HOST || "127.0.0.1",
+let host = process.env.FPV_HOST || "127.0.0.1",
   port = Number(process.env.FPV_PORT || 8791);
 if (
   !isIPv4(host) ||
@@ -48,7 +48,10 @@ for (const [file, mime] of Object.entries({
   const path = resolve(source, file);
   if (existsSync(path)) assets.set("/" + file, [mime, readFileSync(path)]);
 }
-const allowed = (req) => req.headers.host === host + ":" + port;
+let studio;
+const allowed = (req) =>
+  req.headers.host === host + ":" + port ||
+  (studio && req.headers.host === "localhost:" + port);
 const server = http.createServer((req, res) => {
   function serve(mime, data) {
     res.writeHead(200, {
@@ -64,10 +67,11 @@ const server = http.createServer((req, res) => {
   if (allowed(req) && req.url.startsWith("/tracks.json"))
     return share(req, res, serve);
   if (allowed(req) && req.method === "GET") {
-    if (req.url === "/") return serve("text/html; charset=utf-8", page);
+    if (!studio && req.url === "/")
+      return serve("text/html; charset=utf-8", page);
     if (req.url === "/pad")
       return serve("text/html; charset=utf-8", controllerHTML);
-    if (assets.has(req.url)) return serve(...assets.get(req.url));
+    if (!studio && assets.has(req.url)) return serve(...assets.get(req.url));
     if (req.url === "/rooms.json") {
       const list = [...rooms.values()]
         .filter((r) => !r.done)
@@ -85,6 +89,11 @@ const server = http.createServer((req, res) => {
     if (req.url === "/scores.json")
       return serve("application/json", JSON.stringify(scores.public()));
   }
+  if (studio)
+    return studio(req, res).catch(() => {
+      res.writeHead(500);
+      res.end();
+    });
   res.writeHead(404);
   res.end();
 });
@@ -418,7 +427,17 @@ wss.on("connection", (ws) => {
     }
   });
 });
-loadPhysics().then(() => {
+// Share the race routes with the loopback-only compiler. Never serve the
+// compiler on FPV_HOST, even if a LAN address is configured for race mode.
+export function startStudio(localPort, handle) {
+  host = "127.0.0.1";
+  port = localPort;
+  studio = handle;
+  return startServer();
+}
+if (typeof module === "undefined" || require.main === module) startServer();
+async function startServer() {
+  await loadPhysics();
   setInterval(() => {
     const now = performance.now();
     for (const room of rooms.values()) simulate(room, now);
@@ -433,6 +452,6 @@ loadPhysics().then(() => {
     }
   }, 5000);
   server.listen(port, host, () =>
-    console.log(`Mango FPV http://${host}:${port}/`),
+    console.log(`Mango ${studio ? "Studio" : "FPV"} http://${host}:${port}/`),
   );
-});
+}

@@ -1,4 +1,6 @@
 const localService = () =>
+  (!document.body.classList.contains("studio") ||
+    document.body.hasAttribute("data-arena")) &&
   location.protocol === "http:" &&
   ["127.0.0.1", "localhost"].includes(location.hostname);
 async function callLab(path, input) {

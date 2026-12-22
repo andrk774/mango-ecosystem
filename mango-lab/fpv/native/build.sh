@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Linux packaging. Run npm run build first to refresh the standalone game.
+# Linux packaging. Run npm run build first to refresh the standalone Studio app.
 set -euo pipefail
 native=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$native/../.." && pwd)
@@ -9,7 +9,7 @@ mkdir -p "$out"
 out=$(cd "$out" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-html="$root/Mango-FPV.html"
+html="$root/Mango-Studio.html"
 licenses="$native/Mango-Devices-LICENSES.txt"
 cp "$licenses" "$out/"
 
@@ -29,7 +29,16 @@ windows() (
   go tool rsrc -manifest app.manifest -ico icon.ico
   export GOOS=windows GOARCH=amd64 CGO_ENABLED=0
   go vet ./...
-  go build -mod=readonly -trimpath -ldflags='-H=windowsgui -s -w -buildid=' -o "$out/Mango-FPV.exe" .
+  go build -mod=readonly -trimpath -ldflags='-H=windowsgui -s -w -buildid=' -o "$out/Mango-Studio.exe" .
+)
+
+linux() (
+  mkdir "$work/linux"
+  cp "$native"/linux/main.go "$html" "$licenses" "$work/linux/"
+  cd "$work/linux"
+  export GOOS=linux GOARCH=amd64 CGO_ENABLED=0
+  go vet main.go
+  go build -trimpath -ldflags="-s -w -buildid=" -o "$out/Mango-Studio-linux-x64" main.go
 )
 
 android() (
@@ -51,24 +60,27 @@ android() (
   export MANGO_PASS
   MANGO_PASS=$(openssl rand -hex 16)
   keytool -genkeypair -keystore test.p12 -storetype PKCS12 -storepass:env MANGO_PASS \
-    -alias local -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Mango FPV Local Test"
+    -alias local -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Mango Studio Local Test"
   "$tools/apksigner" sign --ks test.p12 --ks-pass env:MANGO_PASS --v4-signing-enabled false \
-    --out "$out/Mango-FPV.apk" aligned.apk
-  "$tools/apksigner" verify --verbose "$out/Mango-FPV.apk"
-  "$tools/zipalign" -c 4 "$out/Mango-FPV.apk"
+    --out "$out/Mango-Studio.apk" aligned.apk
+  "$tools/apksigner" verify --verbose "$out/Mango-Studio.apk"
+  "$tools/zipalign" -c 4 "$out/Mango-Studio.apk"
 )
 
 firmware() (
-  arduino-cli compile -j 2 --fqbn esp32:esp32:esp32 --build-path "${MANGO_ARDUINO_BUILD:-$work/arduino}" \
-    --output-dir "$work/firmware" "$root/fpv/timer/MangoTelemetry"
-  cp "$work/firmware/MangoTelemetry.ino.merged.bin" "$out/MangoTelemetry-DevKit.bin"
+  for sketch in MangoTelemetry MangoGate; do
+    arduino-cli compile -j 2 --fqbn esp32:esp32:esp32 --build-path "${MANGO_ARDUINO_BUILD:-$work/arduino}/$sketch" \
+      --output-dir "$work/firmware" "$root/fpv/timer/$sketch"
+    cp "$work/firmware/$sketch.ino.merged.bin" "$out/$sketch-DevKit.bin"
+  done
 )
 
 case "$target" in
   windows) windows ;;
   android) android ;;
   firmware) firmware ;;
-  all) windows; android; firmware ;;
-  *) echo 'Usage: build.sh [output] [all|windows|android|firmware]' >&2; exit 2 ;;
+  linux) linux ;;
+  all) windows; linux; android; firmware ;;
+  *) echo 'Usage: build.sh [output] [all|windows|linux|android|firmware]' >&2; exit 2 ;;
 esac
-echo "Mango FPV · $out"
+echo "Mango Studio · $out"
