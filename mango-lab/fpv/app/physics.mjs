@@ -1,3 +1,4 @@
+import { response, windAt, landing, margin } from "./dynamics.mjs";
 import R from "@dimforge/rapier3d-compat";
 import { Euler, Quaternion, Vector3 } from "three";
 import { clamp, start, crosses, gates } from "./course.mjs";
@@ -21,6 +22,7 @@ export class Flight {
     const s = this.spec;
     this.config = s.config;
     const c = this.config;
+    this.obstacles = course.objects || [];
     this.hoverLesson = hoverLesson;
     this.gates = hoverLesson ? [] : gates(course);
     this.index = 0;
@@ -46,8 +48,10 @@ export class Flight {
         .setCcdEnabled(true)
         .setCanSleep(false),
     );
-    this.world.createCollider(
-      R.ColliderDesc.ball(0.25)
+    this.contacts = [];
+    const frameRadius = Math.min(0.25, s.arm * 0.72);
+    this.core = this.world.createCollider(
+      R.ColliderDesc.ball(frameRadius)
         .setMassProperties(
           s.kg,
           { x: 0, y: 0, z: -s.cg / 1000 },
@@ -57,10 +61,47 @@ export class Flight {
         .setRestitution(0.05),
       this.body,
     );
-    this.world.createCollider(
-      R.ColliderDesc.cuboid(100, 0.3, 100).setTranslation(0, -0.3, 0),
+    // A small landing skid keeps the original 25 cm ground clearance.
+    const skid = this.world.createCollider(
+      R.ColliderDesc.ball(0.04).setTranslation(0, -0.21, 0).setDensity(0),
+      this.body,
     );
-    for (const g of this.gates.slice(0,course.lapLength)) {
+    this.parts = [
+      [this.core, "Корпус"],
+      [skid, "Опора"],
+    ];
+    for (const [i, { x, z }] of s.layout.entries()) {
+      const arm = this.world.createCollider(
+        R.ColliderDesc.cuboid(0.012, 0.012, s.arm / 2)
+          .setTranslation((s.arm * x) / 2, 0, (s.arm * z) / 2)
+          .setRotation(
+            new Quaternion().setFromAxisAngle(
+              new Vector3(0, 1, 0),
+              Math.atan2(x, z),
+            ),
+          )
+          .setDensity(0),
+        this.body,
+      );
+      this.parts.push([arm, "Луч " + (i + 1)]);
+      const prop = this.world.createCollider(
+        R.ColliderDesc.cylinder(
+          0.012,
+          c.diameter * 0.0127 * (c.guard ? 1.12 : 1),
+        )
+          .setTranslation(s.arm * x, 0.01, s.arm * z)
+          .setDensity(0),
+        this.body,
+      );
+      this.parts.push([prop, "Винт " + (i + 1)]);
+    }
+    this.world.createCollider(
+      R.ColliderDesc.cuboid(100, 0.3, 100)
+        .setTranslation(0, -0.3, 0)
+        .setFriction(c.friction)
+        .setFrictionCombineRule(R.CoefficientCombineRule.Multiply),
+    );
+    for (const g of this.gates.slice(0, course.lapLength)) {
       for (const i of [-1, 1]) {
         const c = R.ColliderDesc.cuboid(
           0.145,
@@ -124,6 +165,18 @@ export class Flight {
         -stepSize / (0.014 + 0.006 * c.diameter * Math.sqrt(s.propLoad)),
       );
   }
+  addObstacles(props = []) {
+    for (const [kind, x, z, w, d, h, y] of props) {
+      if (kind !== "road")
+        this.world.createCollider(
+          R.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setTranslation(
+            x,
+            y + h / 2,
+            z,
+          ),
+        );
+    }
+  }
   pose() {
     return [
       ...this.pos.toArray(),
@@ -169,6 +222,10 @@ export class Flight {
       warning: alerts.join(" · "),
       wash: this.wash,
       ground: this.ground,
+      margin: margin(this),
+      deformation: this.depth || 0,
+      contact: this.contact,
+      thrust: this.rotors.map((r) => r.thrust),
     };
   }
   power(watts, cooling) {
@@ -268,10 +325,13 @@ export class Flight {
         this.batteryTemp - 56,
       );
       const limit = (this.cell / 4.2) * Math.max(0.5, 1 - thermal * 0.012);
-      const target = Math.min(limit, Math.sqrt(Math.max(0, demand / s.thrust)));
+      const target = Math.min(
+        limit,
+        response(c.curve, Math.max(0, demand / s.thrust), true),
+      );
       r.level += (target - r.level) * this.spool;
       speed += r.level;
-      const nominal = (r.level ** 2 * s.thrust) / c.rotors;
+      const nominal = (response(c.curve, r.level) * s.thrust) / c.rotors;
       const ripple = Math.sin(this.t * 34 + 2.7 * i);
       const flow = 1 + this.ground - this.wash * (0.15 + 0.11 * ripple);
       r.thrust = nominal * flow * (1 - r.damage / 100);
@@ -361,15 +421,25 @@ export class Flight {
     const mid = Math.min(ceiling, s.hover);
     const command = mid + throttle * (throttle > 0 ? ceiling - mid : mid);
     const collective = acro
-      ? command ** 2 * s.thrust
+      ? response(this.config.curve, command) * s.thrust
       : (s.kg * (9.81 + (throttle * (assisted ? 4 : 7) - v.y) * 4.2)) /
         Math.max(0.35, up.y);
     const lift = this.motors(clamp(collective, 0, s.thrust));
     const force = this.f.copy(up).multiplyScalar(lift);
-    const gust =
-      this.wind * (Math.sin(0.77 * this.t) + 0.23 * Math.sin(3.2 * this.t));
-    const windX = v.x - 2.5 * gust,
-      windZ = v.z - gust;
+    const [wx, wz] = windAt(
+      this.config,
+      this.wind,
+      this.t,
+      this.pos,
+      this.obstacles,
+    );
+    const windX = v.x - wx,
+      windZ = v.z - wz;
+    const [depth, support, damping] = landing(this.config, this.pos, v);
+    this.depth = depth;
+    force.y += support * s.kg;
+    force.x -= damping * v.x * s.kg;
+    force.z -= damping * v.z * s.kg;
     const area = (s.arm * 2) ** 2 * (this.config.guard ? 1.03 : 0.76);
     const drag = 0.5 * s.density * area;
     const brake = assisted ? 1.05 : 0.18;
@@ -386,6 +456,15 @@ export class Flight {
     q.copy(body.rotation());
     const after = body.linvel();
     this.collide(after);
+    let touch = this.depth > 0 ? "Опора" : "";
+    for (const [collider, name] of this.parts)
+      this.world.contactPairsWith(collider, (other) => {
+        this.world.contactPair(collider, other, (m) => {
+          if (m.numSolverContacts()) touch = name;
+        });
+      });
+    if (touch && !this.contact) this.contacts.push(+this.t.toFixed(5));
+    this.contact = touch;
     v.copy(after);
     const now = this.pos.toArray();
     if (Math.max(Math.abs(now[0]), Math.abs(now[2])) > 56 || now[1] > 36)

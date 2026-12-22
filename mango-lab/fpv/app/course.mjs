@@ -142,18 +142,23 @@ export function validateTrack(v, { allowEmpty = false } = {}) {
     points.push(p.slice());
   }
   const result = { name: v.name.trim(), map: v.map, points };
+  if (v.gateSize != null) {
+    if (![1.15, 2, 3.05].includes(v.gateSize))
+      throw Error("Неизвестный размер ворот");
+    if (v.gateSize !== 3.05) result.gateSize = v.gateSize;
+  }
   if (v.objects != null) result.objects = checkedProps(v.objects);
   return result;
 }
 export function routeLength(course) {
   return course.points.reduce((n, b, i) => {
-    const a = course.points[i - 1] || start;
+    const a = course.points[i - 1] || course.origin || start;
     return n + Math.hypot(...a.map((v, k) => v - b[k]));
   }, 0);
 }
 export function gates(course) {
   return course.points.map(([x, y, z], i) => {
-    const a = course.points[i - 1] || start;
+    const a = course.points[i - 1] || course.origin || start;
     let dx = x - a[0],
       dz = z - a[2];
     // A single physical entrance must work from the launch pad and from the last gate.
@@ -168,7 +173,7 @@ export function gates(course) {
         dz = z - start[2];
       }
     }
-    const l = Math.hypot(dx, dz);
+    const l = Math.hypot(dx, dz) || 1;
     return {
       x,
       y,
@@ -176,7 +181,7 @@ export function gates(course) {
       dx: dx / l,
       dz: dz / l,
       angle: Math.atan2(-dx, -dz),
-      size: 3.05,
+      size: course.gateSize ?? 3.05,
     };
   });
 }
@@ -199,15 +204,18 @@ export const fmt = (s) =>
       ":" +
       ((Math.round(s * 100) % 6000) / 100).toFixed(2).padStart(5, "0")
     : "—";
-export const stick = (v) =>
-  Math.abs(v) < 0.06
+export const stick = (v) => zoned(v, 0.06);
+const zoned = (v, dead) =>
+  Math.abs(v) < dead
     ? 0
-    : Math.sign(v) * Math.pow((Math.min(1, Math.abs(v)) - 0.06) / 0.94, 1.45);
-export function axes(raw, cfg) {
+    : Math.sign(v) *
+      Math.pow((Math.min(1, Math.abs(v)) - dead) / (1 - dead), 1.45);
+export function axes(raw, cfg, dead = 0.06) {
   return cfg.map(([i, flip, mid, low, high]) => {
     const v = (raw[i] ?? mid) - mid;
-    return stick(
+    return zoned(
       (flip ? -v : v) / Math.max(0.1, v < 0 ? mid - low : high - mid),
+      dead,
     );
   });
 }

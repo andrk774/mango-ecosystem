@@ -37,6 +37,8 @@ const defaults = {
   ghost: true,
   rumble: false,
   gyro: false,
+  grid: false,
+  noHints: false,
   expo: 0,
   sensitivity: 100,
   device: "",
@@ -66,6 +68,15 @@ function validMapping(channels) {
 function calibration(raw) {
   const mapped = validMapping(raw.channels);
   const result = {
+    dead: Number.isFinite(raw.dead) ? clamp(raw.dead, 0, 40) : 6,
+    ...Object.fromEntries(
+      [0, 1, 2, 3].map((i) => [
+        "gain" + i,
+        Number.isFinite(raw["gain" + i])
+          ? clamp(raw["gain" + i], 25, 150)
+          : 100,
+      ]),
+    ),
     sensitivity:
       Number.isFinite(raw.sensitivity) &&
       raw.sensitivity >= 25 &&
@@ -88,7 +99,24 @@ function calibration(raw) {
 }
 function preferences(raw) {
   const result = { ...defaults, ...calibration(raw) };
-  for (const key of ["pad", "touch", "ghost", "rumble", "gyro", "device"])
+  if (
+    Array.isArray(raw.joys) &&
+    raw.joys.length === 2 &&
+    raw.joys.every(
+      (p) => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite),
+    )
+  )
+    result.joys = raw.joys;
+  for (const key of [
+    "pad",
+    "touch",
+    "grid",
+    "noHints",
+    "ghost",
+    "rumble",
+    "gyro",
+    "device",
+  ])
     if (typeof raw[key] === typeof defaults[key]) result[key] = raw[key];
   if (typeof raw.mode === "string" && Object.hasOwn(modes, raw.mode))
     result.mode = raw.mode;
@@ -126,17 +154,20 @@ function profile(pad) {
   if (!prefs.device && suggested(pad) === "standard") return prefs;
   const name = suggested(pad);
   return {
+    ...calibration(prefs),
     layout: name,
     channels: layout(name),
     expo: prefs.expo,
     sensitivity: prefs.sensitivity,
   };
 }
-const curve = (value, config) =>
+const curve = (value, config, i) =>
   clamp(
     (value *
       (1 + ((value * value - 1) * config.expo) / 100) *
-      config.sensitivity) /
+      config.sensitivity *
+      (config["gain" + i] ?? 100)) /
+      100 /
       100,
     -1,
     1,
@@ -192,6 +223,51 @@ export function buzz() {
   if (prefs.pad && prefs.rumble) void vibrate(getPad());
 }
 
+function arrange() {
+  sticks.forEach((el, i) => {
+    const left = window.studioHost?.a11y?.left;
+    const xy = prefs.joys?.[left ? 1 - i : i];
+    if (!xy) {
+      el.style.cssText = left
+        ? i === 0
+          ? "left:auto;right:var(--in)"
+          : "right:auto;left:var(--in)"
+        : "";
+      return;
+    }
+    const size = clamp(
+      xy[2],
+      72,
+      Math.min(innerWidth * 0.45, innerHeight * 0.4, 200),
+    );
+    el.style.cssText = `width:${size}px;left:${clamp(xy[0] * innerWidth, size / 2, innerWidth - size / 2)}px;top:${clamp(xy[1] * innerHeight, size / 2, innerHeight - size / 2 - 24)}px;bottom:auto;right:auto;transform:translate(-50%,-50%)`;
+  });
+}
+window.addEventListener("resize", arrange);
+arrange();
+let usedPad = "";
+export function beginControl() {
+  usedPad = prefs.pad ? getPad()?.id || "" : "";
+  arrange();
+}
+export function neutralIssue() {
+  if (!prefs.pad) return "";
+  const pad = getPad();
+  if (usedPad && pad?.id !== usedPad)
+    return "Подключите " + usedPad + " или выйдите для смены пульта.";
+  if (!pad) return "";
+  const c = profile(pad);
+  return c.channels.some(([axis, , mid, lo, hi]) => {
+    const delta = pad.axes[axis] - mid;
+    return (
+      !Number.isFinite(delta) ||
+      Math.abs(delta) >
+        Math.max(0.06, c.dead / 100) * (delta < 0 ? mid - lo : hi - mid)
+    );
+  })
+    ? "Верните четыре оси в нейтраль."
+    : "";
+}
 export function reset() {
   keys.clear();
   fingers.fill(0);
@@ -255,17 +331,21 @@ export function bind(cmd) {
   window.addEventListener("keyup", (e) => keys.delete(e.code));
   window.addEventListener("blur", () => {
     reset();
-    cmd("lost");
+    cmd("lost", "Окно потеряло фокус");
   });
-  window.addEventListener("gamepaddisconnected", () => {
-    if (prefs.pad) cmd("lost");
+  window.addEventListener("gamepaddisconnected", (e) => {
+    if (prefs.pad && (!e.gamepad || !usedPad || e.gamepad.id === usedPad))
+      cmd("lost", "Отключён пульт " + (usedPad || e.gamepad?.id || ""));
   });
 }
 export function input() {
   const k = (p, n) => Number(keys.has(p)) - Number(keys.has(n));
   const pad = prefs.pad && getPad(),
     config = profile(pad);
-  const physical = pad ? axes(pad.axes, config.channels) : fingers;
+  if (pad && !usedPad) usedPad = pad.id;
+  const physical = pad
+    ? axes(pad.axes, config.channels, config.dead / 100)
+    : fingers;
   const motion = prefs.gyro ? tilt() : null;
   return [
     k("KeyD", "KeyA"),
@@ -273,7 +353,7 @@ export function input() {
     k("ArrowRight", "ArrowLeft"),
     k("ArrowUp", "ArrowDown"),
   ].map((v, i) =>
-    curve(v || fingers[i] || motion?.[i - 2] || physical[i], config),
+    curve(v || fingers[i] || motion?.[i - 2] || physical[i], config, i),
   );
 }
 
@@ -341,7 +421,22 @@ export function settings() {
     `<label>${label}<input id="${id}" type="checkbox" ${value ? "checked" : ""}></label>`;
   const slider = (id, label, min, max) =>
     `<label>${label}<input type="range" id="${id}" min="${min}" max="${max}"><output id="${id}Value"></output></label>`;
-  const tick = setInterval(refresh, 70);
+  const tuned = [
+    "expo",
+    "sensitivity",
+    "dead",
+    ...names.map((_, i) => "gain" + i),
+  ];
+  let joys = structuredClone(
+      prefs.joys ?? [
+        [0.2, 0.68, 120],
+        [0.8, 0.68, 120],
+      ],
+    ),
+    moved = !!prefs.joys;
+  let samples = [],
+    lastPoll = 0;
+  const tick = setInterval(refresh, 33);
   panel(
     "Управление",
     `
@@ -355,12 +450,20 @@ export function settings() {
     <label>Порывы ветра<select id="wind"><option value="0">Штиль</option><option value="0.65">Слабые</option><option value="1.7">Сильные</option></select></label>
     ${switcher("ghost", "Показывать лучший полёт")}${switcher("coach", "Голосовой инструктор", read("coach", false))}
     ${switcher("touch", "Стики на экране")}${switcher("gyro", "Наклон телефона · крен и тангаж")}
+    ${switcher("grid", "Сетка кадра и горизонт FPV")}${switcher("noHints", "Самостоятельно · скрыть подсказки")}
+    <details class="study"><summary>Положение экранных стиков</summary>
+    <p>Перетаскивайте круги. Для изменения размера тяните нижний край круга вверх или вниз.</p>
+    <div id="joyPreview"><button>Л</button><button>П</button></div><button id="defaultJoy">Сбросить</button></details>
     <div id="motion"><button id="zeroTilt">Принять наклон за центр</button><p id="gyroInfo" role="status"></p></div>
     ${slider("sensitivity", "Чувствительность", 25, 150)}${slider("expo", "Экспонента", 0, 100)}
+    <details class="study"><summary>Чувствительность по осям</summary>${names.map((name, i) => slider("gain" + i, name, 25, 150)).join("")}</details>
     <small>Экспонента смягчает движения стика около центра. Чувствительность меняет силу команды.</small>
     ${switcher("padOn", "Управление с USB-пульта или геймпада", prefs.pad)}
     <div id="mapping">
       <p id="pad"></p>
+      ${slider("dead", "Мёртвая зона", 0, 40)}
+      <small id="poll"></small><p id="drift" class="alert"></p><small>Пики отклонений до и после мёртвой зоны, последние 30 опросов. Отпустите стики для проверки шума.</small>
+      <div id="noise">${names.map((name, i) => `<div>${name}<meter min="0" max="1" id="raw${i}"></meter><meter min="0" max="1" id="clean${i}"></meter></div>`).join("")}</div>
       <label id="deviceRow">Профиль<select id="device"></select></label>
       <label>Раскладка<select id="layout">${Object.entries(layouts)
         .map(([k, v]) => `<option value="${k}">${v}</option>`)
@@ -388,6 +491,38 @@ export function settings() {
       listen(prefs.gyro);
     },
   );
+  function preview() {
+    all("#joyPreview button").forEach((b, i) => {
+      const [x, y, r] = joys[i];
+      b.style.cssText = `left:${x * 100}%;top:${y * 100}%;width:${r * 0.4}px`;
+      b.onpointerdown = (e) => {
+        const field = $("#joyPreview").getBoundingClientRect();
+        const resize = e.clientY > b.getBoundingClientRect().bottom - 15;
+        b.setPointerCapture(e.pointerId);
+        b.onpointermove = (k) => {
+          if (!b.hasPointerCapture(k.pointerId)) return;
+          moved = true;
+          joys[i] = resize
+            ? [x, y, clamp(r + 5 * (k.clientY - e.clientY), 72, 200)]
+            : [
+                clamp((k.clientX - field.x) / field.width, 0.1, 0.9),
+                clamp((k.clientY - field.y) / field.height, 0.18, 0.82),
+                r,
+              ];
+          preview();
+        };
+      };
+    });
+  }
+  preview();
+  $("#defaultJoy").onclick = () => {
+    moved = false;
+    joys = [
+      [0.2, 0.68, 120],
+      [0.8, 0.68, 120],
+    ];
+    preview();
+  };
   $("#wind").value = prefs.wind;
   $("#mapping").hidden = !prefs.pad;
   $("#padOn").onchange = (e) => {
@@ -425,11 +560,9 @@ export function settings() {
     gyro.checked = true;
     calibrate();
   };
-  const tuning = () => ({
-    expo: +$("#expo").value,
-    sensitivity: +$("#sensitivity").value,
-  });
-  for (const id of ["expo", "sensitivity"]) {
+  const tuning = () =>
+    Object.fromEntries(tuned.map((id) => [id, +$("#" + id).value]));
+  for (const id of tuned) {
     const slider = $("#" + id);
     slider.oninput = () => ($("#" + id + "Value").value = slider.value + "%");
   }
@@ -466,7 +599,9 @@ export function settings() {
     const settings = profile(pad);
     cfg = structuredClone(settings.channels);
     $("#layout").value = settings.layout ?? "custom";
-    for (const id of ["expo", "sensitivity"]) {
+    samples = [];
+    lastPoll = 0;
+    for (const id of tuned) {
       $("#" + id).value = settings[id];
       $("#" + id).oninput();
     }
@@ -501,6 +636,8 @@ export function settings() {
           : "Ждём датчик. Если значения не меняются, проверьте разрешение и HTTPS.";
     }
     if (!pad) {
+      $("#poll").textContent = "";
+      $("#drift").textContent = "";
       for (const i of names.keys()) $("#ch" + i).value = "—";
       return;
     }
@@ -521,9 +658,41 @@ export function settings() {
         ch[4] = Math.max(ch[4], v);
       }
     const config = tuning();
-    axes(pad.axes, cfg).forEach(
-      (v, i) => ($("#ch" + i).value = Math.round(curve(v, config) * 100) + "%"),
-    );
+    const now = performance.now();
+    const raw = cfg.map(([axis, , mid, lo, hi]) => {
+      const d = (pad.axes[axis] ?? mid) - mid;
+      return d / Math.max(0.1, d < 0 ? mid - lo : hi - mid);
+    });
+    samples.push({ now, raw });
+    if (samples.length > 30) samples.shift();
+    if (lastPoll && now > samples[0].now)
+      $("#poll").textContent =
+        "Опрос браузером · " +
+        Math.round(((samples.length - 1) * 1000) / (now - samples[0].now)) +
+        " Гц · интервал " +
+        Math.round(now - lastPoll) +
+        " мс";
+    lastPoll = now;
+    let drifting = false;
+    const dead = config.dead / 100;
+    axes(pad.axes, cfg, dead).forEach((v, i) => {
+      const values = samples.map((s) => s.raw[i]),
+        peak = Math.max(...values.map(Math.abs));
+      $("#raw" + i).value = peak;
+      $("#clean" + i).value = Math.max(0, (peak - dead) / (1 - dead));
+      if (
+        samples.length === 30 &&
+        peak > 0.035 &&
+        peak < 0.23 &&
+        Math.max(...values) - Math.min(...values) < 0.035
+      )
+        drifting = true;
+      $("#ch" + i).value = Math.round(curve(v, config, i) * 100) + "%";
+    });
+    $("#drift").textContent =
+      drifting && !automatic && !manual
+        ? "Возможен дрейф центра. Отпустите стики и повторите калибровку."
+        : "";
   }
   $("#device").onchange = (e) => {
     device = e.target.value;
@@ -590,6 +759,9 @@ export function settings() {
       mode: $("#mode").value,
       wind: +$("#wind").value,
       touch: $("#touch").checked,
+      joys: moved ? joys : null,
+      grid: $("#grid").checked,
+      noHints: $("#noHints").checked,
       pad: use,
       ghost: $("#ghost").checked,
       gyro: gyro.checked,
@@ -597,6 +769,7 @@ export function settings() {
     });
     write("coach", $("#coach").checked);
     write("controls", prefs);
+    arrange();
     close();
   };
   refresh();

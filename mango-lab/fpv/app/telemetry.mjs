@@ -45,13 +45,18 @@ async function identify(port) {
 
 async function connect(button) {
   if (connecting || link) return;
-  let port, message;
+  let port,
+    message,
+    release,
+    opened = false;
   connecting = true;
   render();
   try {
     port = await navigator.serial.requestPort();
     if (!button.isConnected) return;
+    release = window.studioHost?.claimPort?.(port);
     await port.open({ baudRate: 115200 });
+    opened = true;
     if (!(await identify(port))) {
       message =
         "Экран не ответил. Проверьте прошивку MangoTelemetry, питание и провода OLED.";
@@ -59,7 +64,7 @@ async function connect(button) {
     }
     if (!button.isConnected) return;
     const writer = port.writable.getWriter();
-    link = { port, writer, busy: false, last: -Infinity };
+    link = { port, writer, release, busy: false, last: -Infinity };
     port.addEventListener("disconnect", lost);
   } catch (e) {
     message =
@@ -67,20 +72,24 @@ async function connect(button) {
         ? "Порт не выбран"
         : "Проверьте кабель и закройте программы, которые занимают порт.";
   } finally {
-    if (port && !link) await port.close().catch(() => {});
+    if (!link) {
+      if (opened) await port.close().catch(() => {});
+      release?.();
+    }
     connecting = false;
     render(message);
   }
 }
 
-async function disconnect() {
+export async function disconnect() {
   if (!link) return;
-  const { port, writer } = link;
+  const { port, writer, release } = link;
   link = null;
   port.removeEventListener("disconnect", lost);
   writer.releaseLock();
   render();
   await port.close().catch(() => {});
+  release?.();
 }
 
 function lost() {

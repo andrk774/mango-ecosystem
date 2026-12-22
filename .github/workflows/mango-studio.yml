@@ -1,0 +1,51 @@
+name: Mango Studio
+on:
+  pull_request:
+    paths: ['mango-lab/**', '.github/workflows/mango-studio.yml']
+  push:
+    paths: ['mango-lab/**', '.github/workflows/mango-studio.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  studio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: mango-lab
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mango-lab/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: mango-lab/mqtt/go.mod
+          cache-dependency-path: mango-lab/mqtt/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Dependencies
+        run: |
+          npm ci --ignore-scripts --no-audit
+          python3 -m pip install playwright==1.62.0 markdown-it-py==4.0.0 paho-mqtt==2.1.0
+          python3 -m playwright install --with-deps chromium
+          mkdir -p "$RUNNER_TEMP/studio-browser"
+          ln -s "$(python3 -c 'from playwright.sync_api import sync_playwright; print(sync_playwright().start().chromium.executable_path)')" "$RUNNER_TEMP/studio-browser/chromium"
+          echo "$RUNNER_TEMP/studio-browser" >> "$GITHUB_PATH"
+      - name: Studio tests
+        run: |
+          set -o pipefail
+          bash tools/check06.sh 2>&1 | tee ../studio-check.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mango-studio-report
+          path: |
+            studio-check.log
+            mango-lab/dist/translation-gaps.json
+            mango-lab/docs/STATUS-060.md
+            mango-lab/docs/SBOM.cdx.json

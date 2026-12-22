@@ -1,6 +1,8 @@
 import { workshop } from "./construction.mjs";
-import { directPath, randomRoute } from "./maps.mjs";
+import { checkedProps, directPath, randomRoute } from "./maps.mjs";
 import {
+  start,
+  routeLength,
   GateTimer,
   fmt,
   clamp,
@@ -19,7 +21,24 @@ import {
   read,
   write,
 } from "./ui.mjs";
-export function editor(course, custom, commit) {
+function plan(c) {
+  const line = [start, ...c.points];
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 122 142" width="732" height="852"><rect width="122" height="142" fill="white"/><text x="5" y="8" font-size="4">${escape(c.name)} · ${Math.round(routeLength(c))} м</text>
+    <g transform="translate(61 68)">
+    ${Array.from({ length: 11 }, (_, i) => `<path stroke="#ccc" stroke-width=".15" d="M-55 ${i * 10 - 50}h110 M${i * 10 - 50} -55v110"/>`).join("")}
+    ${c.objects.map(([, x, z, w, d]) => `<rect x="${x - w / 2}" y="${z - d / 2}" width="${w}" height="${d}" fill="#acb3b6"/>`).join("")}
+    <polyline stroke="#21766e" stroke-width=".7" points="${line.map(([x, , z]) => x + "," + z).join(" ")}" fill="none"/>
+    ${line.map(([x, y, z], i) => `<g transform="translate(${x} ${z})"><circle r="3" fill="${i ? "#f99567" : "#64d5bd"}"/><text font-size="3.2" text-anchor="middle" y="1">${i || "С"}</text><text font-size="2.5" y="-3.5" text-anchor="middle">${y} м</text></g>`).join("")}</g>
+    <path d="M6 126h10" stroke="black"/><text x="6" y="132" font-size="3">10 м · С — старт · над номером указана высота</text></svg>`;
+}
+export function editor(course, custom, commit, original = course.points) {
+  const previous = read("draft", null);
+  const spec = vehicle(read("model", presets[0]));
+  const radius = Math.max(
+    0.26,
+    spec.arm + spec.config.diameter * 0.0127 * (spec.config.guard ? 1.12 : 1),
+  );
+  let dirty = false;
   let objects = course.objects || [],
     points = structuredClone(course.points),
     i = 0,
@@ -29,20 +48,108 @@ export function editor(course, custom, commit) {
     `<label>Название<input id="trackName" maxlength="36" value="${escape(custom || course.objects ? course.name : "Мой маршрут")}"></label>
  <label>Рельеф<select id="map"><option value="0">Йосемити</option><option value="1">Лаутербруннен</option></select></label>
  <div class="rack"><button id="world">3D-редактор</button><button id="random">Случайная трасса</button></div><p>Нажмите на поле, чтобы добавить ворота. Перетащите номер, чтобы переместить их. Мятная точка — старт. Шаг сетки 10 м.</p>
+ <label>Проём всех ворот<select id="gateType"><option value="3.05">Учебный · 5,76 м</option><option value="2">Спорт · 3,66 м</option><option value="1.15">Точный · 1,96 м</option></select></label>
  <canvas id="editor" width="784" height="784"></canvas><label><b id="gateNum"></b><input type="range" id="height" min="3" max="16" step=".5"><output id="hm"></output></label>
  <div class="rack"><button id="remove">Убрать ворота</button><button id="clear">Очистить</button><button id="import">Из JSON</button><button id="export">В JSON</button><input hidden id="file" type="file" accept=".json"></div>
- <p class="alert" id="error"></p><div class="rack"><button id="save" class="orange">${custom ? "Обновить" : "Сохранить трассу"}</button>${custom ? '<button id="drop">Удалить трассу</button>' : ""}</div>`,
+ <div class="rack"><button id="reverse">Обратный порядок</button><button id="compareMap">Сравнить правки</button><button id="paper">План SVG</button>${previous ? '<button id="restoreMap">Открыть черновик</button>' : ""}</div>
+ <p id="compareText"></p><p class="alert" id="error"></p><div class="rack"><button id="save" class="orange">${custom ? "Обновить" : "Сохранить трассу"}</button>${custom ? '<button id="drop">Удалить трассу</button>' : ""}</div>`,
   );
   const el = $("#editor");
   $("#map").value = course.map;
-  $("#world").onclick = () => {
-    const draft = {
-      name: $("#trackName").value,
-      map: +$("#map").value,
-      points,
-      objects,
+  $("#gateType").value = course.gateSize ?? 3.05;
+  const state = () => ({
+    name: $("#trackName").value,
+    map: +$("#map").value,
+    points,
+    objects,
+    gateSize: +$("#gateType").value,
+  });
+  const save = () => {
+    dirty = true;
+    write("draft", state());
+  };
+  window.studioDirty = () => el.isConnected && dirty;
+  for (const id of ["trackName", "map", "gateType"]) $("#" + id).oninput = save;
+  if ($("#restoreMap"))
+    $("#restoreMap").onclick = () => {
+      try {
+        const { points, objects, ...other } = previous;
+        if (
+          typeof other.name !== "string" ||
+          other.name.length > 36 ||
+          ![0, 1].includes(other.map) ||
+          !Array.isArray(points) ||
+          points.length > 24 ||
+          points.some(
+            (p) =>
+              !Array.isArray(p) ||
+              p.length !== 3 ||
+              !p.every(Number.isFinite) ||
+              p[1] < 3 ||
+              p[1] > 16 ||
+              Math.abs(p[0]) > 46 ||
+              Math.abs(p[2]) > 46,
+          )
+        )
+          throw Error();
+        editor(
+          {
+            ...other,
+            points,
+            objects: checkedProps(objects),
+            gateSize: [1.15, 2, 3.05].includes(other.gateSize)
+              ? other.gateSize
+              : 3.05,
+          },
+          custom,
+          commit,
+          original,
+        );
+      } catch {
+        $("#error").textContent = "Черновик повреждён";
+      }
     };
-    workshop(draft, (c) => editor(c, custom, commit));
+  $("#compareMap").onclick = () => {
+    update(false);
+    const ctx = el.getContext("2d");
+    function diff(before, after, color) {
+      const list = after.filter(
+        (p) => !before.some((q) => q.every((n, k) => p[k] === n)),
+      );
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 0.9;
+      for (const [x, , z] of list) {
+        ctx.beginPath();
+        ctx.arc(x, z, 4, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      return list.length;
+    }
+    $("#compareText").textContent =
+      "Мятным добавлено " +
+      diff(original, points, "#63ffd4") +
+      " · красным удалено " +
+      diff(points, original, "#ff6459");
+  };
+  $("#reverse").onclick = () => {
+    try {
+      const next = validateTrack({
+        ...state(),
+        points: points.slice().reverse(),
+      });
+      const issue = directPath(next.points, objects, radius);
+      if (issue) throw Error(issue);
+      points = next.points;
+      i = 0;
+      update();
+      $("#compareText").textContent = "Подход от старта свободен";
+    } catch (e) {
+      $("#error").textContent = e.message;
+    }
+  };
+  $("#world").onclick = () => {
+    const draft = state();
+    workshop(draft, (c) => editor(c, custom, commit, original));
   };
   $("#random").onclick = () => {
     const next = randomRoute(objects);
@@ -55,7 +162,9 @@ export function editor(course, custom, commit) {
     i = 0;
     update();
   };
-  function update() {
+  function update(changed = true) {
+    if (changed) save();
+    $("#compareText").textContent = "";
     mapCanvas(el, points, i);
     if (objects.length) {
       const context = el.getContext("2d");
@@ -114,23 +223,18 @@ export function editor(course, custom, commit) {
   };
   const apply = (fn) => {
     try {
-      const issue = directPath(points, objects);
+      const issue = directPath(points, objects, radius);
       if (issue) throw Error(issue);
-      fn(
-        validateTrack({
-          name: $("#trackName").value,
-          map: +$("#map").value,
-          points,
-          objects,
-        }),
-      );
+      fn(validateTrack(state()));
     } catch (e) {
       $("#error").textContent = e.message;
     }
   };
   function persist(track) {
-    if (commit(track)) close();
-    else
+    if (commit(track)) {
+      write("draft", null);
+      close();
+    } else
       $("#error").textContent =
         "Изменения не сохранены. Освободите место или скачайте трассу через «В JSON».";
   }
@@ -141,6 +245,8 @@ export function editor(course, custom, commit) {
         persist(null);
       }
     };
+  $("#paper").onclick = () =>
+    apply((c) => download("Mango-route.svg", plan(c)));
   $("#export").onclick = () =>
     apply((c) => download("mango-track.json", JSON.stringify(c)));
   $("#import").onclick = () => $("#file").click();
@@ -156,6 +262,7 @@ export function editor(course, custom, commit) {
       const c = validateTrack(JSON.parse(text));
       $("#trackName").value = c.name;
       $("#map").value = c.map;
+      $("#gateType").value = c.gateSize ?? 3.05;
       objects = c.objects || [];
       points = c.points;
       i = 0;
@@ -166,7 +273,7 @@ export function editor(course, custom, commit) {
         "Нужен файл Mango FPV до 2 МБ с корректными воротами";
     }
   };
-  update();
+  update(false);
 }
 let timer = new GateTimer();
 const laps = read("laps", []);
@@ -220,12 +327,16 @@ export function timing() {
       "Для подключения нужен Web Serial в Chrome или Edge на localhost либо по HTTPS.";
   }
   button.onclick = async () => {
-    let port;
+    let port,
+      release,
+      opened = false;
     button.disabled = true;
     try {
       port = await navigator.serial.requestPort();
       if (stopped) return;
+      release = window.studioHost?.claimPort?.(port);
       await port.open({ baudRate: 115200 });
+      opened = true;
       if (stopped) return;
       reader = port.readable.getReader();
       timer.last = null;
@@ -264,7 +375,8 @@ export function timing() {
     } finally {
       reader?.releaseLock();
       reader = null;
-      await port?.close().catch(() => {});
+      if (opened) await port.close().catch(() => {});
+      release?.();
       button.disabled = false;
     }
   };

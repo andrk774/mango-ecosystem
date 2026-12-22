@@ -1,0 +1,112 @@
+.brick.linked {
+  box-shadow:
+    0 0 0 2px #189b8d88,
+    0 4px 14px #11897626;
+}
+.brick.mutedNode {
+  opacity: 0.58;
+  border: 2px dashed var(--ink);
+}
+.brick b {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.brick:focus-visible {
+  outline: 3px solid var(--teal);
+}
+#wires .linked {
+  stroke-width: 4;
+}
+#wires text {
+  font-weight: 700;
+  pointer-events: none;
+}
+#flowMap {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  width: min(27%, 170px);
+  height: 82px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: crosshair;
+}
+#framePick {
+  position: absolute;
+  background: #22cbb120;
+  outline: 1px solid var(--teal);
+  pointer-events: none;
+}
+.eng {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.eng label,
+.eng details {
+  display: block;
+  padding: 0.4rem 0;
+}
+.eng summary {
+  font-weight: 700;
+  cursor: pointer;
+}
+.eng input,
+.eng select {
+  max-width: 100%;
+  font-size: 14px;
+  margin: 0 0.3rem;
+}
+.eng input[type="number"] {
+  width: 6.4rem;
+}
+.eng textarea,
+.eng svg {
+  display: block;
+  width: 100%;
+}
+.eng code,
+.eng pre,
+#log {
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 260px;
+  overflow-wrap: anywhere;
+}
+.eng [role="status"] {
+  margin: 1rem 0;
+  font-weight: bold;
+}
+.boardMap {
+  display: flex;
+  justify-content: space-between;
+  background: #163541;
+  color: white;
+  padding: 1rem;
+  gap: 0.6rem;
+  margin: 0.5rem auto;
+  max-width: 460px;
+  font: 13px/1.8 monospace;
+}
+.boardMap > div:last-child {
+  text-align: right;
+}
+.boardMap .used {
+  color: #7af5c3;
+}
+.foldedPart {
+  position: absolute;
+  width: 196px;
+  height: 124px;
+  display: grid;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  padding: 14px;
+  border: 2px solid #19a98e;
+  border-radius: 14px;
+  background: var(--card, #eefbf6);
+  color: var(--ink, #172d32);
+}

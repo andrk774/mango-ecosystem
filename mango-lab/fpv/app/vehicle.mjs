@@ -1,3 +1,4 @@
+import { thrustCurve, peak, response } from "./dynamics.mjs";
 // Fictional parts for the game. Dimensions are mm (frame) and inches (props).
 export const motors = {
   M08: {
@@ -233,11 +234,19 @@ export function normalizeModel(raw) {
   const p = fleet.find((m) => m.name === c.name) ?? fleet[0];
   const rotors = [4, 6, 8].includes(c.rotors) ? c.rotors : (p.rotors ?? 4);
   const motor = pick(c.motor, p.motor, motors);
+  let curve;
+  if (c.curve)
+    try {
+      curve = thrustCurve(c.curve);
+    } catch {}
   const prices = {};
   for (const key of Object.keys(parts))
     if (Number.isFinite(c.prices?.[key]))
       prices[key] = Math.round(bound(c.prices[key], 0, 0, 999999));
   return {
+    ...(typeof c.uid === "string" && /^[a-z0-9]{1,20}$/.test(c.uid)
+      ? { uid: c.uid }
+      : {}),
     name: p.name,
     type: p.type,
     frame: Math.round(bound(c.frame, p.frame, 55, 800)),
@@ -247,7 +256,15 @@ export function normalizeModel(raw) {
     color: Math.round(bound(c.color, p.color, 0, 0xffffff)),
     guard: typeof c.guard === "boolean" ? c.guard : (p.guard ?? false),
     motor,
-    power: bound(c.power, motors[motor].thrust, 0.1, 14),
+    ...(curve ? { curve } : {}),
+    shear: bound(c.shear, 0, -8, 8),
+    wake: c.wake === true,
+    surface: ["ice", "foam", "water", "dry"].includes(c.surface)
+      ? c.surface
+      : "dry",
+    friction: bound(c.friction, 0.5, 0, 2),
+    airModel: c.airModel === "isa" ? "isa" : "exp",
+    power: curve ? peak(curve) : bound(c.power, motors[motor].thrust, 0.1, 14),
     diameter: bound(c.diameter, p.diameter, 1, 10),
     pitch: bound(c.pitch, p.pitch, 0.5, 8),
     blades: [2, 3, 4].includes(c.blades) ? c.blades : (p.blades ?? 3),
@@ -315,7 +332,9 @@ export function vehicle(raw) {
   );
   const inertia = { x: radial / 2 + axial, y: radial + axial, z: radial / 2 };
   const density =
-    (1.204 * Math.exp(-c.elevation / 8500) * 293.15) / (273.15 + c.airTemp);
+    c.airModel === "isa"
+      ? 1.225 * (1 - 2.25577e-5 * c.elevation) ** 4.25588
+      : (1.204 * Math.exp(-c.elevation / 8500) * 293.15) / (273.15 + c.airTemp);
   const nominalSize = (motor.prop[0] + motor.prop[1]) / 2;
   const propLoad =
     (c.diameter / nominalSize) ** 2 *
@@ -336,7 +355,7 @@ export function vehicle(raw) {
       (0.55 + 0.45 * propLoad)) *
     (c.guard ? 0.93 : 1);
   const ratio = thrust / (kg * 9.81);
-  const hover = 1 / Math.sqrt(ratio);
+  const hover = response(c.curve, 1 / ratio, true);
   const disk = Math.PI * (0.0127 * c.diameter) ** 2;
   const efficiency =
     0.47 / (1 + 0.32 * Math.abs(1 - propLoad) + 0.04 * (c.blades - 2));
@@ -412,6 +431,15 @@ export function vehicle(raw) {
     hoverWatts,
     hoverSeconds,
     batteryMass,
+    masses: {
+      "Основа с ESC и винтами": frameMass,
+      Моторы: n * motor.g,
+      Батарея: batteryMass,
+      Защита: guardMass,
+      Контроллер: fc.g,
+      Камера: c.camera,
+      Груз: c.payload,
+    },
     clearance,
     errors,
     prices,

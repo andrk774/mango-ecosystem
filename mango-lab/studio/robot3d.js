@@ -6,6 +6,28 @@ function robotWorld(script) {
  <div class="wrap">${button("go3d", "▶", "accent") + button("stop3d", "■") + button("clear3d", "↺")}</div>
  <label>${tr("Рычаг", "Arm")} <input type="range" id="arm" min="0" max="80" value="15"></label></div></div><p id="sensor"></p>`,
   );
+  qs("#sensor").insertAdjacentHTML(
+    "afterend",
+    `
+    <div class="experiment">
+    <div class="wrap">${button("one3d", tr("Шаг", "Step"))}${button("compare3d", "BFS / DFS")}
+    <label>${tr("Очередь", "Queue")}<input type="range" min="0" max="0" value="0" id="front3d"></label></div>
+    <output id="stats3d"></output>
+    <details><summary>${tr("Калибровка и уклон", "Calibration and slope")}</summary>
+    <p>${tr("Стрелка — план, оранжевая линия — путь с проскальзыванием. Расчёт устойчивости при высоте центра масс 9 см.", "The arrow shows the plan. Orange shows the path with slip. Stability assumes a 9 cm centre of mass.")}</p>
+    <div class="dual">
+    <label>${tr("Проезд, см", "Travel, cm")}<input id="cm3d" type="number" min="1" max="1000" value="100"></label>
+    <label>${tr("Шаги", "Steps")}<input id="n3d" type="number" min="1" max="100" value="5"></label>
+    <label>${tr("Покрытие", "Surface")}<select id="floor3d"><option value="1">${tr("Эталон", "Reference")}</option><option value=".9">${tr("Песок", "Sand")} −10%</option><option value=".7">${tr("Лёд", "Ice")} −30%</option></select></label>
+    <label>${tr("Уклон", "Slope")} ° <input id="tilt3d" type="range" min="-55" max="55" value="0"></label>
+    </div></details>
+    <details><summary>${tr("Журнал UART и сортировка", "UART log and sorting")}</summary>
+    <label>MOVE F / B / L / R / W <input id="board3d" type="file" accept=".txt,.log"></label>
+    <p>${tr("Манипулятор. Стоя на базе, опустите рычаг до 10° для захвата, поднимите до 60° и разложите по признаку.", "Arm. At the base lower to 10° to pick up, raise to 60° and sort by property.")}</p>
+    <select id="task3d"><option>${tr("Цвет", "Colour")}</option><option>${tr("Форма", "Shape")}</option></select>
+    <div class="wrap"><strong id="item3d"></strong>${button("pickup3d", tr("Взять", "Pick up"))}${button("bin03d", "A")}${button("bin13d", "B")}</div><output id="sort3d"></output>
+    </details></div>`,
+  );
   const K = LabKit,
     box = qs("#scene"),
     canvas = qs("#map"),
@@ -28,7 +50,9 @@ function robotWorld(script) {
     frame = 0,
     count = 0,
     track = [76],
-    mode = "";
+    mode = "",
+    object;
+  const movement = [];
   const dirs = [-9, 1, 9, -1];
   const x = (n) => (n % 9) - 4,
     z = (n) => Math.floor(n / 9) - 4;
@@ -86,6 +110,12 @@ function robotWorld(script) {
     arm.position.set(0, 0.47, -0.1);
     body.add(arm);
     place(arm, 0.1, 0.1, 0.55, 0xff783d, 0, 0, -0.25);
+    object = [
+      place(arm, 0.105, 0.18, 1, 0xff9138, 0, 0, -0.62, true),
+      place(arm, 0.19, 0.19, 0.19, 0x4b9df5, 0, 0, -0.62),
+      place(arm, 0.105, 0.18, 1, 0x4b9df5, 0, 0, -0.62, true),
+      place(arm, 0.19, 0.19, 0.19, 0xff9138, 0, 0, -0.62),
+    ];
   } catch {
     box.textContent = tr(
       "WebGL недоступен. Режим карты.",
@@ -122,6 +152,27 @@ function robotWorld(script) {
               : "#1c354a";
       ctx.fillRect((i % 9) * 20, Math.floor(i / 9) * 20, 19, 19);
     }
+    if (search) {
+      const { v, front } = search.frames[+qs("#front3d").value];
+      for (const j of [v, ...front]) {
+        ctx.fillStyle = j === v ? "#cf619b" : "#749bf7";
+        ctx.fillRect((j % 9) * 20 + 3, Math.floor(j / 9) * 20 + 3, 13, 13);
+      }
+      qs("#stats3d").textContent =
+        search.label + " · #" + v + " → [" + front.join(", ") + "]";
+    } else qs("#stats3d").textContent = "";
+    const a = -Math.PI / 2 + (heading * Math.PI) / 2;
+    ctx.beginPath();
+    ctx.moveTo((loc % 9) * 20 + 10, Math.floor(loc / 9) * 20 + 10);
+    ctx.arc(
+      (loc % 9) * 20 + 10,
+      Math.floor(loc / 9) * 20 + 10,
+      Math.min(100, distance() + 10),
+      a - 0.25,
+      a + 0.25,
+    );
+    ctx.fillStyle = "#9bfdda66";
+    ctx.fill();
     ctx.font = "bold 17px sans-serif";
     ctx.fillStyle = "white";
     ctx.fillText(
@@ -129,15 +180,60 @@ function robotWorld(script) {
       (loc % 9) * 20 + 2,
       Math.floor(loc / 9) * 20 + 15,
     );
+    const slope = +qs("#tilt3d").value;
+    const travel =
+      (qs("#cm3d").valueAsNumber / qs("#n3d").valueAsNumber) *
+      +qs("#floor3d").value;
+    // The white arrow follows the nominal cell plan. Replay calibrated travel
+    // independently so changes to slip can be inspected at the same step.
+    const slip = +qs("#floor3d").value;
+    if (
+      Number.isFinite(travel) &&
+      travel > 0 &&
+      (slip !== 1 || travel !== 20)
+    ) {
+      let px = 90,
+        py = 170,
+        yaw = 0;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      for (const op of movement) {
+        const delta = (op === "F" ? 1 : op === "B" ? -1 : 0) * travel;
+        yaw += (((op === "R" ? 1 : op === "L" ? -1 : 0) * Math.PI) / 2) * slip;
+        px += Math.sin(yaw) * delta;
+        py -= Math.cos(yaw) * delta;
+        ctx.lineTo(px, py);
+      }
+      ctx.strokeStyle = ctx.fillStyle = "#f89741";
+      ctx.stroke();
+      ctx.fillRect(px - 2, py - 2, 5, 5);
+    }
     qs("#sensor").textContent =
       tr("До преграды ", "Clearance ") +
       distance() +
       " cm · " +
-      count * 20 +
+      (Number.isFinite(travel) && travel > 0
+        ? (count * travel).toFixed(1)
+        : "—") +
       " cm · " +
-      mode;
+      mode +
+      " · #" +
+      frame +
+      " · x " +
+      (loc % 9) +
+      " y " +
+      Math.floor(loc / 9) +
+      " · " +
+      heading * 90 +
+      "° · 17 × 16 cm · R↻ 11.7 cm · " +
+      slope +
+      "° " +
+      (Math.abs(Math.tan((slope * Math.PI) / 180) * 9) < 8
+        ? tr("устойчив", "stable")
+        : tr("риск опрокидывания", "tipping risk"));
     if (!body || !arm) return;
     obstacles.forEach((o, i) => (o.visible = blocks.has(i)));
+    world.rotation.x = (slope * Math.PI) / 180;
     body.position.set(x(loc), 0, z(loc));
     body.rotation.y = (-heading * Math.PI) / 2;
     arm.rotation.x = (+qs("#arm").value * Math.PI) / 180;
@@ -149,24 +245,93 @@ function robotWorld(script) {
     mode = msg;
     refresh();
   }
-  function toward(goal) {
-    const q = [[loc]],
-      seen = new Set([loc]);
-    for (const path of q) {
-      const v = path.at(-1);
-      if (v === goal) return path[1];
-      for (const k of dirs)
-        if (possible(v, v + k) && !seen.has(v + k)) {
-          seen.add(v + k);
-          q.push([...path, v + k]);
-        }
+  let search,
+    recording = "";
+  bind("#compare3d", () => {
+    stop();
+    search = robotSearch(loc, 5, possible);
+    const dfs = robotSearch(loc, 5, possible, true);
+    const stat = (r) =>
+      (r.path.length ? r.path.length - 1 : "×") + " / " + r.frames.length;
+    search.label =
+      tr("Шаги / просмотрено", "Steps / expanded") +
+      " · BFS " +
+      stat(search) +
+      " · DFS " +
+      stat(dfs);
+    qs("#front3d").max = search.frames.length - 1;
+    qs("#front3d").value = 0;
+    refresh();
+  });
+  for (const id of ["front3d", "tilt3d", "cm3d", "n3d", "floor3d"])
+    qs("#" + id).oninput = refresh;
+  qs("#board3d").onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      if (file.size > 65536) throw Error("64 kB");
+      const ops = [...(await file.text()).matchAll(/^MOVE ([FBLRW])\r?$/gm)]
+        .map((a) => a[1])
+        .join("");
+      if (!canvas.isConnected || !qs("#modal").open) return;
+      if (!ops || ops.length > 120) throw Error("MOVE · 1…120");
+      recording = ops;
+      const select = qs("#scenario");
+      if (!qs("#scenario [value=log]")) select.add(new Option("UART", "log"));
+      select.value = "log";
+      qs("#clear3d").click();
+      stop("UART " + ops);
+    } catch (err) {
+      toast(err.message);
     }
+  };
+  const items = ["🟠", "🟦", "🔵", "🟧"];
+  let sorted = 0,
+    caught = false;
+  function sorter() {
+    const task = qs("#task3d").selectedIndex;
+    qs("#item3d").textContent = (items[sorted] ?? "✓") + (caught ? " ↑" : "");
+    for (let i = 0; i < 2; i++)
+      qs("#bin" + i + "3d").textContent = (task ? ["●", "■"] : ["🟠", "🔵"])[i];
+    qs("#sort3d").textContent = sorted + " / " + items.length;
+    object?.forEach((v, i) => (v.visible = caught && i === sorted));
+    refresh();
+  }
+  qs("#task3d").onchange = () => {
+    sorted = 0;
+    caught = false;
+    sorter();
+  };
+  bind("#pickup3d", () => {
+    if (loc !== 76 || +qs("#arm").value > 10 || sorted >= items.length)
+      return stop("76 · ≤ 10°");
+    caught = true;
+    sorter();
+  });
+  for (let i = 0; i < 2; i++)
+    bind("#bin" + i + "3d", () => {
+      if (!caught || loc !== 76 || +qs("#arm").value < 60)
+        return stop("76 · ↑ 60°");
+      if (
+        (qs("#task3d").selectedIndex
+          ? sorted % 2
+          : +[1, 2].includes(sorted)) !== i
+      )
+        return stop("×");
+      sorted++;
+      caught = false;
+      sorter();
+    });
+  sorter();
+  function toward(goal) {
+    return robotSearch(loc, goal, possible).path[1];
   }
   function step() {
+    search = undefined;
     if (frame >= 120) return stop("■");
     const scene = qs("#scenario").value;
-    let op = script[frame++];
-    if (scene !== "script") {
+    let op = (scene === "log" ? recording : script)[frame];
+    if (scene !== "script" && scene !== "log") {
       let target;
       if (scene === "avoid") target = toward(5);
       if (scene === "home") target = toward(76);
@@ -185,6 +350,8 @@ function robotWorld(script) {
       track.push(j);
       count++;
     } else heading = (heading + (op === "R" ? 1 : op === "L" ? 3 : 0)) % 4;
+    frame++;
+    movement.push(op);
     refresh();
   }
   canvas.onclick = (e) => {
@@ -193,24 +360,34 @@ function robotWorld(script) {
       Math.floor((e.offsetX / canvas.clientWidth) * 9) +
       9 * Math.floor((e.offsetY / canvas.clientHeight) * 9);
     if ([76, loc].includes(i) || i > 80) return;
+    search = undefined;
     if (blocks.has(i)) blocks.delete(i);
     else blocks.add(i);
     save("blocks", [...blocks]);
     refresh();
   };
   qs("#arm").oninput = refresh;
+  bind("#one3d", () => {
+    stop();
+    step();
+  });
   bind("#go3d", () => {
     stop();
     frame = 0;
-    timer = setInterval(step, 340);
+    timer = setInterval(step, qs("#scenario").value === "log" ? 600 : 340);
     step();
   });
   bind("#stop3d", () => stop());
-  qs("#scenario").onchange = () => stop();
+  qs("#scenario").onchange = () => {
+    frame = 0;
+    stop();
+  };
   bind("#clear3d", () => {
+    search = undefined;
     loc = 76;
     count = heading = frame = 0;
     track = [loc];
+    movement.length = 0;
     stop();
   });
   qs("#modal").addEventListener(

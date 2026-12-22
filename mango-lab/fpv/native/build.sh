@@ -33,12 +33,12 @@ windows() (
 )
 
 linux() (
-  mkdir "$work/linux"
-  cp "$native"/linux/main.go "$html" "$licenses" "$work/linux/"
-  cd "$work/linux"
-  export GOOS=linux GOARCH=amd64 CGO_ENABLED=0
+  dest=$(mktemp -d "$work/launcher.XXXXXX")
+  cp "$native"/linux/main.go "$html" "$licenses" "$dest/"
+  cd "$dest"
+  export GOOS=${1:-linux} GOARCH=${2:-amd64} CGO_ENABLED=0
   go vet main.go
-  go build -trimpath -ldflags="-s -w -buildid=" -o "$out/Mango-Studio-linux-x64" main.go
+  go build -trimpath -ldflags="-s -w -buildid=" -o "$out/Mango-Studio-${3:-linux-x64}" main.go
 )
 
 android() (
@@ -56,15 +56,36 @@ android() (
   touch -t 198001010000 classes.dex
   zip -qX game.apk classes.dex
   "$tools/zipalign" -f 4 game.apk aligned.apk
-  # Single-build test certificate only. Never read or persist a user's signing keys.
-  export MANGO_PASS
-  MANGO_PASS=$(openssl rand -hex 16)
-  keytool -genkeypair -keystore test.p12 -storetype PKCS12 -storepass:env MANGO_PASS \
-    -alias local -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Mango Studio Local Test"
-  "$tools/apksigner" sign --ks test.p12 --ks-pass env:MANGO_PASS --v4-signing-enabled false \
-    --out "$out/Mango-Studio.apk" aligned.apk
-  "$tools/apksigner" verify --verbose "$out/Mango-Studio.apk"
-  "$tools/zipalign" -c 4 "$out/Mango-Studio.apk"
+  if [[ ${1:-test} == release ]]; then
+    keystore=${MANGO_KEYSTORE:?Use an absolute path to your publisher PKCS12}
+    alias=${MANGO_ALIAS:?Set signing alias}
+    : "${MANGO_PASS:?Set signing password in protected environment}"
+    expected=${MANGO_CERT_SHA256:?Set expected signing certificate SHA256 without separators}
+  else
+    keystore=test.p12
+    alias=local
+    export MANGO_PASS
+    MANGO_PASS=$(openssl rand -hex 16)
+    keytool -genkeypair -keystore test.p12 -storetype PKCS12 -storepass:env MANGO_PASS \
+      -alias local -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Mango Studio Local Test"
+  fi
+  "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$alias" --ks-pass env:MANGO_PASS --v4-signing-enabled false \
+    --out signed.apk aligned.apk
+  "$tools/apksigner" verify --verbose --print-certs signed.apk > cert.txt
+  "$tools/zipalign" -c 4 signed.apk
+  if [[ ${1:-test} == release ]]; then
+    actual=$(awk '/^Signer #1 certificate SHA-256 digest:/ {print $NF}' cert.txt)
+    [[ "$expected" =~ ^[a-fA-F0-9]{64}$ && ${expected,,} == "$actual" ]] || { echo "Publisher certificate mismatch" >&2; exit 1; }
+    if [[ -n ${MANGO_PREVIOUS_APK:-} ]]; then
+      "$tools/apksigner" verify --print-certs "$MANGO_PREVIOUS_APK" > prev.txt
+      grep -Fxq "Signer #1 certificate SHA-256 digest: $actual" prev.txt
+      for file in "$MANGO_PREVIOUS_APK" signed.apk; do
+        "$tools/aapt" dump badging "$file" | awk -F"'" '/^package:/ {print $2, $4}' >> packages
+      done
+      awk '$1!="lab.mango.fpv" {bad=1} NR==1{old=$2} END{exit bad || NR!=2 || $2+0<=old+0}' packages
+    fi
+  fi
+  cp signed.apk "$out/Mango-Studio.apk"
 )
 
 firmware() (
@@ -80,7 +101,10 @@ case "$target" in
   android) android ;;
   firmware) firmware ;;
   linux) linux ;;
-  all) windows; linux; android; firmware ;;
-  *) echo 'Usage: build.sh [output] [all|windows|linux|android|firmware]' >&2; exit 2 ;;
+  linux-arm64) linux linux arm64 linux-arm64 ;;
+  macos-arm64) linux darwin arm64 macos-arm64 ;;
+  android-release) android release ;;
+  all) windows; linux; linux linux arm64 linux-arm64; linux darwin arm64 macos-arm64; android; firmware ;;
+  *) echo 'Usage: build.sh [output] [all|windows|linux|linux-arm64|macos-arm64|android|android-release|firmware]' >&2; exit 2 ;;
 esac
 echo "Mango Studio · $out"

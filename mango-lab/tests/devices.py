@@ -21,6 +21,12 @@ def artifacts(out):
     notices = (NATIVE / "Mango-Devices-LICENSES.txt").read_bytes()
     linux = (out / "Mango-Studio-linux-x64").read_bytes()
     assert linux.startswith(b"\x7fELF") and html in linux and notices in linux
+    arm = (out / "Mango-Studio-linux-arm64").read_bytes()
+    assert arm[:4] == b"\x7fELF" and struct.unpack_from("<H", arm, 18)[0] == 183
+    mac = (out / "Mango-Studio-macos-arm64").read_bytes()
+    assert struct.unpack_from("<II", mac, 0) == (0xFEEDFACF, 0x0100000C)
+    for binary in [arm, mac]:
+        assert html in binary and notices in binary
     exe = (out / "Mango-Studio.exe").read_bytes()
     assert exe[:2] == b"MZ"
     pe = struct.unpack_from("<I", exe, 60)[0]

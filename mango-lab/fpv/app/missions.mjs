@@ -9,7 +9,7 @@ import {
   fmt,
 } from "./course.mjs";
 import { generated } from "./maps.mjs";
-import { panel, escape, read, write, download, $, all } from "./ui.mjs";
+import { note, panel, escape, read, write, download, $, all } from "./ui.mjs";
 export const missions = {
   free: [
     "Свободный полёт",
@@ -71,6 +71,18 @@ export const missions = {
     "Первый переворот",
     "Наберите 15 м и кратко удерживайте крен в Acro. Завершите полный оборот и выровняйтесь.",
   ],
+  descent: [
+    "Мягкое снижение",
+    "Наберите 7 м. Удерживайте снижение от 0,6 до 1,4 м/с в течение 2 секунд. С клавиатуры кратко нажимайте S.",
+  ],
+  warm: [
+    "Разминка",
+    "Одновременно отклоните оба стика в указанных направлениях и верните их в центр. Цель — четыре пары команд.",
+  ],
+  orbit: [
+    "Облёт маяка",
+    "В режиме FPV облетите маяк на четверть круга, удерживая его в центре кадра. Радиус от 4 до 20 м, плавность от 65%.",
+  ],
   exam: [
     "Экзамен",
     "Пройдите «Солнечный луг» за 60 с с плавностью не ниже 65%.",
@@ -102,7 +114,15 @@ export function taskSession(
   model,
   day = Math.floor(Date.now() / 86400000),
 ) {
-  const skill = ["gap", "land", "roll", "exam"].includes(id);
+  const skill = [
+    "gap",
+    "land",
+    "roll",
+    "exam",
+    "warm",
+    "orbit",
+    "descent",
+  ].includes(id);
   let course = { name: missions[id][0], map: track.map, points: [] },
     config = skill ? presets[0] : model;
   if (id === "daily") {
@@ -116,6 +136,8 @@ export function taskSession(
     };
     config = presets[0];
   }
+  if (id === "land" && model.surface === "foam")
+    config = { ...config, surface: "foam", friction: model.friction };
   if (id === "exam") course = courses[0];
   if (id === "career")
     course = courses[Math.min(courses.length - 1, careerProgress())];
@@ -169,7 +191,17 @@ export function menu(run, training = false) {
     `<p>${training ? "Выполните упражнения и сдайте экзамен на Scout." : "Карьера · " + Math.min(3, stage) + " из 3 этапов. Ваш результат сохраняется на этом устройстве."}</p>` +
       Object.entries(missions)
         .filter(
-          ([id]) => training === ["land", "gap", "roll", "exam"].includes(id),
+          ([id]) =>
+            training ===
+            [
+              "land",
+              "gap",
+              "roll",
+              "exam",
+              "warm",
+              "orbit",
+              "descent",
+            ].includes(id),
         )
         .map(
           ([id, [title, desc]], i) =>
@@ -193,10 +225,12 @@ export function downloadDiploma(result) {
   );
 }
 export function speak(line) {
+  if (line && window.studioHost?.a11y?.captions) note(line);
   if (!read("coach", false) || !window.speechSynthesis || !line) return;
   speechSynthesis.cancel();
   const utter = new SpeechSynthesisUtterance(line);
   utter.lang = "ru-RU";
+  utter.rate = clamp(Number(window.studioHost?.a11y?.speechRate) || 1, 0.5, 2);
   const local = speechSynthesis
     .getVoices()
     .find((v) => v.localService && /^ru/i.test(v.lang));
@@ -238,6 +272,8 @@ export function markers(id, t) {
           19,
         ],
       ];
+    case "orbit":
+      return [[0, 3.5, 20]];
     case "film":
       return [[Math.sin(t * 0.27) * 16, 0.85, 17 + Math.cos(t * 0.27) * 5]];
     case "parcel":
@@ -261,6 +297,7 @@ export function markers(id, t) {
 export class Assessment {
   constructor(session) {
     this.id = session.task;
+    this.rubric = session.rubric;
     if (this.id === "duel")
       this.rivalFinish = routeLength(session.course) / rivalSpeed;
     this.active = new Set();
@@ -287,9 +324,9 @@ export class Assessment {
       const delta = new Vector3(x - p[0], y - p[1], z - p[2]),
         distance = delta.length();
       return (
-        distance >= (film ? 4 : 1) &&
+        distance >= (film || this.id === "orbit" ? 4 : 1) &&
         distance <= (film ? 24 : 20) &&
-        delta.dot(forward) > 0.94 * distance
+        delta.dot(forward) > (this.id === "orbit" ? 0.985 : 0.94) * distance
       );
     });
   }
@@ -327,6 +364,50 @@ export class Assessment {
     const done = () => {
       f.end = "finish";
     };
+    if (id === "descent") {
+      this.found ||= p[1] >= 7;
+      const rate = -f.vel.y;
+      this.hold =
+        this.found && rate >= 0.6 && rate <= 1.4 && p[1] > 0.6
+          ? this.hold + dt
+          : 0;
+      this.goal = this.found
+        ? `↓ ${rate.toFixed(1)} м/с · 0,6–1,4 · ${this.hold.toFixed(1)} / 2 с`
+        : "Наберите 7 м";
+      if (this.hold >= 2) done();
+    }
+    if (id === "warm") {
+      const pairs = [
+        [1, 1, 3, 1, "W + ↑"],
+        [0, -1, 2, -1, "A + ←"],
+        [0, 1, 2, 1, "D + →"],
+        [1, -1, 3, -1, "S + ↓"],
+      ];
+      const [a, x, b, y, title] = pairs[this.turns];
+      if (!this.found) this.found = u[a] * x > 0.32 && u[b] * y > 0.32;
+      else if (u.every((v) => Math.abs(v) < 0.1)) {
+        this.found = false;
+        if (++this.turns >= pairs.length) done();
+      }
+      this.goal =
+        (this.found ? "Оба стика в центр" : title) +
+        " · " +
+        this.turns +
+        " / 4";
+    }
+    if (id === "orbit") {
+      const angle = Math.atan2(p[0], p[2] - 20);
+      if (this.fpv && this.inFrame(p, t, f.config.tilt) >= 0) {
+        const d = angle - (this.lastAngle ?? angle);
+        this.rot += Math.atan2(Math.sin(d), Math.cos(d));
+        this.lastAngle = angle;
+      } else {
+        this.lastAngle = null;
+        this.rot = 0;
+      }
+      this.goal = `Облёт ${Math.round((Math.abs(this.rot) * 180) / Math.PI)}° / 90° · плавность ${this.smooth}%`;
+      if (Math.abs(this.rot) >= Math.PI / 2 && this.smooth >= 65) done();
+    }
     if (styleKeys.includes(id)) {
       this.rot += f.w.z * dt;
       if (Math.abs(this.rot) > Math.PI * 1.92) {
@@ -347,7 +428,7 @@ export class Assessment {
       const dist = Math.hypot(p[0] - m[0][0], p[2] - m[0][2]);
       // Test the downward crossing of the deck surface plus the drone radius.
       // A parked drone must lift off before it can make another attempt.
-      const touching = p[1] <= 0.46;
+      const touching = p[1] <= (f.config?.surface === "foam" ? 0.37 : 0.46);
       const contact = touching && this.aboveDeck;
       const speed =
         id === "land"
@@ -408,6 +489,17 @@ export class Assessment {
     }
   }
   success(t, lesson) {
+    if (
+      this.rubric &&
+      (t > this.rubric.limit || this.smooth < this.rubric.smooth)
+    )
+      return (
+        "Условия зачёта · " +
+        this.rubric.limit +
+        " с, плавность " +
+        this.rubric.smooth +
+        "%"
+      );
     if (lesson === 6 && t >= 55) return "Лимит 55 секунд";
     if (this.id === "exam" && (t > 60 || this.smooth < 65))
       return "Для зачёта нужны 60 с и плавность 65%";

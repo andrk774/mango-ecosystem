@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os/exec"
+	"runtime"
 	"time"
 )
 
@@ -51,7 +52,11 @@ func main() {
 	fmt.Println("Mango Studio", endpoint)
 	if *open {
 		go func() {
-			if err := exec.Command("xdg-open", endpoint).Run(); err != nil {
+			opener := "xdg-open"
+			if runtime.GOOS == "darwin" {
+				opener = "/usr/bin/open"
+			}
+			if err := exec.Command(opener, endpoint).Run(); err != nil {
 				log.Print("Open in a browser: ", endpoint)
 			}
 		}()

@@ -33,6 +33,9 @@ function caseSTL(w, d, h, t) {
     ])
       quad(u[i], u[j], v[j], v[i]);
   }
+  return meshSTL(triangles);
+}
+function meshSTL(triangles) {
   const f = new ArrayBuffer(84 + 50 * triangles.length),
     view = new DataView(f);
   view.setUint32(80, triangles.length, true);
@@ -50,19 +53,22 @@ function caseSTL(w, d, h, t) {
   });
   return f;
 }
-function displaySketch(canvas) {
+function displayBitmap(canvas) {
   const data = canvas.getContext("2d").getImageData(0, 0, 128, 64).data;
   const bitmap = Array.from({ length: 1024 }, (_, i) => {
     let n = 0;
     for (let j = 0; j < 8; j++) n = n * 2 + Number(data[4 * (8 * i + j)] > 127);
     return "0x" + n.toString(16).padStart(2, "0");
   });
+  return bitmap.map((s, i) => (i % 16 === 0 ? "\n" + s : s)).join(",");
+}
+function displaySketch(canvas) {
   return `// Mango Display / ESP32 DevKit / SDA 21, SCL 22
 #include <Wire.h>
 #include <Adafruit_SSD1306.h>
 Adafruit_SSD1306 oled(128,64,&Wire,-1);
 const unsigned char bitmap[] PROGMEM={
-${bitmap.map((s, i) => (i % 16 === 0 ? "\n" + s : s)).join(",")}
+${displayBitmap(canvas)}
 };
 void setup(){
  Wire.begin(21,22);
@@ -210,6 +216,41 @@ function renderLab() {
   const oled = qs("#oled"),
     ctx = oled.getContext("2d");
   const caption = qs("#caption");
+  oled.insertAdjacentHTML("beforebegin", '<div class="pixelStage"></div>');
+  oled.previousElementSibling.append(oled);
+  caption.insertAdjacentHTML(
+    "afterend",
+    '<div class="wrap"><label><input type="checkbox" id="pixGrid"> ' +
+      tr("Сетка", "Grid") +
+      '</label><output id="pixXY">X — Y —</output>' +
+      button("pixPNG", "PNG") +
+      button("pixC", "C") +
+      "</div>",
+  );
+  qs("#pixGrid").onchange = (e) =>
+    oled.parentNode.classList.toggle("gridOn", e.target.checked);
+  function pixels() {
+    const img = ctx.getImageData(0, 0, 128, 64);
+    for (let i = 0; i < img.data.length; i += 4)
+      img.data.fill(img.data[i] > 127 ? 255 : 0, i, i + 3);
+    return img;
+  }
+  bind("#pixPNG", () => {
+    const p = document.createElement("canvas");
+    p.width = 128;
+    p.height = 64;
+    p.getContext("2d").putImageData(pixels(), 0, 0);
+    p.toBlob((blob) => download("Display.png", blob));
+  });
+  bind("#pixC", () =>
+    download(
+      "sprite.h",
+      "#pragma once\n#include <stdint.h>\n// 128 x 64, row major, MSB first\nstatic const uint8_t sprite[] = {" +
+        displayBitmap(oled) +
+        "};\n",
+    ),
+  );
+
   let dots = get("dots", []);
   caption.value = get("caption", "MANGO");
   function drawOLED() {
@@ -218,7 +259,8 @@ function renderLab() {
     ctx.fillStyle = "white";
     ctx.font = "bold 16px monospace";
     ctx.fillText(caption.value, 4, 26, 120);
-    for (const [x, y] of dots) ctx.fillRect(x, y, 2, 2);
+    for (const [x, y] of dots) ctx.fillRect(x, y, 1, 1);
+    ctx.putImageData(pixels(), 0, 0);
   }
   caption.oninput = () => {
     save("caption", caption.value);
@@ -230,12 +272,16 @@ function renderLab() {
     oled.onpointermove(e);
   };
   oled.onpointermove = (e) => {
-    if (!oled.hasPointerCapture(e.pointerId) || dots.length >= 8192) return;
     const r = oled.getBoundingClientRect();
-    dots.push([
-      Math.floor(((e.clientX - r.left) / r.width) * 128),
-      Math.floor(((e.clientY - r.top) / r.height) * 64),
-    ]);
+    const x = Math.floor(((e.clientX - r.left) * 128) / r.width),
+      y = Math.floor(((e.clientY - r.top) * 64) / r.height);
+    if (x < 0 || x >= 128 || y < 0 || y >= 64) return;
+    qs("#pixXY").textContent = "X " + x + " Y " + y;
+    if (!oled.hasPointerCapture(e.pointerId)) return;
+    const i = dots.findIndex(([a, b]) => x === a && y === b);
+    if (e.type === "pointerdown") oled.erase = i >= 0;
+    if (oled.erase && i >= 0) dots.splice(i, 1);
+    if (!oled.erase && i < 0 && dots.length < 8192) dots.push([x, y]);
     drawOLED();
   };
   oled.onlostpointercapture = () => save("dots", dots);
@@ -260,26 +306,7 @@ function renderLab() {
       toast(e.message);
     }
   });
-  const metrics = get("weather", []);
-  function last() {
-    qs("#last").textContent = metrics.at(-1)?.join(" · ") || "—";
-  }
-  last();
-  bind("#measure", () => {
-    const values = ["temp", "rh", "hp"].map(num);
-    if (values.some((x) => !Number.isFinite(x)))
-      return toast(tr("Проверьте значения", "Check measurements"));
-    metrics.push([new Date().toISOString(), ...values]);
-    if (metrics.length > 1000) metrics.shift();
-    save("weather", metrics);
-    last();
-  });
-  bind("#csv", () =>
-    download(
-      "weather.csv",
-      "UTC,C,RH,hPa\n" + metrics.map((a) => a.join(",")).join("\n"),
-    ),
-  );
+  const endSeries = weatherStation();
   function calculate() {
     const energy = num("watts") * num("hours") * 0.03,
       speed = num("kmh") / 3.6;
@@ -405,6 +432,7 @@ function renderLab() {
   };
   document.addEventListener("visibilitychange", hide);
   finish = () => {
+    endSeries();
     stop();
     document.removeEventListener("visibilitychange", hide);
   };

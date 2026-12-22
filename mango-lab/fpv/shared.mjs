@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 
 export function sharedTracks() {
   const tracks = new Map();
-  return async (req, res, serve) => {
+  const handle = async (req, res, serve) => {
     const fail = (code) => {
       res.writeHead(code);
       res.end();
@@ -54,4 +54,5 @@ export function sharedTracks() {
       return fail(422);
     }
   };
+  return Object.assign(handle, { get: (id) => tracks.get(id) });
 }

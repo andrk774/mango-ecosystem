@@ -11,9 +11,20 @@ const stable = (value) =>
             .map((k) => [k, stable(value[k])]),
         )
       : value;
-export function courseKey({ course, config, mode, wind, lesson, task }) {
+export function courseKey({
+  course,
+  config,
+  mode,
+  wind,
+  lesson,
+  task,
+  rubric,
+  independent,
+}) {
   const { prices, charge, wear, damage, ...frame } = config;
-  return JSON.stringify(stable([course, frame, mode, wind, lesson, task]));
+  return JSON.stringify(
+    stable([course, frame, mode, wind, lesson, task, rubric, !!independent]),
+  );
 }
 export function bestFor(records, s) {
   if (s.task === "free") return null;
@@ -45,7 +56,15 @@ export function keepRecent(records, result) {
 function validCourse(course, task) {
   if (!Array.isArray(course?.points) || course.points.length > 24) return false;
   try {
-    const { points, lapLength } = course;
+    const { points, lapLength, origin } = course;
+    if (
+      origin &&
+      (task !== "checkpoint" ||
+        !Array.isArray(origin) ||
+        origin.length !== 3 ||
+        !origin.every(Number.isFinite))
+    )
+      return false;
     if (lapLength !== undefined) {
       if (
         task !== "endurance" ||
@@ -81,6 +100,46 @@ export function validRecord(r) {
     r.frames.length >= 12000
   )
     return false;
+  if (
+    r.data != null &&
+    (!Array.isArray(r.data) ||
+      r.data.length !== r.frames.length ||
+      r.data.some(
+        (a) =>
+          !Array.isArray(a) ||
+          a.length < 11 ||
+          a.length > 15 ||
+          !a.every(Number.isFinite),
+      ))
+  )
+    return false;
+  if (
+    r.contacts != null &&
+    (!Array.isArray(r.contacts) ||
+      r.contacts.some(
+        (t) => !Number.isFinite(t) || t < 0 || t > r.time + 0.00001,
+      ))
+  )
+    return false;
+  if (
+    r.marks != null &&
+    (!Array.isArray(r.marks) ||
+      r.marks.length > 30 ||
+      r.marks.some(
+        (m) =>
+          !Number.isFinite(m?.at) ||
+          m.at < 0 ||
+          m.at > r.time ||
+          typeof m.text !== "string" ||
+          m.text.length > 100 ||
+          (m.audio != null &&
+            (typeof m.audio !== "string" ||
+              m.audio.length > 110000 ||
+              !/^data:audio\/[^,]+;base64,/.test(m.audio))),
+      ))
+  )
+    return false;
+  if (r.issue != null && typeof r.issue !== "string") return false;
   const n = r.course.points.length;
   // Frame timestamps are rounded to five decimal places when recording.
   return (

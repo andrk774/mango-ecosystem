@@ -7,7 +7,11 @@ function enhanceRetro(retro, draw) {
  <div class="pair"><span id="record"></span><span id="gamepad">Gamepad —</span></div>
  <label>${tr("Звук", "Sound")} <input id="vol" type="range" min="0" max="100" value="${get("volume", 0)}"></label>
  <label>${tr("Яркость", "Brightness")} <input id="light" type="range" min="30" max="100" value="${get("bright", 100)}"></label>
- <p id="battery"></p></section>`,
+ <label>${tr("Темп тренировки", "Practice speed")} <select id="practice"><option value="1">100%</option><option value="2">50%</option><option value="4">25%</option></select></label>
+ <p id="battery"></p>
+ <div class="experiment"><details><summary>${tr("Сверка кадров с P4", "Compare frames on P4")}</summary>
+ <p>${tr("Экспортируйте запись кнопок как проверочную main.c для отдельной копии Retro. Импортируйте журнал P4 с контрольными суммами кадров.", "Export the input recording as a test main.c for a separate Retro copy. Import the P4 frame checksum log.")}</p>
+ ${button("p4Test", "main.c")}<input type="file" id="p4Log" accept=".txt,.log"><output id="p4Result"></output></details></div></section>`,
   );
   const volume = qs("#vol"),
     light = qs("#light"),
@@ -84,13 +88,65 @@ function enhanceRetro(retro, draw) {
     save("flight", saved);
     resume.disabled = !saved;
   }
+  let timing = 0,
+    trial = "",
+    practice = false;
+  const tempo = qs("#practice");
+  bind("#p4Test", () => {
+    trial = input.join("");
+    if (!trial || trial.length > 36000)
+      return toast(
+        tr("Сначала запишите до 36000 шагов", "First record 1–36000 steps"),
+      );
+    download("main.c", testFlightC(trial));
+    qs("#p4Result").textContent = "WASM · " + trial.length;
+  });
+  qs("#p4Log").onchange = async (e) => {
+    const result = qs("#p4Result");
+    const file = e.target.files[0],
+      sequence = trial;
+    try {
+      if (!file || file.size > 1800000 || !sequence)
+        throw Error("main.c → LOG ≤ 1.8 MB");
+      const log = await file.text();
+      if (!result.isConnected || trial !== sequence) return;
+      const frames = [...log.matchAll(/^FRAME (\d+) (\d+) (\d+)\r?$/gm)];
+      if (frames.length !== sequence.length)
+        throw Error("P4 " + frames.length + " ≠ " + sequence.length);
+      const engine = new WebAssembly.Instance(
+        new WebAssembly.Module(
+          Uint8Array.from(atob(wasm), (c) => c.charCodeAt(0)),
+        ),
+      ).exports;
+      engine.tick(0);
+      for (const [i, [, at, key, value]] of frames.entries()) {
+        engine.tick(+sequence[i]);
+        if (+at !== i || key !== sequence[i] || +value !== frameSum(engine))
+          throw Error("P4 ≠ WASM · #" + i);
+      }
+      result.textContent = "✓ P4 = WASM · " + frames.length;
+    } catch (err) {
+      result.textContent = err.message;
+    }
+  };
   bind("#gridGame", () => {
     if (retro(false).mode() === 1) qs("#play").click();
     beacons();
   });
   return {
     tick(engine, k) {
-      if ((engine.mode() === 0 || engine.mode() === 3) && k & 4) input = [];
+      if (
+        engine.mode() === 1 &&
+        !(k & 4) &&
+        !(input.at(-1) & 4) &&
+        ++timing % +tempo.value
+      )
+        return;
+      if ((engine.mode() === 0 || engine.mode() === 3) && k & 4) {
+        input = [];
+        practice = false;
+      }
+      if (tempo.value !== "1") practice = true;
       const released = !(k & 4) && !!(input.at(-1) & 4);
       if (k & 4 || engine.mode() === 1 || released) {
         if (input.length <= 36000) input.push(k);
@@ -107,7 +163,7 @@ function enhanceRetro(retro, draw) {
           tone([220, 330, 440, 494, 392, 330, 294, 330][(ticks / 18) % 8]);
         if (ticks % 150 === 0) checkpoint();
       }
-      if (engine.points() > topScore) {
+      if (!practice && engine.points() > topScore) {
         topScore = engine.points();
         save("record", topScore);
         refresh();
@@ -146,13 +202,84 @@ function beacons() {
     Math.abs((a % 7) - (b % 7)) +
       Math.abs(Math.floor(a / 7) - Math.floor(b / 7)) ===
     1;
-  function possible() {
-    const visited = new Set([0]);
-    for (const v of visited)
-      for (let i = 0; i < 49; i++)
-        if (!walls.has(i) && adjacent(v, i)) visited.add(i);
-    return visited.has(48);
+  qs("#mazeScore").insertAdjacentHTML(
+    "afterend",
+    `<div class="experiment"><details><summary>${tr("Уровни и импорт", "Levels and import")}</summary>
+  <input maxlength="40" id="levelName" placeholder="${tr("Название", "Name")}">
+  ${button("saveLevel", tr("Сохранить уровень", "Save level"))}
+  <select id="levels" aria-label="Levels"></select>${button("loadLevel", tr("Открыть", "Load"))}
+  <input type="file" id="levelImport" accept=".json"><canvas width="140" height="140" id="levelPreview"></canvas>
+  ${button("useLevel", tr("Применить", "Apply"))}<output id="levelResult"></output>
+  </details></div>`,
+  );
+  const possible = () => !!mazeSteps([...walls]);
+  const levels = get("levels06", []).filter(
+    (r) => r?.name && validMaze(r.walls),
+  );
+  const list = qs("#levels"),
+    apply = qs("#useLevel");
+  function show() {
+    list.replaceChildren(
+      ...levels.map(
+        (r, i) => new Option(r.name + " · " + mazeSteps(r.walls), i),
+      ),
+    );
   }
+  function use(v) {
+    pos = steps = 0;
+    edit = false;
+    walls = new Set(v);
+    save("walls", v);
+    qs("#editMap").textContent = tr("Редактор", "Edit");
+    draw();
+  }
+  bind("#saveLevel", () => {
+    const name = qs("#levelName").value.trim();
+    if (!name || !possible())
+      return toast(tr("Нужны имя и путь", "Name and path required"));
+    const i = levels.findIndex((r) => r.name === name);
+    if (i >= 0) levels.splice(i, 1);
+    levels.unshift({ name, walls: [...walls] });
+    levels.splice(500);
+    save("levels06", levels);
+    show();
+  });
+  bind("#loadLevel", () => {
+    if (list.value) use(levels[list.value].walls);
+  });
+  let candidate;
+  apply.disabled = true;
+  qs("#levelImport").onchange = async (e) => {
+    const file = e.target.files[0],
+      status = qs("#levelResult");
+    apply.disabled = true;
+    try {
+      if (!file || file.size > 4096) throw Error();
+      const v = JSON.parse(await file.text()).walls;
+      if (
+        !status.isConnected ||
+        !qs("#modal").open ||
+        file !== e.target.files[0]
+      )
+        return;
+      if (!validMaze(v)) throw Error();
+      const ctx = qs("#levelPreview").getContext("2d");
+      for (let i = 0; i < 49; i++) {
+        ctx.fillStyle = v.includes(i) ? "#183041" : "#91cba7";
+        ctx.fillRect((i % 7) * 20, Math.floor(i / 7) * 20, 19, 19);
+      }
+      candidate = v;
+      apply.disabled = false;
+      status.textContent = "✓ min " + mazeSteps(v);
+    } catch {
+      status.textContent = tr(
+        "Ошибка JSON или нет пути",
+        "Invalid JSON or no path",
+      );
+    }
+  };
+  bind("#useLevel", () => use(candidate));
+  show();
   function draw() {
     const result = pos === 48;
     qs("#maze").innerHTML = Array.from(
@@ -180,7 +307,9 @@ function beacons() {
       tr("Ходы ", "Moves ") +
       steps +
       tr(" · Рекорд ", " · Best ") +
-      get(key, "—");
+      get(key, "—") +
+      " · min " +
+      (mazeSteps([...walls]) || "×");
   }
   bind("#restartMap", () => {
     pos = steps = 0;
@@ -203,4 +332,59 @@ function beacons() {
     draw();
   });
   draw();
+}
+function validMaze(a) {
+  return (
+    Array.isArray(a) &&
+    a.length <= 47 &&
+    new Set(a).size === a.length &&
+    a.every((k) => Number.isInteger(k) && k >= 1 && k < 48) &&
+    mazeSteps(a) > 0
+  );
+}
+function mazeSteps(walls) {
+  const q = [[0, 0]],
+    seen = new Set([0, ...walls]);
+  for (const [i, n] of q) {
+    if (i === 48) return n;
+    for (const j of [i + 1, i - 1, i + 7, i - 7]) {
+      if (j < 0 || j >= 49 || seen.has(j) || Math.abs((j % 7) - (i % 7)) > 1)
+        continue;
+      seen.add(j);
+      q.push([j, n + 1]);
+    }
+  }
+  return 0;
+}
+function frameSum(engine) {
+  let sum = 0;
+  for (const v of new Uint16Array(
+    engine.memory.buffer,
+    engine.pixels(),
+    160 * 120,
+  ))
+    sum = (sum * 31 + v) >>> 0;
+  return sum;
+}
+function testFlightC(sequence) {
+  if (!/^[0-7]{1,36000}$/.test(sequence)) throw Error("1…36000");
+  return `// Standalone ESP-IDF comparison target. Use alongside orbit.c.
+#include <stdio.h>
+#include "orbit.h"
+static const char recording[] =
+${sequence
+  .match(/.{1,72}/g)
+  .map((line) => '"' + line + '"')
+  .join("\n")};
+void app_main(void) {
+  tick(0);
+  for(unsigned i=0;i<sizeof recording-1;i++){
+    tick(recording[i]-'0');
+    uint16_t *f=pixels();
+    uint32_t sum=0;
+    for(int j=0;j<160*120;j++)sum=sum*31+f[j];
+    printf("FRAME %u %c %lu\\n",i,recording[i],(unsigned long)sum);
+  }
+}
+`;
 }

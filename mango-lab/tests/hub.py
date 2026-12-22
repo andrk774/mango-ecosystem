@@ -65,6 +65,7 @@ with sync_playwright() as pw:
     q("#importProfile").set_input_files(
         dict(name="backup.json", mimeType="application/json", buffer=backup)
     )
+    q("#applyRestore").click()
     expect(q("#restoreState")).to_contain_text("Не хватает")
     page.evaluate("restoreWrites()")
     assert json.loads(page.evaluate("JSON.stringify(localStorage)")) == json.loads(

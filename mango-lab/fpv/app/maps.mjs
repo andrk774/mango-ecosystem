@@ -39,7 +39,7 @@ export function checkedProps(list = []) {
     return p.slice(0, 8);
   });
 }
-export function directPath(points, props = []) {
+export function directPath(points, props = [], radius = 0.26, onHit) {
   let a = [0, 3.5, 35];
   for (const [i, b] of points.entries()) {
     for (const [kind, x, z, w, d, h, y] of props) {
@@ -52,7 +52,7 @@ export function directPath(points, props = []) {
         [2, z, d / 2],
       ]) {
         const delta = b[j] - a[j],
-          r = extent + 0.26;
+          r = extent + radius;
         if (Math.abs(delta) < 1e-7) {
           if (Math.abs(a[j] - center) > r) max = -1;
           continue;
@@ -62,12 +62,14 @@ export function directPath(points, props = []) {
         min = Math.max(min, Math.min(u, v));
         max = Math.min(max, Math.max(u, v));
       }
-      if (min <= max)
+      if (min <= max) {
+        onHit?.(a.map((v, k) => v + min * (b[k] - v)));
         return (
           "Путь к воротам №" +
           (i + 1) +
           " перекрыт. Переместите объект или измените высоту."
         );
+      }
     }
     a = b;
   }

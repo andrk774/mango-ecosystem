@@ -48,5 +48,21 @@ void loop() {
         drive.apply('S');
     } else
         drive.apply(lesson.step(millis(), pressed, clear, cancel));
+    // Report each commanded step once, after applying the safe drive output.
+    // Skip logging under backpressure. Never delay a stop for diagnostic output.
+    static int logged = -1;
+    if (!lesson.running)
+        logged = -1;
+    else {
+        const uint32_t step = (millis() - lesson.start) / 600;
+        if (step < strlen(lesson.program) && int(step) != logged) {
+            logged = int(step);
+            if (Serial.availableForWrite() >= 8) {
+                char line[] = "MOVE ?\r\n";
+                line[5] = lesson.program[step];
+                Serial.write((uint8_t *)line, 8);
+            }
+        }
+    }
     delay(4);
 }

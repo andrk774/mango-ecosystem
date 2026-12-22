@@ -1,0 +1,81 @@
+.experiment {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.experiment details {
+  margin-block: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.experiment summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.experiment :is(select, input, textarea, img) {
+  min-width: 0;
+  max-width: 100%;
+  margin: 4px 0;
+}
+.experiment :is(canvas, svg) {
+  max-width: 100%;
+  height: auto;
+}
+.experiment pre {
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 14em;
+  overflow: auto;
+}
+.experiment output {
+  display: block;
+  margin: 10px 0;
+  font-size: 14px;
+  white-space: pre-line;
+  line-height: 1.45;
+}
+.experiment label {
+  flex-wrap: wrap;
+  margin: 6px 0;
+}
+.experiment input[type="number"] {
+  width: 7em;
+}
+.experiment input[type="checkbox"] {
+  width: auto;
+}
+.experiment input[type="file"] {
+  display: block;
+  width: 100%;
+}
+.experiment [data-fault="true"] {
+  color: #bb5e22;
+}
+.experiment .dual {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr));
+  gap: 6px;
+}
+.experiment .dual label {
+  display: grid;
+}
+.experiment .dual input {
+  width: 100%;
+}
+.pixelStage {
+  position: relative;
+  line-height: 0;
+}
+.pixelStage.gridOn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-size: calc(100% / 128) calc(100% / 64);
+  background-image:
+    linear-gradient(to right, #55aaaa77 0.5px, transparent 0.5px),
+    linear-gradient(to bottom, #55aaaa77 0.5px, transparent 0.5px);
+}
+#route button[draggable="true"] {
+  cursor: grab;
+}

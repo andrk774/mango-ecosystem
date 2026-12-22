@@ -40,13 +40,17 @@ Mango <em>FPV</em></div>
 <div id="timer" class="glass">0:00.00</div>
 <div class="icons glass"><button data-act="view" data-icon="Camera" aria-label="Камера"></button><button id="pause" data-act="pause" data-icon="Pause" aria-label="Пауза"></button><button data-act="exit" data-icon="X" aria-label="Выйти"></button></div></div>
 <div id="objective" class="glass"></div><div id="posInfo"></div>
+<div id="linkStats" class="glass" hidden></div><div id="projectBoard"><div id="projectTimer"></div><div id="projectList"></div></div>
+<div id="gridOverlay" hidden><i></i></div>
+<div id="axesOverlay" class="glass" hidden></div>
+<svg id="forceMap" hidden viewBox="-60 -60 120 120" role="img" aria-label="Центр давления и тяга"><circle r="47" fill="#093033a0" stroke="#fff7"/><path d="M-35 0H35M0 -35V35" stroke="#fff7"/><circle fill="#ff9c56" r="4"/><line stroke="#75ffe0" stroke-width="3"/><text y="56" x="0" font-size="10" text-anchor="middle" fill="white">ЦД · тяга</text></svg>
 <div id="target" hidden></div><div id="reticle"></div>
 <canvas id="radar" width="230" height="230"></canvas>
 <div id="leftJoy" class="joy"><b></b><i>Газ · Поворот</i></div>
 <div id="rightJoy" class="joy"><b></b><i>Крен · Тангаж</i></div>
 <div id="telemetry" class="glass"></div>
 <div id="stats" hidden></div><button id="special" class="orange" hidden></button><div id="count"></div>
-<div id="playback" class="glass" hidden><button data-act="replayPause" aria-label="Старт или пауза"></button><input id="seek" aria-label="Позиция записи" type="range" step=".01" min="0"><button data-act="speed" id="speed">1×</button><button id="movie">WebM</button></div>
+<div id="playback" class="glass" hidden><button data-act="replayPause" aria-label="Старт или пауза"></button><input id="seek" aria-label="Позиция записи" type="range" step=".01" min="0"><button data-act="speed" id="speed">1×</button><button id="movie">WebM</button><button id="analyse" aria-label="Разбор" title="Разбор">⋯</button></div>
 </section>
 <dialog id="sheet"><div id="content"></div></dialog>
 <div role="status" id="notice" hidden></div>

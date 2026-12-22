@@ -11,7 +11,14 @@ import {
   icon,
 } from "./ui.mjs";
 import { courses, fmt, stick } from "./course.mjs";
-import { formats, phases, teams, canStart, validName } from "./arena-rules.mjs";
+import {
+  formats,
+  phases,
+  teams,
+  canStart,
+  validName,
+  place,
+} from "./arena-rules.mjs";
 
 const arenaLocation = window.studioHost?.location ?? window.location;
 const channel = () =>
@@ -27,15 +34,15 @@ const launchHelp = `<p>Распакуйте комплект и запустит
 <p>Для проверки откройте http://127.0.0.1:8791/ в двух окнах. Для телефона или других компьютеров задайте в FPV_HOST локальный IPv4 компьютера перед запуском и откройте напечатанный адрес на обоих устройствах.</p>
 <p class="alert">Только для доверенной сети Wi-Fi. Соединение без шифрования.</p>`;
 const loopback = () =>
-  arenaLocation.hostname.startsWith("127.")
+  /^(127\.|localhost$|\[::1\]$)/.test(arenaLocation.hostname)
     ? '<p class="alert">Это адрес одного компьютера. Для QR на другом устройстве запустите сервер с FPV_HOST, равным локальному IP компьютера.</p>'
-    : "";
+    : "<p>Сервер отвечает на сетевом адресе. Другому устройству нужен доступ к этой сети и порту. Проверьте доступ с него перед приглашением.</p>";
 function qr(url, label) {
   const code = qrcode(0, "M");
   code.addData(url);
   code.make();
-  return `<div class="rack">${code.createSvgTag(4, 16, null, label)}
-  <small style="overflow-wrap:anywhere">${escape(url)}</small></div>${loopback()}`;
+  return `${loopback()}<div class="rack">${code.createSvgTag(4, 16, null, label)}
+  <small style="overflow-wrap:anywhere">${escape(url)}</small></div>`;
 }
 
 let receiver,
@@ -102,7 +109,10 @@ export function phonePanel() {
         `<p>Нет связи или срок кода истёк.</p><button id="newPair">Получить новый код</button>`,
       );
       $("#newPair").onclick = phonePanel;
-    } else note("Телефон отключён");
+    } else {
+      note("Телефон отключён");
+      window.dispatchEvent(new Event("phoneLost"));
+    }
   };
 }
 
@@ -122,8 +132,10 @@ async function boards(back) {
     "Лидеры сервера",
     `
     ${saved ? "" : '<p class="alert">Не удалось записать файл. Результаты хранятся в памяти до перезапуска.</p>'}
+    <label>Сезон<select id="season"><option value="-1">${escape(data.season)} · сейчас</option>${(data.archive || []).map((v, i) => `<option value="${i}">${escape(v.season)}</option>`).join("")}</select></label>
     <label>Таблица<select id="board"><option value="-1">Рейтинг пилотов</option>${courses.map((c, i) => `<option value="${i}">${escape(c.name)}</option>`).join("")}</select></label>
-    <div id="ranking"></div><div class="rack"><button id="back">Вернуться в лобби</button></div>`,
+    <div id="ranking"></div>
+    <details class="study"><summary>Турнирная сетка</summary>${(data.tournaments || []).map((b) => `<h3>${escape(b.course)} · ${new Date(b.date).toLocaleDateString("ru")}</h3>${["qualification", "final"].map((phase) => `<b>${phases[phase]}</b><p>${b[phase]?.map((v, i) => `${i + 1}. ${escape(v.name)} · ${v.end === "finish" ? fmt(v.time) : escape(v.end)}`).join("<br>") || "Ожидание результатов"}</p>`).join("")}`).join("") || "Нет турниров"}</details><div class="rack"><button id="back">Вернуться в лобби</button></div>`,
     null,
     back,
   );
@@ -131,9 +143,10 @@ async function boards(back) {
   const draw = () => {
     const track = +$("#board").value,
       rating = track < 0;
+    const ranked = data.archive?.[+$("#season").value]?.pilots ?? pilots;
     const list = rating
-      ? pilots
-      : pilots
+      ? ranked
+      : ranked
           .filter((p) => p.best[track] != null)
           .sort((a, b) => a.best[track] - b.best[track]);
     $("#ranking").innerHTML =
@@ -147,14 +160,16 @@ async function boards(back) {
         )
         .join("") || "<p>Пока нет результатов.</p>");
   };
-  $("#board").onchange = draw;
+  $("#season").onchange = $("#board").onchange = draw;
   draw();
 }
 
 const formatTips = {
   race: "От 2 до 6 пилотов. После общего старта побеждает лучший по времени прохождения.",
   tournament:
-    "От 3 до 6 пилотов. Два лучших в квалификации выходят в финал через 8 секунд. Остальные смотрят финал.",
+    "От 3 до 6 пилотов. Два лучших в квалификации подтверждают готовность перед финалом. Остальные смотрят финал.",
+  squads:
+    "4 или 6 пилотов. Сумма двух лучших времён в каждой команде. Составы чередуются по порядку входа.",
   relay:
     "4 или 6 пилотов. Две команды по порядку входа через одного. Один дрон на команду, передача управления на воротах.",
 };
@@ -177,6 +192,10 @@ export function online(hooks) {
     id,
     track,
     phase,
+    course,
+    autoFollow = true,
+    leader,
+    finishers = new Set(),
     credentials,
     retry,
     deadline = 0,
@@ -200,6 +219,9 @@ export function online(hooks) {
         socket = null;
       }
       $("#switchPilot")?.remove();
+      $("#project")?.remove();
+      $("#hud").classList.remove("projection");
+      $("#linkStats").hidden = true;
     },
     send(sticks) {
       if (!active || socket?.readyState !== 1 || performance.now() - last < 24)
@@ -262,12 +284,39 @@ export function online(hooks) {
           type,
           name,
           code,
-          track: +$("#course").value,
+          sync: true,
+          track: $("#course").value.startsWith("shared-")
+            ? $("#course").value.slice(7)
+            : +$("#course").value,
           format: $("#format").value,
           password: $("#password").value,
         });
       };
-    $("#refresh").onclick = refresh;
+    const loadTracks = async () => {
+      const el = $("#course");
+      try {
+        const list = await (
+          await fetch("/tracks.json", { cache: "no-store" })
+        ).json();
+        if (!el.isConnected) return;
+        const old = el.value;
+        el.querySelectorAll("[data-shared]").forEach((o) => o.remove());
+        for (const c of list) {
+          const o = new Option(
+            "Сервер · " + c.name + " · " + c.id.slice(0, 6),
+            "shared-" + c.id,
+          );
+          o.dataset.shared = "";
+          el.add(o);
+        }
+        if (Array.from(el.options).some((o) => o.value === old)) el.value = old;
+      } catch {}
+    };
+    $("#refresh").onclick = () => {
+      loadTracks();
+      refresh();
+    };
+    loadTracks();
     refresh();
   }
   async function refresh() {
@@ -284,7 +333,7 @@ export function online(hooks) {
             (
               r,
             ) => `<button class="choice" data-code="${r.code}"><span>${r.code}</span>
-        <span>${formats[r.format]} · ${escape(courses[r.track].name)}
+        <span>${formats[r.format]} · ${escape(r.courseName ?? courses[r.track]?.name)}
         <small>${r.phase ? phases[r.phase] + " идёт" : "Ожидание"} · ${r.pilots} / 6 · Зрителей ${r.viewers}${r.locked ? " · Пароль" : ""}</small></span></button>`,
           )
           .join("") || "<p>Пока нет комнат. Создайте первую.</p>";
@@ -309,6 +358,7 @@ export function online(hooks) {
   function lobby(m) {
     id = m.you;
     track = m.track;
+    course = m.course || courses[track];
     credentials = { code: m.code, token: m.token };
     try {
       sessionStorage.setItem(resumeKey, JSON.stringify(credentials));
@@ -316,13 +366,13 @@ export function online(hooks) {
     if (m.phase) return;
     const relay = m.format === "relay",
       size = m.players.length / 2,
-      gates = courses[track].points.length;
+      gates = course.points.length;
     const ready =
       canStart(m.format, m.players.length) && m.players.every((p) => !p.away);
     panel(
       "Комната " + m.code,
       `
-      <p>${formats[m.format]} · ${escape(courses[track].name)}${m.locked ? " · По паролю" : ""}<br>Scout · Помощь · Штиль</p>
+      <p>${formats[m.format]} · ${escape(course.name)}${m.locked ? " · По паролю" : ""}<br>Scout · Помощь · Штиль</p>
       <small>${formatTips[m.format]}</small>
       <div class="tiny">Пилоты ${m.players.length} / 6 · Зрители ${m.viewers}</div>
       ${m.players
@@ -332,7 +382,7 @@ export function online(hooks) {
             ready && relay
               ? ` · Ворота ${Math.ceil((gates * leg) / size) + 1}–${Math.ceil((gates * (leg + 1)) / size)}`
               : "";
-          return `<div class="row line"><b>${escape(p.name)}${p.id === id ? " (вы)" : ""}${p.id === m.owner ? " · ведущий" : ""}</b><small>${p.away ? "Восстанавливает связь" : relay ? teams[i % 2] + range : ""}</small></div>`;
+          return `<div class="row line"><b>${escape(p.name)}${p.id === id ? " (вы)" : ""}${p.id === m.owner ? " · ведущий" : ""}</b><small>${p.away ? "Восстанавливает связь" : relay || m.format === "squads" ? teams[i % 2] + range : ""}</small></div>`;
         })
         .join("")}
       ${id === m.owner ? `<button id="go" class="orange" ${ready ? "" : "disabled"}>Общий старт</button>` : `<p>${m.viewer ? "Вы зритель. " : ""}Ждём старта ведущего</p>`}
@@ -344,13 +394,47 @@ export function online(hooks) {
   }
   function launch(m) {
     // A resume resends the current start. Only a new phase needs a new flight.
-    if (phase === m.phase) return;
+    const confirmReady = () => {
+      if (!m.loading || !m.needsReady) return;
+      const transport = socket;
+      const ready = () => {
+        send(transport, { type: "ready", phase: m.phase });
+        $("#count").textContent = "…";
+      };
+      $("#count").textContent = "…";
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (transport !== socket || phase !== m.phase) return;
+          if (m.phase !== "final") {
+            ready();
+            return;
+          }
+          panel(
+            "Готовность к финалу",
+            `<p>${escape(m.finalists.join(" · "))}</p><p>Отсчёт начнётся после готовности обоих пилотов. Лимит ожидания 90 секунд.</p><button id="finalReady" class="orange">Готов к старту</button>`,
+            null,
+            exit,
+          );
+          $("#finalReady").onclick = () => {
+            close();
+            ready();
+          };
+        }),
+      );
+    };
+    if (phase === m.phase) {
+      confirmReady();
+      return;
+    }
+    leader = null;
+    finishers.clear();
     phase = m.phase;
     following = 0;
     active = false;
     $("#switchPilot")?.remove();
-    hooks.launch(track, room);
-    if (m.qualifiers) {
+    hooks.launch(course, room);
+    confirmReady();
+    if (m.qualifiers && !m.loading) {
       const delay = Math.ceil(m.delay / 1000);
       note(
         (delay > 0 ? "Финал через " + delay + " с" : "Финал") +
@@ -362,7 +446,19 @@ export function online(hooks) {
   function state(m) {
     let me = m.players.find((p) => p.ids.includes(id));
     const watching = !me;
+    const order = [...m.players].sort(place);
     if (watching) {
+      if (autoFollow) {
+        const finish = m.players.find(
+          (p) => p.end === "finish" && !finishers.has(p.id),
+        );
+        if (finish) finishers.add(finish.id);
+        if (finish || leader !== order[0].id) {
+          leader = order[0].id;
+          following = m.players.indexOf(finish || order[0]);
+          note((finish ? "Финиш · " : "Лидер · ") + (finish || order[0]).name);
+        }
+      }
       me = m.players[following % m.players.length];
       if (!$("#switchPilot")) {
         const btn = document.createElement("button");
@@ -370,12 +466,59 @@ export function online(hooks) {
         btn.className = "glass";
         btn.style.cssText =
           "pointer-events:auto;position:absolute;top:42%;left:12px;max-width:46vw";
-        btn.onclick = () => following++;
+        btn.onclick = () => {
+          if (!autoFollow && following === m.players.length - 1) {
+            autoFollow = true;
+            leader = null;
+          } else {
+            autoFollow = false;
+            following = (following + 1) % m.players.length;
+          }
+        };
+        const project = document.createElement("button");
+        project.id = "project";
+        project.className = "glass";
+        project.textContent = "Проектор";
+        project.onclick = () => $("#hud").classList.toggle("projection");
+        $("#hud").append(project);
         $("#hud").append(btn);
         for (const joy of all(".joy")) joy.hidden = true;
       }
-      $("#switchPilot").textContent = me.name + " →";
+      $("#switchPilot").textContent =
+        (autoFollow ? "Авто · " : "") + me.name + " →";
     }
+    const links = $("#linkStats");
+    links.hidden = false;
+    links.textContent = (m.connections || [])
+      .map(
+        (p) =>
+          p.name +
+          " · " +
+          (p.last == null
+            ? "…"
+            : p.ms +
+              " мс · потери " +
+              p.loss +
+              "% · " +
+              new Date(p.last).toLocaleTimeString("ru")),
+      )
+      .join("\n");
+    $("#projectList").textContent = order
+      .map(
+        (p, i) =>
+          i +
+          1 +
+          ". " +
+          p.name +
+          "  " +
+          (p.end
+            ? p.end === "finish"
+              ? fmt(p.time)
+              : p.end
+            : p.pose[9] + "/" + course.points.length),
+      )
+      .join("\n");
+    $("#projectTimer").textContent = fmt(Math.max(...order.map((p) => p.time)));
     active = me.driver === id;
     const name = me.names[me.ids.indexOf(me.driver)];
     $("#pilotTag").textContent = watching
@@ -436,6 +579,7 @@ export function online(hooks) {
       deadline = 0;
       if (m.type === "lobby") lobby(m);
       if (m.type === "start") launch(m);
+      if (m.type === "countdown") $("#count").textContent = "3";
       if (m.type === "state") state(m);
       if (m.type === "results") {
         room.leave();
@@ -445,6 +589,7 @@ export function online(hooks) {
               ? { ...p, name: p.name + " · " + p.names.join(", ") }
               : p,
           ),
+          { ...m, course: m.course ?? courses[m.track], host: id === m.owner },
         );
       }
     };

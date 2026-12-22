@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"crypto/tls"
+	"crypto/x509"
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
@@ -116,12 +117,79 @@ func (cfg Config) validate() error {
 	return nil
 }
 
-type row struct {
-	ID                                 string
-	Online                             bool
-	State, Telemetry, Received, Sample string
+type usage struct {
+	Bytes, Count uint64
+	Hz           float64
+	Cached       bool
+	first        time.Time
 }
+
+func (u *usage) record(now time.Time, size int, cached bool) {
+	u.Cached = cached
+	if cached {
+		return
+	}
+	if u.Count == 0 {
+		u.first = now
+	}
+	u.Bytes += uint64(size)
+	u.Count++
+}
+func (u *usage) report(now time.Time) {
+	if u.Count > 1 {
+		u.Hz = float64(u.Count-1) / max(now.Sub(u.first).Seconds(), 0.001)
+	}
+}
+
+type row struct {
+	StateUsage, TelemetryUsage, CommandUsage usage
+	Requested                                string
+	Pending, Confirmed                       bool
+	Missed, Inflight                         int
+	DelayMS                                  int64
+	sent                                     time.Time
+	ID                                       string
+	Online                                   bool
+	State, Telemetry, Received, Sample       string
+}
+
+func (r *row) expire(now time.Time) {
+	if r.Pending && now.Sub(r.sent) >= 5*time.Second {
+		r.Pending = false
+		r.Missed++
+	}
+}
+func (r *row) request(v string, now time.Time) {
+	if r.Pending {
+		r.Missed++
+	}
+	r.Requested = v
+	r.Pending = true
+	r.Confirmed = false
+	r.sent = now
+	r.CommandUsage.record(now, len(v), false)
+}
+func (r *row) answer(topic, data string, now time.Time) {
+	r.expire(now)
+	if !r.Pending {
+		return
+	}
+	if r.Requested == "ping" {
+		var o struct{ Reply, Example string }
+		if topic != "telemetry" || json.Unmarshal([]byte(data), &o) != nil || (o.Reply != "pong" && o.Example != "pong") {
+			return
+		}
+	} else if topic != "state" || data != r.Requested {
+		return
+	}
+	r.DelayMS = now.Sub(r.sent).Milliseconds()
+	r.Pending = false
+	r.Confirmed = true
+}
+
 type dashboard struct {
+	loading bool
+	expiry  time.Time
 	sync.Mutex
 	rows   map[string]row
 	broker *mqtt.Server
@@ -143,9 +211,18 @@ func (d *dashboard) receive(c *mqtt.Client, sub packets.Subscription, p packets.
 	if len(data) > 512 {
 		data = data[:512] + "…"
 	}
+	now := time.Now().UTC()
+	// Inline subscriptions deliver retained values synchronously during Subscribe.
+	// Fresh publishes may themselves have RETAIN set.
+	cached := d.loading && p.FixedHeader.Retain
+	if !cached {
+		r.answer(parts[2], data, now)
+	}
 	if parts[2] == "state" {
+		r.StateUsage.record(now, len(p.Payload), cached)
 		r.State = data
 	} else {
+		r.TelemetryUsage.record(now, len(p.Payload), cached)
 		r.Telemetry = data
 		r.Sample = time.Now().UTC().Format(time.RFC3339Nano)
 	}
@@ -164,6 +241,13 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "local only", 403)
 		return
 	}
+	const studio = "http://127.0.0.1:8790"
+	if r.Method == "GET" && r.URL.Path == "/health" && r.Header.Get("Origin") == studio {
+		// Only publish liveness to the local Studio. No credentials or device data.
+		w.Header().Set("Access-Control-Allow-Origin", studio)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	u, p, ok := r.BasicAuth()
 	if !ok || u != "admin" || !equal(p, d.cfg.AdminPassword) {
 		w.Header().Set("WWW-Authenticate", "Basic realm=\"Mango MQTT\"")
@@ -177,15 +261,46 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET" && r.URL.Path == "/api":
 		d.Lock()
 		list := make([]row, 0, len(d.rows))
-		for _, item := range d.rows {
+		now := time.Now()
+		topics := r.URL.Query()["topic"]
+		for id, item := range d.rows {
+			item.expire(now)
+			d.rows[id] = item
+			item.TelemetryUsage.report(now)
+			item.StateUsage.report(now)
+			item.CommandUsage.report(now)
+			if len(topics) > 0 {
+				base := "mango/" + id + "/"
+				state, telemetry := slices.Contains(topics, base+"state"), slices.Contains(topics, base+"telemetry")
+				if !state && !telemetry {
+					continue
+				}
+				selected := row{ID: id}
+				if state {
+					selected.State = item.State
+					selected.StateUsage = item.StateUsage
+				}
+				if telemetry {
+					selected.Telemetry = item.Telemetry
+					selected.TelemetryUsage = item.TelemetryUsage
+					selected.Sample = item.Sample
+				}
+				item = selected
+			}
 			list = append(list, item)
 		}
 		d.Unlock()
 		for i := range list {
-			list[i].Online = d.online(list[i].ID)
+			if c, ok := d.broker.Clients.Get(list[i].ID); ok {
+				list[i].Online = !c.Closed()
+				list[i].Inflight = c.State.Inflight.Len()
+			}
 		}
 		slices.SortFunc(list, func(a, b row) int { return strings.Compare(a.ID, b.ID) })
 		w.Header().Set("Content-Type", "application/json")
+		if !d.expiry.IsZero() {
+			w.Header().Set("X-Cert-Expires", d.expiry.UTC().Format(time.RFC3339))
+		}
 		json.NewEncoder(w).Encode(list)
 	case r.Method == "POST" && r.URL.Path == "/command":
 		if r.Header.Get("X-Mango") != "panel" || r.Header.Get("Origin") != "http://"+d.cfg.Panel {
@@ -202,6 +317,11 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "offline", 409)
 			return
 		}
+		d.Lock()
+		state := d.rows[req.ID]
+		state.request(req.Value, time.Now())
+		d.rows[req.ID] = state
+		d.Unlock()
 		if err := d.broker.Publish("mango/"+req.ID+"/command", []byte(req.Value), false, 0); err != nil {
 			http.Error(w, "broker", 503)
 			return
@@ -223,12 +343,18 @@ func run(path string) error {
 	if err = cfg.validate(); err != nil {
 		return err
 	}
+	var expiry time.Time
 	listener := listeners.Config{ID: "devices", Address: cfg.Address}
 	if cfg.Key != "" {
 		pair, e := tls.LoadX509KeyPair(cfg.Certificate, cfg.Key)
 		if e != nil {
 			return e
 		}
+		cert, e := x509.ParseCertificate(pair.Certificate[0])
+		if e != nil {
+			return e
+		}
+		expiry = cert.NotAfter
 		listener.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{pair}}
 	}
 	cap := mqtt.NewDefaultServerCapabilities()
@@ -248,7 +374,7 @@ func run(path string) error {
 	if err = s.AddListener(listeners.NewTCP(listener)); err != nil {
 		return err
 	}
-	d := &dashboard{broker: s, cfg: cfg, rows: map[string]row{}}
+	d := &dashboard{loading: true, expiry: expiry, broker: s, cfg: cfg, rows: map[string]row{}}
 	for id := range cfg.Devices {
 		d.rows[id] = row{ID: id}
 	}
@@ -261,6 +387,9 @@ func run(path string) error {
 			return err
 		}
 	}
+	d.Lock()
+	d.loading = false
+	d.Unlock()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	srv := &http.Server{Addr: cfg.Panel, Handler: d, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
@@ -278,7 +407,17 @@ func main() {
 	backup := flag.String("backup", "", "save offline snapshot to a new directory")
 	restore := flag.String("restore", "", "restore offline snapshot to a new directory, use -config for source")
 	auto := flag.String("snapshots", "", "snapshot directory on clean shutdown")
+	recording := flag.String("replay", "", "replay numeric samples in an isolated broker")
 	flag.Parse()
+	if *recording != "" {
+		if *initConfig || *backup != "" || *restore != "" || *auto != "" {
+			log.Fatal("select one mode")
+		}
+		if err := replay(*recording, os.Stdout); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if *backup != "" || *restore != "" {
 		if *initConfig || *auto != "" || (*backup != "" && *restore != "") {
 			log.Fatal("select one snapshot mode")

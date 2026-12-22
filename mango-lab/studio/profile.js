@@ -14,6 +14,10 @@ const flightKeys = [
   "nick",
   "stage",
   "school",
+  "logbook",
+  "builds",
+  "draft",
+  "groups",
 ];
 const localKeys = [
   "draft",
@@ -33,6 +37,17 @@ const localKeys = [
   "recent",
   "fleet",
   "program",
+  "cases",
+  "revisions",
+  "bin",
+  "catalog",
+  "desk",
+  "prefs06",
+  "engineering",
+  "routes06",
+  "levels06",
+  "journal06",
+  "weatherPrefs06",
 ];
 const storageKey = (area, key, p = profile) => {
   const prefix = "ml2." + profilePrefix(p);
@@ -43,9 +58,9 @@ const storageKey = (area, key, p = profile) => {
 };
 function readShared(key, fallback) {
   try {
-    return (
-      JSON.parse(memoryStore.get(key) ?? localStorage.getItem(key)) ?? fallback
-    );
+    if (guestStore)
+      return JSON.parse(guestStore.get(key) ?? "null") ?? fallback;
+    return JSON.parse(memoryStore.get(key) ?? Vault.raw(key)) ?? fallback;
   } catch {
     return fallback;
   }
@@ -53,6 +68,10 @@ function readShared(key, fallback) {
 function writeShared(key, value) {
   const data = JSON.stringify(value);
   try {
+    if (guestStore) {
+      guestStore.set(key, data);
+      return true;
+    }
     localStorage.setItem(key, data);
     memoryStore.delete(key);
     return true;
@@ -122,6 +141,8 @@ function backupData() {
     format: "mango-studio",
     version: 1,
     profile,
+    appVersion: "/*VERSION*/",
+    savedAt: Date.now(),
     lab,
     fpv,
     quick: readQuick(),
@@ -176,15 +197,9 @@ function validBackup(data) {
     lab.dots,
     (xy) => Array.isArray(xy) && xy.length === 2 && xy.every(Number.isFinite),
   );
-  each(
-    lab.weather,
-    (row) =>
-      Array.isArray(row) &&
-      row.length === 4 &&
-      typeof row[0] === "string" &&
-      row.slice(1).every(Number.isFinite),
-  );
+  each(lab.weather, (row) => validWeatherRow(row));
   if (lab.caption != null) check(typeof lab.caption === "string");
+  Vault.checkExtra(lab, fpv, check, obj);
   each(lab.fleet, obj);
   each(fpv.custom, (t) => LabKit.validateTrack(t));
   each(fpv.records, LabKit.validRecord);
@@ -217,6 +232,8 @@ function validBackup(data) {
   return data;
 }
 function restoreWorkspace(raw) {
+  if (guestStore)
+    throw Error(tr("Завершите гостевой сеанс", "Exit guest mode first"));
   const { lab, fpv, quick } = validBackup(JSON.parse(raw));
   const profiles = listProfiles();
   const base = tr("Импорт", "Import");
@@ -257,8 +274,10 @@ function restoreWorkspace(raw) {
     );
   }
   for (const k of changes.keys()) memoryStore.delete(k);
+  Vault.stopSchedule();
   profile = name;
   project = readQuick();
   prefs();
-  location.hash = "Home";
+  if (location.hash === "#Home") route();
+  else location.hash = "Home";
 }

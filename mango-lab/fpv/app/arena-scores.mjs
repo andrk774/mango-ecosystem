@@ -10,13 +10,21 @@ const rank = (a, b) =>
   a.starts - b.starts ||
   a.name.localeCompare(b.name, "ru");
 
-export function scoreboard(path) {
+export function scoreboard(
+  path,
+  season = process.env.FPV_SEASON || new Date().toISOString().slice(0, 7),
+) {
+  let archive = [],
+    tournaments = [];
   const byName = new Map();
   let saved = true;
   try {
     const data = JSON.parse(readFileSync(path, "utf8"));
     if (data.version !== 1 || !Array.isArray(data.pilots))
       throw Error("Unknown scoreboard format");
+    if (Array.isArray(data.archive)) archive = data.archive.slice(0, 12);
+    if (Array.isArray(data.tournaments))
+      tournaments = data.tournaments.slice(0, 64);
     for (const p of data.pilots) {
       if (
         !validName(p.name) ||
@@ -27,15 +35,43 @@ export function scoreboard(path) {
         throw Error("Invalid pilot record");
       byName.set(key(p.name), p);
     }
+    if (typeof data.season === "string" && season !== data.season) {
+      archive.unshift({
+        season: data.season,
+        pilots: [...byName.values()].sort(rank),
+      });
+      archive = archive.slice(0, 12);
+      byName.clear();
+    }
   } catch (error) {
     // Never replace a file we couldn't read.
     if (error.code !== "ENOENT") throw error;
   }
   return {
     public() {
-      return { saved, pilots: [...byName.values()].sort(rank) };
+      return {
+        saved,
+        season,
+        archive,
+        tournaments,
+        pilots: [...byName.values()].sort(rank),
+      };
     },
-    record(track, ranked, relay) {
+    record(track, ranked, relay, bracket) {
+      if (bracket) {
+        const { event, phase, course } = bracket;
+        let entry = tournaments.find((b) => b.event === event);
+        if (!entry) {
+          entry = { event, course, date: Date.now() };
+          tournaments.unshift(entry);
+          tournaments.splice(64);
+        }
+        entry[phase] = ranked.map(({ name, time, end }) => ({
+          name,
+          time,
+          end,
+        }));
+      }
       // Only server-simulated finishes can improve records. A relay counts as
       // one competitive start per member but never as a solo track record.
       for (const [i, result] of ranked.entries()) {
@@ -55,7 +91,7 @@ export function scoreboard(path) {
           pilot.finishes++;
           if (i === 0) pilot.wins++;
           pilot.points += [5, 3, 2][i] ?? 1;
-          if (!relay)
+          if (!relay && Number.isInteger(track))
             pilot.best[track] = Math.min(
               pilot.best[track] ?? Infinity,
               result.time,
@@ -66,7 +102,13 @@ export function scoreboard(path) {
       try {
         writeFileSync(
           tmp,
-          JSON.stringify({ version: 1, pilots: [...byName.values()] }),
+          JSON.stringify({
+            version: 1,
+            season,
+            archive,
+            tournaments,
+            pilots: [...byName.values()],
+          }),
           { flag: "wx", mode: 0o600 },
         );
         renameSync(tmp, path);

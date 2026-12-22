@@ -1,3 +1,6 @@
+import { bench, benchHTML, log, updateStoredBuild } from "./bench.mjs";
+import { thrustCurve } from "./dynamics.mjs";
+
 import { $, all, close, panel } from "./ui.mjs";
 import {
   vehicle,
@@ -74,7 +77,7 @@ function schematic(s) {
         [x, z],
         i,
       ) => `<g transform="translate(${x} ${z})" ${c.damage[i] ? 'style="color:#ff5d43"' : ""}>
-    <circle r="${r * (c.guard ? 1.08 : 1)}" fill="#29505a" stroke="${c.damage[i] ? "#ff5d43" : "#83b0ad"}" stroke-width="${c.guard ? 3 : 0.6}"/>
+    <circle r="${r * (c.guard ? 1.12 : 1)}" fill="${s.clearance < 1 ? "#ec5a5499" : "#29505a"}" stroke="${s.clearance < 1 || c.damage[i] ? "#ff5d43" : "#83b0ad"}" stroke-width="${c.guard ? 3 : 0.6}"/>
     ${blades}<circle r="2.7" fill="white"/></g>`,
     )
     .join("")}
@@ -135,7 +138,10 @@ const styles = `<style>
 </style>`;
 
 export function hangar(current, commit) {
-  let model = normalizeModel(current);
+  let model = normalizeModel(current),
+    pending = [];
+  window.studioDirty = () =>
+    !!$(".garage") && JSON.stringify(model) !== JSON.stringify(current);
   panel(
     "Ангар",
     `${styles}<div class="garage">
@@ -145,7 +151,7 @@ export function hangar(current, commit) {
       .join("")}</div>
     <section data-section="models">
       <div class="models">${presets.map((p, i) => `<button data-model="${i}"><i style="background:${hex(p.color)}"></i><span>${p.name}<small>${p.type}</small></span></button>`).join("")}</div>
-      <small>Выбор модели загружает заводскую сборку с полной батареей. Сохраните изменения кнопкой «Установить».</small>
+      <small>Выбор модели загружает заводскую сборку с полной батареей. Сохраните изменения кнопкой «Установить».</small>${benchHTML}
     </section>
     <section data-section="frame" hidden>
       ${selector("rotors", "Моторы", [4, 6, 8])}
@@ -158,6 +164,9 @@ export function hangar(current, commit) {
     <section data-section="drive" hidden>
       ${selector("motor", "Мотор", Object.keys(motors), (k) => k + " · " + motors[k].kv + " KV")}
       <small id="motorSpec"></small>
+      <details class="study"><summary>Кривая тяги мотора</summary>
+      <p>Загрузите JSON с полями source, unit (N или gf), points (пары газ в % и тяга одного мотора). Укажите точки для 0 и 100%. Мощность пересчитается по последней точке.</p>
+      <input type="file" id="curveFile" accept=".json"><button id="dropCurve">Стандартная</button><p id="curveState"></p></details>
       ${sliders("drive")}
       ${selector("blades", "Лопасти", [2, 3, 4])}
       <div class="line">
@@ -175,12 +184,18 @@ export function hangar(current, commit) {
       ${selector("chemistry", "Тип", ["LiPo", "Li-ion"])}
       ${selector("cells", "Число ячеек", [1, 2, 3, 4, 5, 6, 7, 8], (x) => x + "S")}
       ${sliders("battery")}
+      <small id="beforePack"></small>
       <small id="balance"></small>
     </section>
     <section data-section="tune" hidden>
       ${selector("fc", "Контроллер", Object.keys(controllers), (k) => k + " · " + controllers[k].channels + " мот. · до " + controllers[k].maxS + "S")}
       ${sliders("tune")}
       <small id="airState"></small>
+      ${selector("airModel", "Плотность", ["exp", "isa"], (v) => (v === "exp" ? "По температуре" : "Стандартная ISA"))}
+      <label>Ветер на высоте 20 м, м/с<input data-part id="shear" type="range" min="-8" max="8" step=".5"><output id="windVal"></output></label>
+      <label>Порывы за объектами по +X<input type="checkbox" id="wake" data-part></label>
+      ${selector("surface", "Поверхность", ["dry", "ice", "foam", "water"], (v) => ({ dry: "Грунт", ice: "Лёд", foam: "Амортизатор", water: "Вода" })[v])}
+      <label>Коэффициент трения<input type="range" data-part id="friction" min="0" max="2" step=".05"><output id="frictionVal"></output></label>
       <div class="rack"><button id="resetGains">Сбросить PID</button></div>
       <p>Проверяйте изменения в свободном полёте. Слишком высокий отклик усиливает раскачку. Параметры относятся только к игре.</p>
     </section>
@@ -209,6 +224,35 @@ export function hangar(current, commit) {
     for (const el of all(".garage section"))
       el.hidden = el.dataset.section !== id;
   }
+  const updateBench = bench(
+    () => model,
+    (c) => {
+      model = normalizeModel(c);
+      pending = [];
+      refresh();
+    },
+    schematic,
+  );
+  $("#curveFile").onchange = async (e) => {
+    const el = e.target,
+      f = el.files[0];
+    el.value = "";
+    if (!f) return;
+    try {
+      if (f.size > 16000) throw Error("Лимит 16 кБ");
+      const data = thrustCurve(JSON.parse(await f.text()));
+      if (!el.isConnected) return;
+      model.curve = data;
+      refresh();
+    } catch (err) {
+      if (el.isConnected) $("#curveState").textContent = err.message;
+    }
+  };
+  $("#dropCurve").onclick = () => {
+    delete model.curve;
+    model.power = motors[model.motor].thrust;
+    refresh();
+  };
   function refresh() {
     const s = vehicle(model);
     const c = s.config;
@@ -219,7 +263,7 @@ export function hangar(current, commit) {
       b.setAttribute("aria-pressed", active);
     }
     for (const el of all("[data-part]")) {
-      if (el.id === "guard") el.checked = c.guard;
+      if (el.type === "checkbox") el.checked = c[el.id];
       else
         el.value =
           el.id === "color" ? hex(c.color) : c[el.dataset.part || el.id];
@@ -227,6 +271,26 @@ export function hangar(current, commit) {
     for (const [id, , , , , unit] of Object.values(fields).flat())
       $("#v" + id).value = c[id] + " " + unit;
 
+    $("#curveState").textContent = c.curve
+      ? c.curve.source +
+        " · " +
+        c.curve.unit +
+        " · точек " +
+        c.curve.points.length
+      : "Стандартная квадратичная";
+    $("#power").disabled = !!c.curve;
+    $("#windVal").value = c.shear;
+    $("#frictionVal").value = c.friction;
+    const full = vehicle({ ...c, charge: 100, wear: 0 });
+    $("#beforePack").textContent =
+      "После замены батареи · " +
+      Math.round(full.kg * 1000) +
+      " г · висение " +
+      (full.hoverSeconds / 60).toFixed(1) +
+      " мин (сейчас " +
+      (s.hoverSeconds / 60).toFixed(1) +
+      ")";
+    updateBench();
     $("#ratio").innerHTML =
       schematic(s) +
       `<div>
@@ -282,17 +346,23 @@ export function hangar(current, commit) {
   for (const b of all("[data-garage]")) b.onclick = () => tab(b.dataset.garage);
   for (const b of all("[data-model]"))
     b.onclick = () => {
+      pending = [];
       model = normalizeModel(presets[b.dataset.model]);
       refresh();
     };
   for (const el of all("[data-part]"))
     el.oninput = () => {
       const key = el.dataset.part || el.id;
-      if (el.id === "guard") model.guard = el.checked;
+      if (el.type === "checkbox") model[el.id] = el.checked;
       else if (el.id === "color")
         model.color = Number.parseInt(el.value.slice(1), 16);
       else model[key] = typeof model[key] === "number" ? +el.value : el.value;
-      if (el.id === "motor") model.power = motors[el.value].thrust;
+      if (el.id === "surface")
+        model.friction = { ice: 0.05, dry: 0.5, foam: 1, water: 0 }[el.value];
+      if (el.id === "motor") {
+        delete model.curve;
+        model.power = motors[el.value].thrust;
+      }
       refresh();
     };
   for (const el of all("[data-price]")) {
@@ -309,6 +379,7 @@ export function hangar(current, commit) {
     refresh();
   };
   $("#repair").onclick = () => {
+    pending.push("Замена винтов");
     model.damage.fill(0);
     refresh();
   };
@@ -321,14 +392,17 @@ export function hangar(current, commit) {
     refresh();
   };
   $("#charge").onclick = () => {
+    pending.push("Полный заряд");
     model = chargeBattery(model, 240);
     refresh();
   };
   $("#partialCharge").onclick = () => {
+    pending.push("Зарядка 15 минут");
     model = chargeBattery(model, 15);
     refresh();
   };
   $("#replacePack").onclick = () => {
+    pending.push("Замена батареи");
     model.wear = 0;
     model.charge = 100;
     refresh();
@@ -341,6 +415,8 @@ export function hangar(current, commit) {
       $("#fit").classList.add("alert");
       return;
     }
+    if (pending.length) log(model, { action: pending.join(", ") });
+    updateStoredBuild(model);
     close();
   };
   tab("models");

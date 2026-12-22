@@ -238,11 +238,12 @@ function renderLibrary() {
         )
       )
         return;
+      if (!Catalog.trash("fleet", m)) return;
       save(
         "fleet",
         fleet.filter((_, j) => j !== i),
       );
-      renderLibrary();
+      navigate("Library");
     }),
   );
   bind("#keepDrone", () => {
@@ -255,7 +256,7 @@ function renderLibrary() {
         tr("В профиле уже 40 сборок", "Profile already has 40 builds"),
       );
     save("fleet", list);
-    renderLibrary();
+    navigate("Library");
   });
   for (const [i, b] of all("[data-open]").entries())
     b.onclick = () => openProject(saved[i].p, saved[i].name);
@@ -450,7 +451,7 @@ function renderSettings() {
   <h2>${tr("Профиль", "Profile")} · ${esc(profile)}</h2>
   <p>${tr("Проекты хранятся в этом браузере. При импорте создаётся отдельный профиль. Пароли, ключи и разрешения USB в файл не входят.", "Projects are local to this browser. Import creates a separate profile. Passwords, keys and USB permissions are excluded.")}</p>
   <div class="wrap">${cmd("profiles", "UserRound", tr("Профили", "Profiles"))}${cmd("exportProfile", "Download", tr("Скачать копию", "Export backup"))}${cmd("chooseProfile", "FileUp", tr("Восстановить", "Restore"))}<input hidden type=file id="importProfile" accept=".json"></div>
-  <p id="restoreState" role="status"></p></div>
+  <div id="restoreState" role="status"></div></div>
   <div class="cardBox"><h2>${tr("Внешний вид", "Appearance")}</h2>
   <p>${tr("Интерфейс Studio и Flow доступен на русском и английском. Часть инструментов и заданий FPV остаётся на русском.", "Studio and Flow are available in English and Russian. Some tools and FPV missions remain in Russian.")}</p>
   <div class="wrap">${cmd("toggleTheme", "Moon", tr("Сменить тему", "Change theme"))}${cmd("toggleLang", "Workflow", tr("English", "Русский"))}</div></div>
@@ -471,7 +472,7 @@ function renderSettings() {
       if (file.size > 12000000)
         throw Error(tr("Файл больше 12 МБ", "File exceeds 12 MB"));
       const raw = await file.text();
-      if (status.isConnected) restoreWorkspace(raw);
+      if (status.isConnected) Vault.preview(raw, status);
     } catch (err) {
       status.textContent = err.message;
     }
@@ -488,7 +489,7 @@ function renderSettings() {
   bind("#installStudio", async () => {
     await installStudio.prompt();
     installStudio = null;
-    renderSettings();
+    navigate("Settings");
   });
 }
 let installStudio;
@@ -496,7 +497,7 @@ window.addEventListener("beforeinstallprompt", (e) => {
   if (studioShell) {
     e.preventDefault();
     installStudio = e;
-    if (current === "Settings") renderSettings();
+    if (current === "Settings") navigate("Settings");
   }
 });
 function renderFlight(action) {
@@ -504,20 +505,32 @@ function renderFlight(action) {
   <div class="wrap">${navLink("Library", "Library", navLabel("Library"))}${navLink("Devices", "Usb", navLabel("Devices"))}</div></div>
   <iframe id="flightFrame" title="Mango FPV" allow="fullscreen; gamepad; serial; accelerometer; gyroscope; xr-spatial-tracking" allowfullscreen></iframe>`;
   const f = qs("#flightFrame");
-  const owner = profile;
+  const owner = profile,
+    session = guestStore;
   f.workspace = {
     locale,
     action,
     download,
+    a11y: StudioAccess.options(),
+    claimPort: claimStudioPort,
     arena: document.body.hasAttribute("data-arena"),
     location: window.location,
     sessionKey: "mango.race.resume." + encodeURIComponent(owner),
     get: (k, d) => readShared(storageKey("fpv", k, owner), d),
     put: (k, v) => {
+      if (!f.isConnected || profile !== owner || session !== guestStore)
+        return false;
       // A failed save must keep the editor open, without inserting a phantom track.
       const key = storageKey("fpv", k, owner);
       try {
-        localStorage.setItem(key, JSON.stringify(v));
+        const raw = JSON.stringify(v);
+        if (guestStore) {
+          guestStore.set(key, raw);
+          return true;
+        }
+        if (k === "records") return Vault.storeRecords(key, raw);
+        localStorage.setItem(key, raw);
+        if (k === "custom" && Array.isArray(v)) Catalog.stamp(k, v);
         memoryStore.delete(key);
         return true;
       } catch {

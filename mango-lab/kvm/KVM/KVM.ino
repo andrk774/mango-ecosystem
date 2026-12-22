@@ -10,6 +10,10 @@ constexpr int PERMIT = 2; // switch to ground, disconnected = disabled
 static bool enabled() { return digitalRead(PERMIT) == LOW; }
 static bool input(String s) {
     static uint32_t prev;
+    if (s == "release") {
+        keyboard.releaseAll();
+        return true;
+    }
     if (!enabled() || millis() - prev < 18)
         return false;
     prev = millis();
@@ -28,6 +32,11 @@ static bool input(String s) {
             b < -75)
             return false;
         mouse.move(a, b);
+    } else if (s == "switch-window") {
+        keyboard.press(KEY_LEFT_ALT);
+        if (enabled())
+            keyboard.write(KEY_TAB);
+        keyboard.releaseAll();
     } else if (s.startsWith("k,")) {
         String code = s.substring(2);
         int k = code.toInt();

@@ -79,6 +79,10 @@ export function toolsMenu() {
           "nick",
           "stage",
           "school",
+          "logbook",
+          "builds",
+          "draft",
+          "groups",
         ]) {
           const raw = localStorage.getItem("fpv1." + k);
           if (raw !== null) fpv[k] = JSON.parse(raw);

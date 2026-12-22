@@ -100,13 +100,17 @@ static void serve(const char *name, bool (*enabled)(), void (*reset)(), bool (*a
         http.send(200, "text/html; charset=utf-8", html);
     });
     http.on("/frame", HTTP_GET, [enabled]() {
-        if (!allowed() || !enabled())
+        if (!allowed())
             return http.send(403);
+        if (!enabled())
+            return http.send(423);
         camera_fb_t *frame = esp_camera_fb_get();
         if (!frame)
             return http.send(503);
         if (enabled()) {
             noCache();
+            http.sendHeader("X-Mango-Frame", String((unsigned long)frame->timestamp.tv_sec) + "." +
+                                              String((unsigned long)frame->timestamp.tv_usec));
             http.setContentLength(frame->len);
             http.send(200, "image/jpeg", "");
             http.client().write(frame->buf, frame->len);

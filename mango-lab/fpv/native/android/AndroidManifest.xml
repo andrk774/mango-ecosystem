@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="lab.mango.fpv" android:versionCode="9" android:versionName="0.5.1">
+    package="lab.mango.fpv" android:versionCode="10" android:versionName="0.6.0">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
     <uses-feature android:glEsVersion="0x00030000" android:required="true"/>
     <application android:label="Mango Studio" android:icon="@drawable/icon"

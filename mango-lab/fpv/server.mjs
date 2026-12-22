@@ -18,6 +18,7 @@ import {
   legIndex,
   teams,
   place,
+  teamStandings,
 } from "./app/arena-rules.mjs";
 
 let host = process.env.FPV_HOST || "127.0.0.1",
@@ -78,6 +79,7 @@ const server = http.createServer((req, res) => {
         .map((r) => ({
           code: r.code,
           track: r.track,
+          courseName: r.course.name,
           format: r.format,
           phase: r.phase,
           locked: !!r.password,
@@ -118,8 +120,30 @@ function codeFor(map, bytes) {
 }
 const pilots = (room) => room.group.filter((p) => !p.viewer);
 function send(p, data) {
-  if (p.ws.readyState === 1 && p.ws.bufferedAmount < 40000)
+  if (
+    p.ws.readyState === 1 &&
+    (p.ws.bufferedAmount < 40000 || data.type !== "state")
+  )
     p.ws.send(JSON.stringify(data));
+}
+function event(room, p, note) {
+  const records = room.events;
+  records.push({
+    stamp: Date.now(),
+    phase: room.phase || "lobby",
+    name: p.name,
+    note,
+  });
+  if (records.length > 500) records.shift();
+}
+function signal(p) {
+  return {
+    id: p.id,
+    name: p.name,
+    ms: p.ms ?? null,
+    loss: p.probes ? Math.round((100 * (p.lost || 0)) / p.probes) : 0,
+    last: p.lastSync ?? null,
+  };
 }
 function lobby(room, only) {
   const players = pilots(room).map(({ id, name, until }) => ({
@@ -136,6 +160,7 @@ function lobby(room, only) {
       code: room.code,
       owner: players[0]?.id,
       track: room.track,
+      course: typeof room.track === "string" ? room.course : undefined,
       format: room.format,
       locked: !!room.password,
       phase: room.phase,
@@ -150,10 +175,16 @@ function announce(room, p) {
     qualifiers: room.qualifiers,
     finalists: room.finalists,
     delay: room.start - performance.now(),
+    loading: !!room.wait,
+    needsReady: room.wait?.has(p.id) || false,
   });
 }
 function start(room, racers, phase) {
   room.phase = phase;
+  if (room.sync) {
+    room.wait = new Set(racers.map((p) => p.id));
+    room.loading = performance.now();
+  }
   room.start = performance.now() + (phase === "final" ? 8000 : 3000);
   room.next = room.start;
   room.last = 0;
@@ -165,8 +196,16 @@ function start(room, racers, phase) {
     crew,
     id: crew[0].id,
     name: relay ? teams[i] : crew[0].name,
-    flight: new Flight(courses[room.track], presets[0]),
+    team: room.format === "squads" ? i % 2 : undefined,
+    flight: new Flight(room.course, presets[0]),
+    frames: [],
   }));
+  for (const e of room.entries) {
+    // The authoritative simulation uses the same conservative boxes as solo flight.
+    e.flight.addObstacles(room.course.objects);
+    e.frames.push([0, ...e.flight.pose()]);
+    event(room, e, "Стартовый список");
+  }
   for (const p of room.group) {
     p.sticks = zero;
     announce(room, p);
@@ -187,6 +226,8 @@ function dispose(room) {
 function leave(p) {
   const room = p.room;
   if (!room) return;
+  event(room, p, "Выход");
+  room.wait?.delete(p.id);
   p.room = null;
   room.group = room.group.filter((q) => q !== p);
   if (!room.start) {
@@ -207,12 +248,30 @@ function snapshot(e) {
     driver: driver(e).id,
     pose: e.flight.pose(),
     time: e.flight.t,
+    splits: e.flight.splits,
+    team: e.team,
     end: e.flight.end,
   };
 }
 function complete(room, players, now) {
   players.sort(place);
-  scores.record(room.track, players, room.format === "relay");
+  scores.record(
+    room.track,
+    players,
+    room.format === "relay",
+    room.format === "tournament"
+      ? { event: room.event, phase: room.phase, course: room.course.name }
+      : null,
+  );
+  room.replays.push({
+    phase: room.phase,
+    players: room.entries.map((e) => ({
+      name: e.name,
+      time: e.flight.t,
+      splits: e.flight.splits,
+      frames: e.frames,
+    })),
+  });
   free(room);
   if (room.phase === "qualification") {
     const finalists = players
@@ -234,7 +293,16 @@ function complete(room, players, now) {
         });
       }
   }
-  room.done = { type: "results", players };
+  room.done = {
+    type: "results",
+    players,
+    events: room.events,
+    replays: room.replays,
+    teams: room.format === "squads" ? teamStandings(players) : undefined,
+    owner: pilots(room)[0]?.id,
+    track: room.track,
+    course: typeof room.track === "string" ? room.course : undefined,
+  };
   room.expiry = now + grace;
   for (const p of room.group) send(p, room.done);
 }
@@ -248,20 +316,57 @@ function simulate(room, now) {
     if (now - room.created > 900000) dispose(room);
     return;
   }
+  if (room.wait) {
+    if (room.wait.size) {
+      if (now - room.loading > 90000) {
+        for (const p of room.group)
+          send(p, {
+            type: "error",
+            message: "Участники не подтвердили готовность за 90 секунд.",
+          });
+        dispose(room);
+      }
+      return;
+    }
+    room.wait = null;
+    room.start = room.next = now + 3000;
+    for (const p of room.group) send(p, { type: "countdown" });
+  }
   while (room.next <= now) {
     for (const e of room.entries) {
       if (e.flight.end) continue;
-      const p = driver(e);
+      const p = driver(e),
+        index = e.flight.index;
       if (!p.room) e.flight.end = "Отключение";
       else e.flight.step(p.until || now - p.seen > 500 ? zero : p.sticks);
+      if (e.flight.index !== index)
+        event(room, p, "Ворота №" + e.flight.index + " · " + fmt(e.flight.t));
+      if (e.flight.end)
+        event(
+          room,
+          p,
+          (e.flight.end === "finish" ? "Финиш" : e.flight.end) +
+            " · " +
+            fmt(e.flight.t),
+        );
+      if (
+        (Math.round(e.flight.t / stepSize) % 24 === 0 || e.flight.end) &&
+        e.flight.t > e.frames.at(-1)[0]
+      ) {
+        e.frames.push([
+          e.flight.t,
+          ...e.flight.pose().map((v) => +v.toFixed(4)),
+        ]);
+      }
     }
     room.next += stepSize * 1000;
   }
   if (now - room.last < 32) return;
   room.last = now;
   const players = room.entries.map(snapshot);
+  const connections = pilots(room).map(signal);
   for (const p of room.group)
-    send(p, { type: "state", players, delay: room.start - now });
+    send(p, { type: "state", players, delay: room.start - now, connections });
   if (players.every((p) => p.end)) complete(room, players, now);
 }
 
@@ -279,9 +384,20 @@ wss.on("connection", (ws) => {
     ws.close();
   }
   ws.alive = true;
-  ws.on("pong", () => {
+  ws.on("pong", (payload) => {
+    if (p.probe && payload.toString() === String(p.probe)) {
+      p.ms = Math.round(performance.now() - p.probe);
+      p.probe = 0;
+      p.lastSync = Date.now();
+    }
     ws.alive = true;
   });
+  ws.probePilot = () => {
+    if (p.probe) p.lost = (p.lost || 0) + 1;
+    p.probes = (p.probes || 0) + 1;
+    p.probe = performance.now();
+    ws.ping(String(p.probe));
+  };
   ws.on("close", () => {
     clearTimeout(idle);
     if (p.ws !== ws) return;
@@ -291,6 +407,9 @@ wss.on("connection", (ws) => {
     if (!p.room) return;
     p.sticks = zero;
     p.until = performance.now() + grace;
+    event(p.room, p, "Потеря связи");
+    if (p.room.wait && p.room.entries.some((e) => e.crew.includes(p)))
+      p.room.wait.add(p.id);
     if (!p.room.start) lobby(p.room);
   });
   ws.on("message", (payload, binary) => {
@@ -343,6 +462,7 @@ wss.on("connection", (ws) => {
         p = old;
         p.ws = ws;
         p.until = 0;
+        event(room, p, "Переподключение");
         p.sticks = zero;
         previous.close(4001, "Resumed in another connection");
         if (room.done) return send(p, room.done);
@@ -359,14 +479,23 @@ wss.on("connection", (ws) => {
         return fail("Допустимо до 32 символов пароля");
       if (m.type === "create") {
         if (rooms.size >= 48) return fail("Все комнаты заняты");
-        if (!Number.isInteger(m.track) || !courses[m.track])
-          return fail("Нет такой трассы");
+        const course = Number.isInteger(m.track)
+          ? courses[m.track]
+          : typeof m.track === "string"
+            ? share.get(m.track)
+            : null;
+        if (!course) return fail("Нет такой трассы");
         const format = m.format ?? "race";
         if (typeof format !== "string" || !Object.hasOwn(formats, format))
           return fail("Нет такого формата");
         const code = codeFor(rooms, 3);
         p.room = {
           track: m.track,
+          course,
+          events: [],
+          event: random(12),
+          replays: [],
+          sync: m.sync === true,
           code,
           created: now,
           group: [],
@@ -397,6 +526,7 @@ wss.on("connection", (ws) => {
       }
       p.token = random(16);
       p.room.group.push(p);
+      event(p.room, p, p.viewer ? "Зритель" : "Вход");
       lobby(p.room, p.room.start ? p : null);
       if (p.room.start) announce(p.room, p);
       return;
@@ -407,6 +537,15 @@ wss.on("connection", (ws) => {
       return ws.close();
     }
     if (p.viewer || r.done) return;
+    if (
+      m.type === "ready" &&
+      r.wait &&
+      m.phase === r.phase &&
+      r.wait.delete(p.id)
+    ) {
+      event(r, p, "Готов");
+      return;
+    }
     if (m.type === "start" && !r.start) {
       const list = pilots(r);
       if (
@@ -447,7 +586,7 @@ async function startServer() {
       if (!ws.alive) ws.terminate();
       else {
         ws.alive = false;
-        ws.ping();
+        ws.probePilot();
       }
     }
   }, 5000);

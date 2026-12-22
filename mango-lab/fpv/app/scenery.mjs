@@ -367,7 +367,7 @@ function ring(parent, g, i) {
     block(obj, main, side * s, 0, 0, 0.34, 2 * s + 0.24, 0.32);
     block(obj, base, side * s, -g.y / 2, 0, 0.17, g.y, 0.16);
     for (const h of [-2.6, -2.1, 1.95, 2.45])
-      block(obj, alt, side * s, h, 0, 0.355, 0.25, 0.34);
+      block(obj, alt, side * s, (h * s) / 3.05, 0, 0.355, 0.25, 0.34);
     block(obj, base, side * s, -g.y + 0.16, 0, 0.7, 0.32, 0.76);
     block(obj, main, side * (s + 1.5), 0, 0, 0.16, 0.75, 0.1).rotation.z =
       side * 0.6;
@@ -615,6 +615,19 @@ export function createScene(canvas) {
     }
     for (const obj of [...scenery.children]) dispose(obj);
     for (const prop of course.objects || []) addProp(scenery, prop);
+    if (config.surface === "water") {
+      const water = new T.Mesh(
+        new T.PlaneGeometry(114, 114),
+        new T.MeshLambertMaterial({
+          color: 0x339aba,
+          transparent: true,
+          opacity: 0.75,
+        }),
+      );
+      water.rotation.x = -Math.PI / 2;
+      water.position.y = 0.4;
+      scenery.add(water);
+    }
     cones = targets(scenery, task);
     if (air) dispose(air.body);
     air = aircraft(scene, config);
@@ -629,7 +642,7 @@ export function createScene(canvas) {
     active = -1;
     if (arches.length) {
       const path = new T.CatmullRomCurve3([
-        new V(...start),
+        new V(...(course.origin || start)),
         ...course.points.map((a) => new V(...a)),
       ]);
       const geom = new T.BufferGeometry().setFromPoints(
@@ -662,7 +675,29 @@ export function createScene(canvas) {
     camera.updateProjectionMatrix();
     renderer.setSize(w, h, false);
   }
-  function pilot(s, view, time, config, best, remote, info, found) {
+  let transition, currentView;
+  function pilot(
+    s,
+    view,
+    time,
+    config,
+    best,
+    remote,
+    info,
+    found,
+    independent = false,
+    fade = false,
+  ) {
+    if (fade && currentView && view !== currentView) {
+      transition = {
+        since: performance.now(),
+        position: camera.position.clone(),
+        q: camera.quaternion.clone(),
+        fov: camera.fov,
+      };
+    }
+    if (!fade) transition = null;
+    currentView = view;
     const [x, y, z, a, b, c, d, , , index] = s;
     // Reuse the arches for the next lap only while the race is in progress.
     const i = index < totalGates ? index % arches.length : arches.length;
@@ -673,7 +708,7 @@ export function createScene(canvas) {
         main.color.setHex(j === i ? 0xff6010 : j < i ? 0x319b84 : 0xf4f3d0),
       );
     }
-    if (trace) trace.visible = view !== "home";
+    if (trace) trace.visible = view !== "home" && !independent;
     const home = view === "home";
     route.visible = !home;
     scenery.visible = !home;
@@ -754,6 +789,27 @@ export function createScene(canvas) {
         camera.lookAt(body.position);
       }
     }
+    if (transition) {
+      const t = clamp((performance.now() - transition.since) / 780, 0, 1),
+        u = 1 - t * t * (3 - 2 * t);
+      camera.position.lerp(transition.position, u);
+      camera.quaternion.slerp(transition.q, u);
+      camera.fov += (transition.fov - camera.fov) * u;
+      if (t >= 1) transition = null;
+    }
+    const grid = document.querySelector("#gridOverlay");
+    if (!grid.hidden && view === "fpv") {
+      const up = new V(0, 1, 0).applyQuaternion(
+        camera.quaternion.clone().invert(),
+      );
+      const angle = Math.atan2(up.x, up.y);
+      const distance =
+        (up.z * innerHeight) /
+        (2 *
+          Math.tan((camera.fov * pi) / 360) *
+          Math.max(0.001, Math.hypot(up.x, up.y)));
+      grid.firstElementChild.style.transform = `rotate(${angle}rad) translateY(${-distance}px)`;
+    }
     camera.updateProjectionMatrix();
     for (const [r, d] of air.rotors)
       r.rotation.y = (home ? 1.18 : 32) * time * d;
@@ -810,6 +866,17 @@ export function createScene(canvas) {
     resize,
     xr,
     endXR: () => activeXR?.end(),
+    destroy() {
+      renderer.setAnimationLoop(null);
+      activeXR?.end().catch(() => {});
+      dispose(scene);
+      cube.dispose();
+      pipe.dispose();
+      render.dispose();
+      output.dispose();
+      renderer.dispose();
+      renderer.forceContextLoss();
+    },
     loop: (fn) => renderer.setAnimationLoop(fn),
   };
 }

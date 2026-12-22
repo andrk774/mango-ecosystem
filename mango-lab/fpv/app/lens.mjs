@@ -55,7 +55,7 @@ export function filter(renderer, canvas) {
   const stereo = new T.StereoCamera();
   stereo.aspect = 0.5;
   stereo.eyeSep = 0.064;
-  return function render(scene3D, camera, fpv, time) {
+  function render(scene3D, camera, fpv, time) {
     if (renderer.xr.isPresenting || !fpv)
       return renderer.render(scene3D, camera);
     const rain = ["rain", "storm"].includes(visual.weather);
@@ -86,7 +86,13 @@ export function filter(renderer, canvas) {
     uniforms.bend.value = visual.warp * 0.01;
     uniforms.clock.value = time;
     renderer.render(scene, cam);
+  }
+  render.dispose = () => {
+    target.dispose();
+    scene.children[0].geometry.dispose();
+    material.dispose();
   };
+  return render;
 }
 // WebGPU is an optional output/contrast pass. The scene itself stays in WebGL2.
 export function gpuOutput(canvas) {
@@ -100,6 +106,10 @@ export function gpuOutput(canvas) {
     try {
       const adapter = await navigator.gpu.requestAdapter();
       device = await adapter.requestDevice();
+      if (error) {
+        device.destroy();
+        return;
+      }
       destination = document.createElement("canvas");
       destination.id = "gpu";
       canvas.after(destination);
@@ -176,11 +186,12 @@ export function gpuOutput(canvas) {
     }
   }
   function fail() {
+    if (error) return;
     error = true;
     destination?.remove();
     note("WebGPU недоступен. Продолжаем в WebGL 2");
   }
-  return () => {
+  const present = () => {
     if (error) return;
     if (destination) destination.hidden = !visual.gpu || !render;
     if (!visual.gpu || busy) return;
@@ -191,6 +202,12 @@ export function gpuOutput(canvas) {
       fail();
     }
   };
+  present.dispose = () => {
+    error = true;
+    destination?.remove();
+    device?.destroy();
+  };
+  return present;
 }
 export function atmosphere(root, scene, sun, hemi, sky, place, renderer) {
   const { weather, quality, clock } = visual;

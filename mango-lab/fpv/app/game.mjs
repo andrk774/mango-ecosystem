@@ -1,3 +1,16 @@
+import { protocolCSV, splitDelta, phases } from "./arena-rules.mjs";
+import {
+  report,
+  metrics,
+  timeline,
+  topClips,
+  raceGhost,
+  progressChart,
+  lessonFor,
+  replayTools,
+} from "./review.mjs";
+import { log, updateStoredBuild } from "./bench.mjs";
+import { disconnect } from "./telemetry.mjs";
 import {
   start,
   clamp,
@@ -23,6 +36,7 @@ import {
   escape,
   icon,
   mapCanvas,
+  download,
   note,
 } from "./ui.mjs";
 import { bind, input, prefs, settings, reset, modes } from "./controls.mjs";
@@ -93,6 +107,7 @@ let art,
   session,
   flight,
   tape,
+  data,
   ghost,
   replay,
   network,
@@ -110,7 +125,28 @@ const empty = [...start, 0, 0, 0, 1, 0, 1, 0],
   names = ["FPV", "Погоня", "С земли"];
 const pack = (p) => p.map((n) => +n.toFixed(4));
 const bestFor = (s) => best(records, s);
-function beep(hz = 580, t = 0.1) {
+function beep(message, hz = 580, t = 0.1) {
+  if (window.studioHost?.a11y?.captions) {
+    // A gate and finish can occur on the same tick. Keep both captions,
+    // even if the result dialog opened synchronously on that tick.
+    queueMicrotask(() => {
+      const parent = sheet.open ? sheet : document.body;
+      let box = parent.querySelector(":scope > .fpvCaptions");
+      if (!box) {
+        box = document.createElement("div");
+        box.className = "fpvCaptions";
+        box.setAttribute("role", "status");
+        parent.append(box);
+      }
+      const text = document.createElement("div");
+      text.textContent = message;
+      box.append(text);
+      setTimeout(() => {
+        text.remove();
+        if (!box.childElementCount) box.remove();
+      }, 2200);
+    });
+  }
   if (!sound || !audio) return;
   const osc = audio.createOscillator(),
     g = audio.createGain();
@@ -169,6 +205,8 @@ function release() {
   lastNotice = -2;
   window.speechSynthesis?.cancel();
   $("#stats").hidden = true;
+  for (const id of ["gridOverlay", "axesOverlay", "forceMap"])
+    $("#" + id).setAttribute("hidden", "");
   $("#special").hidden = true;
 }
 function home() {
@@ -206,10 +244,14 @@ function init(s, play = false, net = null) {
   flight = null;
   reset();
   release();
+  controls.beginControl();
+  if (!play && !net)
+    s = { ...s, independent: !!(prefs.noHints || s.rubric?.independent) };
+  remote.clear();
   session = s;
   network = net;
   replay = play ? { speed: 1, playing: true } : null;
-  ghost = !net && !play && prefs.ghost ? bestFor(s) : null;
+  ghost = !net && !play && prefs.ghost && !s.independent ? bestFor(s) : null;
   elapsed = 0;
   paused = false;
   acc = 0;
@@ -220,7 +262,7 @@ function init(s, play = false, net = null) {
   if (!play && !net) {
     assessment = new Assessment(s);
     const hint = missions[s.task]?.[1] || lessons[s.lesson]?.[1];
-    speak(hint);
+    if (!s.independent) speak(hint);
     if (s.task === "free" || s.task === "photo") {
       special.hidden = false;
       special.textContent = s.task === "free" ? "Завершить" : "Снимок";
@@ -257,15 +299,27 @@ function init(s, play = false, net = null) {
     if (!net)
       flight = new Flight(s.course, s.config, s.mode, s.wind, s.lesson === 0);
     if (flight) {
+      if (s.checkpoint) {
+        const [x, y, z] = s.checkpoint;
+        flight.pos.set(x, y, z);
+        flight.body.setTranslation({ x, y, z }, true);
+        const g = flight.gates[0];
+        flight.heading = g.angle;
+        flight.rot.setFromAxisAngle({ x: 0, y: 1, z: 0 }, g.angle);
+        flight.body.setRotation(flight.rot, true);
+      }
+      data = [metrics(flight, [0, 0, 0, 0])];
       collisions(flight, s.course.objects);
       tape[0] = [0, ...pack(flight.pose())];
     }
   }
-  beep();
+  beep(play ? "Начало повтора" : net ? "Подготовка к гонке" : "Начало полёта");
 }
 function radarVisibility() {
   $("#radar").hidden =
-    !visual.radar || (prefs.touch && !replay && innerWidth >= innerHeight);
+    !!session?.independent ||
+    !visual.radar ||
+    (prefs.touch && !replay && innerWidth >= innerHeight);
 }
 function newTask(id) {
   const s = taskSession(id, tracks[selected], model);
@@ -301,6 +355,13 @@ function school() {
   panel(
     "Лётная школа",
     `<div class="rack"><button class="orange" data-act="practice">Практикум и экзамен</button><button data-act="tips">Как летать</button></div><p>${program(progress)}</p><p>Семь заданий на Scout. У каждого свой режим и личный рекорд. Выберите урок для старта.</p>` +
+      progressChart() +
+      `<details class="study"><summary>Задание преподавателя</summary>
+      <p>Трасса «${escape(tracks[selected].name)}», от старта до выбранных ворот. Для своего маршрута сохраните его в редакторе.</p>
+      <label>До ворот №<input type="number" min="1" max="${tracks[selected].points.length}" id="lastGate" value="${tracks[selected].points.length}"></label>
+      <label>Лимит, с<input type="number" id="timeRule" min="1" max="300" value="60"></label>
+      <label>Плавность, %<input id="smoothRule" type="number" min="0" max="100" value="65"></label>
+      <label>Без подсказок<input id="solo" type="checkbox"></label><button id="teach">Начать зачёт</button></details>` +
       lessons
         .map(
           ([title, hint], i) =>
@@ -308,12 +369,40 @@ function school() {
         )
         .join(""),
   );
+  $("#teach").onclick = () => {
+    const track = tracks[selected];
+    const course = {
+      ...track,
+      points: track.points.slice(
+        0,
+        clamp(Math.round(+$("#lastGate").value), 1, track.points.length),
+      ),
+    };
+    const rubric = {
+      limit: clamp(+$("#timeRule").value, 1, 300),
+      smooth: clamp(+$("#smoothRule").value, 0, 100),
+      independent: $("#solo").checked,
+    };
+    init({
+      course,
+      mode: "assist",
+      wind: 0,
+      config: presets[0],
+      task: "teacher",
+      rubric,
+    });
+  };
 }
 function remember(result) {
   const old = bestFor(result);
   const pb =
     result.task !== "free" && result.win && (!old || result.time < old.time);
+  const previousRecords = records;
   records = keepRecent(records, result);
+  for (const old of previousRecords) {
+    if (records.length >= 9 || records.includes(old)) continue;
+    if (JSON.stringify([...records, old]).length <= 2100000) records.push(old);
+  }
   write("records", records);
   return pb;
 }
@@ -322,8 +411,10 @@ function finish(reason) {
   paused = true;
   const issue = assessment.success(elapsed, session.lesson);
   const win = reason === "finish" && !issue;
-  if (!tape.length || tape.at(-1)[0] < +elapsed.toFixed(5))
+  if (!tape.length || tape.at(-1)[0] < +elapsed.toFixed(5)) {
     tape.push([elapsed, ...pack(flight.pose())]);
+    data.push(metrics(flight, assessment.input));
+  }
   if (win && session.task === "career")
     write(
       "stage",
@@ -342,7 +433,7 @@ function finish(reason) {
   }
   if (session.lesson == null && !session.task) {
     model = normalizeModel({ ...model, ...flight.service() });
-    write("model", model);
+    if (write("model", model)) updateStoredBuild(model);
   }
   const r = {
     ...session,
@@ -350,9 +441,23 @@ function finish(reason) {
     time: elapsed,
     win,
     frames: tape,
+    data,
+    contacts: flight.contacts,
+    issue: win ? "" : reason === "finish" ? issue : reason,
+    skill: missions[session.task]?.[0] || session.course.name,
+    smooth: assessment.smooth,
     splits: flight.splits,
     stamp: Date.now(),
   };
+  log(session.config, {
+    stamp: r.stamp,
+    time: r.time,
+    win,
+    skill: r.skill,
+    smooth: r.smooth,
+    issue: r.issue,
+    damage: flight.rotors.some((v, i) => v.damage > session.config.damage[i]),
+  });
   const pb = remember(r);
   if (win && session.lesson != null) {
     progress[session.lesson] = Math.min(
@@ -361,7 +466,11 @@ function finish(reason) {
     );
     write("school", progress);
   }
-  beep(win ? 900 : 174, 0.32);
+  beep(
+    win ? "Финиш · зачтено" : r.issue || "Попытка завершена",
+    win ? 900 : 174,
+    0.32,
+  );
   panel(
     win
       ? pb
@@ -373,21 +482,73 @@ function finish(reason) {
     `<p>${escape(session.course.name)} · ${modes[session.mode]}</p><h2>${fmt(elapsed)}</h2>
  ${!session.course.points.length ? "" : `<p>Пройдено ворот — ${flight.index} из ${session.course.points.length}</p>`}
  ${assessment.report(reason)}
+ ${report(r)}
+ ${!win ? `<div class="rack"><button id="mistake">Ошибка · ${fmt(elapsed)}</button><button data-lesson="${lessonFor(r.issue)}">Тренировать · ${lessons[lessonFor(r.issue)][0]}</button></div>` : ""}
  ${diploma ? '<button id="cert">Мой сертификат</button>' : ""}
  ${ghost ? `<p>Предыдущий рекорд · ${fmt(ghost.time)}</p>` : ""}
  <div class="rack">${win && session.lesson != null && session.lesson < 6 ? `<button class="orange" data-lesson="${session.lesson + 1}">Дальше</button>` : ""}<button class="orange" data-act="retry">Ещё раз</button><button data-record="0">Повтор</button><button data-act="exit">На главную</button></div>
- ${flight.splits.map((t, i) => `<div class="row line"><span>Ворота ${i + 1}</span><b>${fmt(t)}</b></div>`).join("")}`,
+ ${flight.splits.map((t, i) => `<div class="row line"><button data-rehearse="${i}">Тренировать №${i + 1}</button><b>${fmt(t)}</b></div>`).join("")}`,
     null,
     home,
   );
+  if ($("#mistake"))
+    $("#mistake").onclick = () => {
+      init(r, true);
+      elapsed = Math.max(0, r.time - 3);
+      note(
+        r.issue + " · " + fmt(r.time) + " · " + lessons[lessonFor(r.issue)][0],
+      );
+    };
+  if (!win && flight.index < session.course.points.length)
+    $("#mistake").insertAdjacentHTML(
+      "afterend",
+      `<button data-rehearse="${flight.index}">Отработать ворота №${flight.index + 1}</button>`,
+    );
+  for (const b of all("[data-rehearse]"))
+    b.onclick = () => {
+      const i = +b.dataset.rehearse,
+        g = flight.gates[i];
+      const prior =
+        session.course.points[i - 1] || session.course.origin || start;
+      const fraction = 6 / Math.hypot(g.x - prior[0], g.z - prior[2]);
+      const checkpoint = [
+        g.x - g.dx * 6,
+        g.y + (prior[1] - g.y) * fraction,
+        g.z - g.dz * 6,
+      ];
+      const course = { ...session.course, points: [session.course.points[i]] };
+      delete course.lapLength;
+      // Use the original gate orientation on approach and during the replay.
+      course.origin = checkpoint;
+      init({
+        course,
+        config: session.config,
+        wind: session.wind,
+        mode: session.mode,
+        checkpoint,
+        task: "checkpoint",
+      });
+    };
   if (diploma) $("#cert").onclick = () => downloadDiploma(diploma);
+}
+let playlist = [];
+function nextClip() {
+  const clip = playlist.shift();
+  if (!clip) return;
+  init(clip.r, true);
+  elapsed = clip.start;
+  replay.stop = clip.stop;
+  replay.clip = true;
+  note(clip.r.course.name + " · " + fmt(clip.start));
 }
 function journal() {
   panel(
     "Журнал полётов",
     `<p>Последний полёт и лучшие заезды на этом устройстве. Выберите запись для просмотра.</p>` +
+      progressChart() +
       (records.length
-        ? records
+        ? `<div class="rack"><button id="highlights">Лучшие участки</button><button id="sessionReport">Отчёт занятий</button></div><label>Записи<select id="recordType"><option value="all">Все полёты</option><option value="practice">Тренировка</option><option value="exam">Экзамен и зачёт</option></select></label>` +
+          records
             .map(
               (r, i) =>
                 `<button class="choice" data-record="${i}"><span>${icon("Play")}</span><span>${escape(r.course.name)} · ${fmt(r.time)}<small>${r === bestFor(r) ? "Рекорд" : r.win ? "Финиш" : "Сход"} · ${escape(r.config.name)} · ${modes[r.mode]} · ${new Date(r.stamp).toLocaleString("ru")}</small></span></button>`,
@@ -396,6 +557,37 @@ function journal() {
           '<div class="rack"><button id="erase">Очистить записи</button></div>'
         : "<p>Пока здесь пусто. Начните с прямой в лётной школе.</p>"),
   );
+  if ($("#recordType")) {
+    $("#recordType").onchange = (e) =>
+      all("#sheet [data-record]").forEach((b, i) => {
+        const r = records[i],
+          exam = r.lesson === 6 || ["exam", "teacher"].includes(r.task);
+        b.hidden =
+          e.target.value !== "all" && exam !== (e.target.value === "exam");
+      });
+    $("#highlights").onclick = () => {
+      playlist = topClips(records);
+      if (!playlist.length) {
+        $("#highlights").textContent = "Нужен финиш с воротами";
+        return;
+      }
+      nextClip();
+    };
+    $("#sessionReport").onclick = () => {
+      panel(
+        "Отчёт занятий",
+        progressChart() +
+          records
+            .map(
+              (r, i) =>
+                `<div class="line"><b>${escape(r.skill || r.course.name)}</b><p>${r.win ? "Зачтено" : escape(r.issue || "Сход")} · ${fmt(r.time)} · плавность ${Number.isFinite(r.smooth) ? r.smooth + "%" : "—"}</p><button data-record="${i}">Повтор №${i + 1}</button></div>`,
+            )
+            .join(""),
+        null,
+        journal,
+      );
+    };
+  }
   if ($("#erase"))
     $("#erase").onclick = () => {
       if (confirm("Удалить все записи и лучшие полёты?")) {
@@ -417,7 +609,18 @@ function playPause() {
   showPlay();
 }
 $("#seek").oninput = (e) => (elapsed = Number(e.target.value));
-function pause() {
+$("#analyse").onclick = () => {
+  replay.playing = false;
+  stopMovie();
+  showPlay();
+  replayTools(session, replay, elapsed, records, (t, playing = false) => {
+    elapsed = t;
+    replay.playing = playing;
+    previous = performance.now();
+    showPlay();
+  });
+};
+function pause(reason = "") {
   if (!session || paused || network) return;
   if (replay) {
     playPause();
@@ -427,13 +630,22 @@ function pause() {
   reset();
   panel(
     "Пауза",
-    `<p>${escape(session.course.name)} · ${fmt(elapsed)}</p><p>${missions[session.task]?.[1] || lessons[session.lesson]?.[1] || "W/S — высота, A/D — поворот. Стрелки управляют наклоном. C переключает камеру."}</p>
+    `<p class="alert" id="lostReason">${escape(reason)}</p><p id="neutralState"></p><p>${escape(session.course.name)} · ${fmt(elapsed)}</p><p>${session.independent ? "Без подсказок" : missions[session.task]?.[1] || lessons[session.lesson]?.[1] || "W/S — высота, A/D — поворот. Стрелки управляют наклоном. C переключает камеру."}</p>
  <div class="rack"><button class="orange" data-act="resume">Продолжить</button><button data-act="retry">Заново</button><button data-act="exit">Выйти</button></div>`,
     null,
     resume,
   );
 }
 function resume() {
+  const issue =
+    controls.neutralIssue() ||
+    (phoneInput([0, 0, 0, 0]).some((v) => Math.abs(v) > 0.02)
+      ? "Верните стики телефона в центр."
+      : "");
+  if (issue) {
+    $("#neutralState").textContent = issue;
+    return;
+  }
   close();
   previous = performance.now();
   paused = false;
@@ -451,7 +663,30 @@ function tips() {
   );
 }
 function display(p, time) {
-  const rival = ghost ? sample(ghost.frames, time, ghost.splits) : null;
+  const rival = ghost
+    ? sample(ghost.frames, time, ghost.splits)
+    : raceGhost(session, time, replay?.other);
+  if (replay) timeline(session, time, replay.other);
+  $("#gridOverlay").hidden = !prefs.grid || view !== "fpv";
+  if (flight && visual.details) {
+    const force = $("#forceMap"),
+      f = flight;
+    force.removeAttribute("hidden");
+    const ray = force.querySelector("line"),
+      center = force.querySelectorAll("circle")[1];
+    const sum = f.rotors.reduce((n, r) => n + r.thrust, 0) || 1;
+    const x = (f.rotors.reduce((n, r) => n + r.x * r.thrust, 0) / sum) * 39,
+      z = (f.rotors.reduce((n, r) => n + r.z * r.thrust, 0) / sum) * 39;
+    center.setAttribute("cx", x);
+    center.setAttribute("cy", z);
+    for (const [k, v] of Object.entries({
+      x1: x,
+      y1: z,
+      x2: x + f.up.x * 43,
+      y2: z + f.up.z * 43,
+    }))
+      ray.setAttribute(k, v);
+  }
   const { course, config, lesson } = session;
   if (session.task === "duel") {
     const peer = bot(course, time);
@@ -466,6 +701,9 @@ function display(p, time) {
     extra.classList.toggle("warning", !!info.warning);
     extra.textContent = [
       info.warning,
+      visual.details
+        ? `Запас ${Number.isFinite(info.margin) ? info.margin.toFixed(1) + " м" : "нет"} · опоры ${Math.round(info.deformation * 1000)} мм ${info.contact || ""}`
+        : null,
       visual.details
         ? `${info.voltage.toFixed(1)} В · ${info.current.toFixed(1)} А · Мотор ${Math.round(info.motorTemp)}° · ESC ${Math.round(info.escTemp)}° · ≈ ${fmt(info.seconds)}\nАКБ ${Math.round(info.batteryTemp)}° · ${info.cellVoltages.map((v) => v.toFixed(2)).join(" / ")} В`
         : null,
@@ -483,6 +721,8 @@ function display(p, time) {
     remote,
     info,
     assessment?.active,
+    session.independent,
+    !!replay,
   );
   if (shot) {
     photo();
@@ -515,7 +755,11 @@ function display(p, time) {
   if (assessment?.goal) $("#objective").textContent = assessment.goal;
   else if (session.task && !course.points.length)
     $("#objective").textContent = missions[session.task]?.[0] || "Полёт";
-  if (visual.stereo && view === "fpv") marker.hidden = true;
+  if ((visual.stereo && view === "fpv") || session.independent)
+    marker.hidden = true;
+  if (session.independent)
+    $("#objective").textContent =
+      "Самостоятельно · " + i + " / " + course.points.length;
   $("#timer").textContent = fmt(time);
   if (!network) {
     const delta =
@@ -553,15 +797,41 @@ function tick(now) {
     }
   } else if (!paused) {
     if (replay) {
-      if (replay.playing)
-        elapsed = Math.min(session.time, elapsed + dt * replay.speed);
-      if (elapsed >= session.time && replay.playing) {
+      const end = replay.stop ?? session.time;
+      if (replay.playing) {
+        const next = Math.min(end, elapsed + dt * replay.speed);
+        const hit =
+          replay.contacts &&
+          session.contacts?.find((t) => t > elapsed + 1e-6 && t <= next + 1e-5);
+        elapsed = hit ? Math.min(hit, end) : next;
+        if (hit) {
+          replay.playing = false;
+          stopMovie();
+          showPlay();
+          note("Касание · " + fmt(hit));
+        }
+      }
+      if (elapsed >= end && replay.playing) {
+        if (replay.clip && playlist.length) {
+          nextClip();
+          return;
+        }
+        delete replay.stop;
         stopMovie();
         replay.playing = false;
         showPlay();
       }
       $("#seek").value = elapsed;
-      current = sample(session.frames, elapsed, session.splits);
+      if (session.group && replay.follow != null) {
+        remote.clear();
+        session.group.forEach((pilot, i) => {
+          const p = sample(pilot.frames, elapsed, pilot.splits);
+          if (i === replay.follow) {
+            current = p;
+            $("#judgePilot").textContent = pilot.name + " →";
+          } else remote.set(i, p);
+        });
+      } else current = sample(session.frames, elapsed, session.splits);
     } else if (network) {
       network.send(phoneInput(input()));
     } else {
@@ -574,12 +844,18 @@ function tick(now) {
         assessment.step(flight, sticks, stepSize);
         if (flight.impact > 1.5) controls.buzz?.();
         acc -= stepSize;
-        if (Math.round(flight.t / stepSize) % 6 === 0 || flight.end)
+        if (Math.round(flight.t / stepSize) % 6 === 0 || flight.end) {
           tape.push([+flight.t.toFixed(5), ...pack(flight.pose())]);
+          data.push(metrics(flight, sticks));
+        }
       }
       if (flight.index > index) {
-        beep();
-        if (session.lesson != null && flight.gates[flight.index])
+        beep("Пройдены ворота №" + flight.index);
+        if (
+          !session.independent &&
+          session.lesson != null &&
+          flight.gates[flight.index]
+        )
           speak(
             "Ворота " +
               (flight.index + 1) +
@@ -613,9 +889,9 @@ function openRoom() {
   online({
     selected: Math.min(selected, 2),
     exit: home,
-    launch(track, room) {
+    launch(course, room) {
       init(
-        { course: courses[track], mode: "assist", config: presets[0], wind: 0 },
+        { course, mode: "assist", config: presets[0], wind: 0 },
         false,
         room,
       );
@@ -638,24 +914,55 @@ function openRoom() {
                   ? o.end === "finish"
                     ? fmt(o.time)
                     : "сход"
-                  : o.pose[9] + "/" + session.course.points.length),
+                  : o.pose[9] + "/" + session.course.points.length) +
+                splitDelta(me, o),
             )
             .join("\n");
     },
-    results(players) {
+    results(players, summary) {
       paused = true;
       panel(
         "Итоги гонки",
-        players
-          .map(
-            (p, i) =>
-              `<div class="row line"><b>${i + 1}. ${escape(p.name)}</b><span>${p.end === "finish" ? fmt(p.time) : escape(p.end)}</span></div>`,
+        (summary.teams
+          ?.map(
+            (t) =>
+              `<h3>${escape(t.team)} · ${fmt(t.time)}</h3><small>${escape(t.names.join(", "))}</small>`,
           )
-          .join("") +
-          '<div class="rack"><button data-act="exit" class="orange">На главную</button></div>',
+          .join("") || "") +
+          players
+            .map(
+              (p, i) =>
+                `<div class="row line"><b>${i + 1}. ${escape(p.name)}</b><span>${p.end === "finish" ? fmt(p.time) : escape(p.end)}</span></div>`,
+            )
+            .join("") +
+          `<div class="rack">${summary.host ? '<button id="resultsCSV">Протокол CSV</button>' : ""}${summary.replays.map((r, i) => `<button data-referee="${i}">Повтор · ${phases[r.phase]}</button>`).join("")}</div>
+          <details class="study"><summary>События</summary>${summary.events.map((e) => `<p>${new Date(e.stamp).toLocaleTimeString("ru")} · ${escape(e.name)} · ${escape(e.note)}</p>`).join("")}</details><div class="rack"><button data-act="exit" class="orange">На главную</button></div>`,
         null,
         home,
       );
+      if ($("#resultsCSV"))
+        $("#resultsCSV").onclick = () =>
+          download("Mango-race.csv", protocolCSV(players, summary.events));
+      for (const btn of all("[data-referee]"))
+        btn.onclick = () => {
+          const group = summary.replays[btn.dataset.referee].players;
+          const leader = group.reduce((a, b) => (a.time > b.time ? a : b));
+          init(
+            {
+              ...leader,
+              course: summary.course,
+              mode: "assist",
+              config: presets[0],
+              wind: 0,
+              group,
+            },
+            true,
+          );
+          replay.follow = 0;
+          $("#pilotTag").innerHTML = '<button id="judgePilot"></button>';
+          $("#judgePilot").onclick = () =>
+            (replay.follow = (replay.follow + 1) % group.length);
+        };
     },
   });
 }
@@ -730,7 +1037,7 @@ const actions = {
     ),
   replayPause: playPause,
   speed: () => {
-    replay.speed = replay.speed === 2 ? 0.5 : replay.speed * 2;
+    replay.speed = replay.speed === 2 ? 0.25 : replay.speed * 2;
     $("#speed").textContent = replay.speed + "×";
   },
   sound: () => {
@@ -738,7 +1045,7 @@ const actions = {
     audio ??= new AudioContext();
     audio.resume();
     sound = !sound;
-    beep();
+    beep(sound ? "Звук включён" : "Звук выключен");
     $('[data-act="sound"]').innerHTML = icon(sound ? "Volume2" : "VolumeX");
   },
   full: async () => {
@@ -750,12 +1057,15 @@ const actions = {
     }
   },
 };
-bind((code) => {
+window.addEventListener("phoneLost", () => {
+  if (flight && !sheet.open) pause("Нет связи с телефоном");
+});
+bind((code, reason) => {
   if (!session || sheet.open) return;
   if (code === "KeyC") changeView();
   if (code === "KeyR" && !replay && !network) actions.retry();
   if (code === "lost") {
-    if (!replay || replay.playing) pause();
+    if (!replay || replay.playing) pause(reason);
     return;
   }
   if (code === "Escape" || code === "Space") {
@@ -798,10 +1108,12 @@ async function initGame() {
   if (host) {
     window.releaseStudio = () => {
       window.exitStudioRoom?.();
+      void disconnect();
       close();
       release();
       flight?.dispose();
       audio?.close();
+      art.destroy();
     };
     const a = host.action;
     if (host.locale === "en") {

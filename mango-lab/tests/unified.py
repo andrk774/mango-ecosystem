@@ -114,6 +114,7 @@ with sync_playwright() as pw:
     q("#importProfile").set_input_files(
         dict(name="test.json", mimeType="application/json", buffer=backup)
     )
+    q("#applyRestore").click()
     home()
     assert page.evaluate('JSON.parse(localStorage["ml2.active"])') != "Studio"
     click("#tabFlow")

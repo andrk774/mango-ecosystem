@@ -620,6 +620,7 @@ function renderRobot() {
     const route = program,
       job = (transfer = { cancelled: false });
     let port,
+      releasePort,
       writer,
       reader,
       timeout,
@@ -647,6 +648,7 @@ function renderRobot() {
     try {
       port = await navigator.serial.requestPort();
       if (!active()) return;
+      releasePort = claimStudioPort(port);
       await port.open({ baudRate: 115200 });
       opened = true;
       if (!active()) return;
@@ -674,11 +676,21 @@ function renderRobot() {
       reader?.releaseLock();
       job.reader = null;
       if (opened) await port.close().catch(() => {});
+      releasePort?.();
       transfer = null;
       sendButton.disabled = !program;
     }
   };
   drawRoute();
+  experimentRoutes(
+    () => program,
+    (p) => {
+      if (validProgram(p)) {
+        program = p;
+        drawRoute();
+      }
+    },
+  );
   finish = () => {
     clearInterval(timer);
     cancelTransfer();
@@ -756,6 +768,7 @@ function leavePage() {
   cleanup();
 }
 function navigate(name, action = "") {
+  if (!Vault.canNavigate(name)) return;
   leavePage();
   current = name;
   document.body.classList.toggle("in-flight", name === "FPV");
@@ -766,7 +779,13 @@ function navigate(name, action = "") {
     b.setAttribute("aria-pressed", String(active));
   });
   if (studioShell) recordVisit(name);
+  Vault.begin(name);
   pages[name](action);
+  enhanceExperiments(name);
+  if (studioShell) {
+    Catalog.enter(name);
+    StudioAccess.enter(name);
+  }
   document.title = "Mango Studio · " + (studioShell ? navLabel(name) : name);
   window.scrollTo(0, 0);
 }
@@ -792,4 +811,4 @@ if (!studioShell) {
     qs("#tab" + n).onclick = () => (location.hash = n);
 }
 window.onhashchange = route;
-route();
+Vault.boot(route);

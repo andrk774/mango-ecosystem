@@ -1,5 +1,5 @@
 import * as T from "three";
-import R from "@dimforge/rapier3d-compat";
+
 import {
   kinds,
   checkedProps,
@@ -7,8 +7,8 @@ import {
   randomRoute,
   footprints,
 } from "./maps.mjs";
-import { $, panel } from "./ui.mjs";
-import { start, validateTrack, gates, clamp } from "./course.mjs";
+import { $, panel, read, write, escape } from "./ui.mjs";
+import { start, validateTrack, gates, clamp, vehicle } from "./course.mjs";
 
 export function loadMesh(data) {
   const view = new DataView(data);
@@ -26,9 +26,6 @@ export function loadMesh(data) {
       s.charCodeAt(0),
     ).buffer;
   }
-  const prim = json.meshes[0].primitives[0];
-  if ((prim.mode ?? 4) !== 4 || prim.extensions)
-    throw Error("Нужны несжатые треугольники");
   const bytes = new DataView(bin);
   function access(id, xyz) {
     const a = json.accessors[id],
@@ -58,12 +55,74 @@ export function loadMesh(data) {
     };
     return { read, n: a.count };
   }
-  const vertices = access(prim.attributes.POSITION, true),
-    idx = prim.indices != null ? access(prim.indices, false) : null,
-    arr = [];
-  for (let i = 0; i < (idx?.n ?? vertices.n); i++)
-    for (let k = 0; k < 3; k++)
-      arr.push(vertices.read(idx ? idx.read(i) : i, k));
+  const arr = [],
+    seen = new Set();
+  function append(id, matrix) {
+    const primitives = json.meshes[id]?.primitives;
+    if (!Array.isArray(primitives)) throw Error("Неизвестный меш");
+    for (const prim of primitives) {
+      if ((prim.mode ?? 4) !== 4 || prim.extensions)
+        throw Error("Нужны несжатые треугольники");
+      const vertices = access(prim.attributes.POSITION, true),
+        idx = prim.indices != null ? access(prim.indices, false) : null,
+        count = idx?.n ?? vertices.n;
+      if (count % 3 || arr.length + 3 * count > 36000)
+        throw Error("До 4000 треугольников");
+      const v = new T.Vector3();
+      for (let i = 0; i < count; i++) {
+        const j = idx ? idx.read(i) : i;
+        v.set(
+          vertices.read(j, 0),
+          vertices.read(j, 1),
+          vertices.read(j, 2),
+        ).applyMatrix4(matrix);
+        arr.push(v.x, v.y, v.z);
+      }
+    }
+  }
+  function visit(id, parent, depth = 0) {
+    const node = json.nodes[id];
+    if (
+      !node ||
+      !Number.isInteger(id) ||
+      seen.has(id) ||
+      depth > 64 ||
+      seen.size >= 512
+    )
+      throw Error("Проверьте иерархию узлов");
+    seen.add(id);
+    for (const [value, n] of [
+      [node.matrix, 16],
+      [node.scale, 3],
+      [node.translation, 3],
+      [node.rotation, 4],
+    ])
+      if (
+        value != null &&
+        (!Array.isArray(value) ||
+          value.length !== n ||
+          !value.every(Number.isFinite))
+      )
+        throw Error("Ошибка преобразования");
+    const local = node.matrix
+      ? new T.Matrix4().fromArray(node.matrix)
+      : new T.Matrix4().compose(
+          new T.Vector3(...(node.translation || [])),
+          new T.Quaternion(...(node.rotation || [])).normalize(),
+          new T.Vector3(...(node.scale || [1, 1, 1])),
+        );
+    const world = parent.clone().multiply(local);
+    if (node.mesh != null) append(node.mesh, world);
+    for (const child of node.children || []) visit(child, world, depth + 1);
+  }
+  if (json.nodes?.length) {
+    const children = new Set(json.nodes.flatMap((n) => n.children || []));
+    const roots =
+      json.scenes?.[json.scene ?? 0]?.nodes ??
+      json.nodes.map((_, i) => i).filter((i) => !children.has(i));
+    for (const root of roots) visit(root, new T.Matrix4());
+  } else json.meshes.forEach((_, i) => append(i, new T.Matrix4()));
+  if (!arr.length) throw Error("Нет треугольников");
   const box = new T.Box3().setFromArray(arr),
     size = box.getSize(new T.Vector3()).toArray(),
     c = box.getCenter(new T.Vector3()).toArray();
@@ -107,16 +166,8 @@ export function addProp(root, [kind, x, z, w, d, h, y, tri]) {
   root.add(item);
   return item;
 }
-export function collisions(f, props = []) {
-  for (const [type, x, z, w, d, h, y] of props)
-    if (type !== "road")
-      f.world.createCollider(
-        R.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setTranslation(
-          x,
-          y + h / 2,
-          z,
-        ),
-      );
+export function collisions(f, props) {
+  f.addObstacles(props);
 }
 function clear(g) {
   g.traverse((o) => {
@@ -126,6 +177,17 @@ function clear(g) {
   g.clear();
 }
 export function workshop(course, commit) {
+  const grouped = new Set();
+  let measure, collision;
+  const draft = () => ({ ...course, points, objects: props });
+  const save = () => write("draft", draft());
+  const snap = (x) =>
+    Math.round(x / Number($("#gridM").value)) * Number($("#gridM").value);
+  const spec = vehicle(read("model", {}));
+  const radius = Math.max(
+    0.26,
+    spec.arm + spec.config.diameter * 0.0127 * (spec.config.guard ? 1.12 : 1),
+  );
   const points = structuredClone(course.points),
     props = structuredClone(course.objects || []);
   let yaw = 0.35,
@@ -135,24 +197,34 @@ export function workshop(course, commit) {
     drag,
     disposed = false;
   // Switching views must also work before a draft is ready to save.
-  const back = () => commit({ ...course, points, objects: props });
+  const back = () => {
+    save();
+    commit(draft());
+  };
   const kindsList = Object.entries(kinds).filter(([k]) => k !== "mesh");
   panel(
     "Mango World",
     `<p>Коснитесь поля для установки. Перемещайте мышью или пальцем. Выберите «Обзор», чтобы вращать карту.</p>
- <div class="rack"><select id="brush" aria-label="Инструмент"><option value="move">Выбор</option><option value="orbit">Обзор</option><option value="gate">Ворота</option>${kindsList.map(([k, name]) => `<option value="${k}">${name}</option>`).join("")}</select><button id="eraseObj">Удалить</button><button id="rollMap">Случайная</button></div>
+ <div class="rack"><select id="brush" aria-label="Инструмент"><option value="move">Выбор</option><option value="orbit">Обзор</option><option value="gate">Ворота</option><option value="ruler">Линейка</option><option value="soften">Сгладить рельеф</option>${kindsList.map(([k, name]) => `<option value="${k}">${name}</option>`).join("")}</select><button id="eraseObj">Удалить</button><button id="rollMap">Случайная</button></div>
+ <div class="rack"><label>Сетка, м<select id="gridM"><option>0.5</option><option selected>1</option><option>2</option><option>5</option></select></label><label>Группа<input type="checkbox" id="multi"></label><small id="groupN"></small></div>
  <canvas width="850" height="580" style="width:100%" id="builder"></canvas>
  <label>Высота <input type="range" min="1" max="22" value="5" id="level"><output id="heightVal">5 м</output></label>
- <div class="rack"><button id="modelFile">GLB / glTF / GeoJSON</button><button id="checkPath">Проверить путь</button><button id="turn">Повернуть 90°</button><input hidden type="file" id="asset" accept=".glb,.gltf,.geojson,.json"></div><p id="hint" class="alert"></p>
+ <div class="rack"><button id="modelFile">GLB / glTF / GeoJSON</button><button id="meshPreview">Оценить файл</button><button id="checkPath">Проверить путь</button><button id="turn">Повернуть 90°</button><input hidden type="file" id="asset" accept=".glb,.gltf,.geojson,.json"></div><p id="hint" class="alert"></p>
+ <details class="study"><summary>Библиотека фрагментов</summary><p>Включите «Группа» и выберите несколько объектов. Вставленный фрагмент можно перемещать целиком.</p>
+ <button id="storeSet">Запомнить группу</button><label>Группа<select id="savedSets"></select></label>
+ <button id="insertSet">Вставить</button><button id="deleteSet">Забыть</button></details>
  <div class="rack"><button id="back" class="orange">К схеме</button><button id="undo" >Отменить правку</button></div>`,
     () => {
       disposed = true;
+      window.removeEventListener("pagehide", save);
       clear(scene);
       renderer.dispose();
       renderer.forceContextLoss();
     },
     back,
   );
+  window.addEventListener("pagehide", save);
+  window.studioDirty = () => !disposed;
   const canvas = $("#builder"),
     renderer = new T.WebGLRenderer({ canvas, antialias: true }),
     scene = new T.Scene(),
@@ -164,7 +236,7 @@ export function workshop(course, commit) {
   scene.add(
     sun,
     new T.HemisphereLight(0xf8ffff, 0xc2bdad, 1.6),
-    new T.GridHelper(112, 16, 0x6db4ab, 0x2d565a),
+    new T.GridHelper(110, 110, 0x6db4ab, 0x2d565a),
     objects,
   );
   const tool = $("#brush"),
@@ -172,6 +244,8 @@ export function workshop(course, commit) {
     hint = $("#hint"),
     history = [];
   const snapshot = () => {
+    collision = null;
+    measure = null;
     history.push(structuredClone([points, props]));
     if (history.length > 12) history.shift();
   };
@@ -193,12 +267,30 @@ export function workshop(course, commit) {
           new T.LineBasicMaterial({ color: 0xfffaab }),
         ),
       );
-    gates({ points }).forEach((g, i) => {
+    if (collision) {
+      const dot = new T.Mesh(
+        new T.SphereGeometry(1.8),
+        new T.MeshBasicMaterial({ color: 0xff3048, depthTest: false }),
+      );
+      dot.position.fromArray(collision);
+      dot.renderOrder = 10;
+      objects.add(dot);
+    }
+    if (measure) {
+      const path = new T.Line(
+        new T.BufferGeometry().setFromPoints(measure),
+        new T.LineBasicMaterial({ color: 0x7bfaff, depthTest: false }),
+      );
+      path.renderOrder = 11;
+      objects.add(path);
+    }
+    $("#groupN").textContent = "Выбрано " + grouped.size;
+    gates(draft()).forEach((g, i) => {
       const obj = new T.Mesh(
         new T.RingGeometry(3, 3.85, 4, 1, Math.PI / 4),
         new T.MeshBasicMaterial({ color: 0xff8039, side: T.DoubleSide }),
       );
-      obj.scale.setScalar(1.2);
+      obj.scale.setScalar(g.size / 2.3);
       obj.position.set(g.x, g.y, g.z);
       obj.rotation.y = g.angle;
       obj.userData.ref = points[i];
@@ -206,7 +298,10 @@ export function workshop(course, commit) {
     });
     for (const p of props) addProp(objects, p).userData.ref = p;
     objects.children.forEach((o) => {
-      if (selected && o.userData.ref === selected)
+      if (
+        selected &&
+        (o.userData.ref === selected || grouped.has(o.userData.ref))
+      )
         o.material.color.set(0xffda2b);
     });
     cam.position.set(
@@ -230,8 +325,8 @@ export function workshop(course, commit) {
     );
     ray.ray.intersectPlane(new T.Plane(new T.Vector3(0, 1, 0), 0), vec);
     return {
-      x: Math.round(vec.x),
-      z: Math.round(vec.z),
+      x: snap(vec.x),
+      z: snap(vec.z),
       hit: ray
         .intersectObjects(objects.children)
         .find((v) => v.object.userData.ref)?.object.userData.ref,
@@ -242,6 +337,8 @@ export function workshop(course, commit) {
   let editingHeight = false;
   const select = (p) => {
     selected = p;
+    if (!p || !$("#multi").checked) grouped.clear();
+    if (p) grouped.add(p);
     editingHeight = false;
     level.min = type(p) ? 3 : 1;
     level.max = type(p) ? 16 : 22;
@@ -279,6 +376,29 @@ export function workshop(course, commit) {
     drag = { x, z, mx: e.clientX, my: e.clientY, yaw, pitch };
     canvas.setPointerCapture(e.pointerId);
     if (tool.value === "orbit") return;
+    if (tool.value === "ruler") {
+      const here = new T.Vector3(x, 0.2, z);
+      measure = measure?.length === 1 ? [...measure, here] : [here];
+      hint.textContent =
+        measure.length === 1
+          ? "Укажите вторую точку"
+          : measure[0].distanceTo(here).toFixed(2) + " м в плане";
+      draw();
+      return;
+    }
+    if (tool.value === "soften") {
+      const hills = props.filter(
+        (p) => p[0] === "hill" && Math.hypot(p[1] - x, p[2] - z) <= 12,
+      );
+      if (hills.length) {
+        snapshot();
+        const mean = hills.reduce((sum, p) => sum + p[5], 0) / hills.length;
+        for (const p of hills) p[5] = (p[5] + mean) / 2;
+        draw();
+      }
+      hint.textContent = "Сглажено участков в радиусе 12 м · " + hills.length;
+      return;
+    }
     snapshot();
     if (tool.value === "move") {
       select(hit || points.find((p) => Math.hypot(p[0] - x, p[2] - z) < 5));
@@ -304,15 +424,99 @@ export function workshop(course, commit) {
       place(x, z);
     }
     if (tool.value === "move" && selected) {
-      const limit = type(selected) ? 46 : 52,
-        [a, b] = pair(selected);
-      selected[a] = clamp(x + drag.dx, -limit, limit);
-      selected[b] = clamp(z + drag.dz, -limit, limit);
+      const [a, b] = pair(selected);
+      const dx = snap(x + drag.dx) - selected[a],
+        dz = snap(z + drag.dz) - selected[b];
+      if (
+        [...grouped].every(
+          (p) =>
+            Math.max(Math.abs(p[pair(p)[0]] + dx), Math.abs(p[2] + dz)) <=
+            (type(p) ? 46 : 52),
+        )
+      ) {
+        for (const p of grouped) {
+          p[pair(p)[0]] += dx;
+          p[2] += dz;
+        }
+      }
       draw();
     }
   };
-  canvas.onpointerup = canvas.onlostpointercapture = () => (drag = null);
+  canvas.onpointerup = canvas.onlostpointercapture = () => {
+    if (drag && !["ruler", "orbit"].includes(tool.value)) save();
+    drag = null;
+  };
+  $("#multi").onchange = () => {
+    if (!$("#multi").checked) select(selected);
+  };
+  $("#gridM").onchange = () => {
+    const old = scene.children.find(
+      (o) => o.isGridHelper || o.type === "GridHelper",
+    );
+    if (old) {
+      scene.remove(old);
+      old.geometry.dispose();
+      old.material.dispose();
+    }
+    scene.add(
+      new T.GridHelper(110, 110 / +$("#gridM").value, 0x6db4ab, 0x2d565a),
+    );
+    draw();
+  };
+  const stored = read("groups", []);
+  const sets = Array.isArray(stored)
+    ? stored.slice(0, 8).filter((s) => s && typeof s.name === "string")
+    : [];
+  const renderSets = () => {
+    $("#savedSets").innerHTML = sets
+      .map((s, i) => `<option value="${i}">${escape(s.name)}</option>`)
+      .join("");
+  };
+  renderSets();
+  $("#storeSet").onclick = () => {
+    if (!grouped.size) return (hint.textContent = "Сначала выберите объект");
+    const item = {
+      name: (course.name || "Фрагмент") + " · " + grouped.size + " шт.",
+      points: points.filter((p) => grouped.has(p)),
+      objects: props.filter((p) => grouped.has(p)),
+      map: course.map,
+    };
+    sets.unshift(structuredClone(item));
+    sets.splice(8);
+    write("groups", sets);
+    renderSets();
+  };
+  $("#deleteSet").onclick = () => {
+    sets.splice(+$("#savedSets").value, 1);
+    write("groups", sets);
+    renderSets();
+  };
+  $("#insertSet").onclick = () => {
+    if (!sets.length) return;
+    try {
+      const data = validateTrack(
+        { ...sets[+$("#savedSets").value], name: "Фрагмент" },
+        { allowEmpty: true },
+      );
+      const items = [...data.points, ...(data.objects || [])];
+      if (!items.length || points.length + data.points.length > 24)
+        throw Error("Нет места для ворот");
+      checkedProps([...props, ...(data.objects || [])]);
+      snapshot();
+      points.push(...data.points);
+      props.push(...(data.objects || []));
+      grouped.clear();
+      $("#multi").checked = true;
+      items.forEach((p) => grouped.add(p));
+      tool.value = "move";
+      select(items[0]);
+      save();
+    } catch (e) {
+      hint.textContent = e.message;
+    }
+  };
   level.onchange = () => {
+    save();
     editingHeight = false;
   };
   level.oninput = () => {
@@ -328,24 +532,45 @@ export function workshop(course, commit) {
   };
   $("#undo").onclick = () => {
     if (history.length) {
+      collision = measure = null;
       const [p, o] = history.pop();
       points.splice(0, points.length, ...p);
       props.splice(0, props.length, ...o);
       select(null);
+      save();
     }
   };
   $("#turn").onclick = () => {
     angle = 1 - angle;
-    if (selected && !type(selected)) {
-      snapshot();
-      [selected[3], selected[4]] = [selected[4], selected[3]];
-      if (selected[0] === "mesh") {
-        const vertices = selected[7];
-        for (let i = 0; i < vertices.length; i += 3)
-          [vertices[i], vertices[i + 2]] = [vertices[i + 2], -vertices[i]];
+    if (!selected) return;
+    const ox = selected[pair(selected)[0]],
+      oz = selected[2];
+    const rotated = [...grouped].map((p) => [
+      p,
+      ox + p[2] - oz,
+      oz - p[pair(p)[0]] + ox,
+    ]);
+    if (
+      rotated.some(
+        ([p, x, z]) => Math.max(Math.abs(x), Math.abs(z)) > (type(p) ? 46 : 52),
+      )
+    )
+      return (hint.textContent = "Группа выходит за границы");
+    snapshot();
+    for (const [p, x, z] of rotated) {
+      p[pair(p)[0]] = x;
+      p[2] = z;
+      if (!type(p)) {
+        [p[3], p[4]] = [p[4], p[3]];
+        if (p[0] === "mesh") {
+          const vertices = p[7];
+          for (let i = 0; i < vertices.length; i += 3)
+            [vertices[i], vertices[i + 2]] = [vertices[i + 2], -vertices[i]];
+        }
       }
-      draw();
     }
+    draw();
+    save();
   };
   $("#eraseObj").onclick = () => {
     if (!selected) return;
@@ -353,6 +578,7 @@ export function workshop(course, commit) {
     const list = type(selected) ? points : props;
     list.splice(list.indexOf(selected), 1);
     select(null);
+    save();
   };
   $("#rollMap").onclick = () => {
     const next = randomRoute(props);
@@ -365,8 +591,17 @@ export function workshop(course, commit) {
     snapshot();
     points.splice(0, points.length, ...next);
     select(null);
+    save();
   };
-  $("#modelFile").onclick = () => $("#asset").click();
+  let previewOnly = false;
+  $("#meshPreview").onclick = () => {
+    previewOnly = true;
+    $("#asset").click();
+  };
+  $("#modelFile").onclick = () => {
+    previewOnly = false;
+    $("#asset").click();
+  };
   $("#asset").onchange = async (e) => {
     try {
       const f = e.target.files[0];
@@ -377,12 +612,28 @@ export function workshop(course, commit) {
         ? footprints(JSON.parse(await f.text()))
         : [loadMesh(await f.arrayBuffer())];
       if (disposed) return;
-      checkedProps([...props, ...added]);
+      if (!previewOnly) checkedProps([...props, ...added]);
+      const triangles = added.reduce(
+        (sum, p) => sum + (p[7]?.length / 9 || 12),
+        0,
+      );
+      const stats =
+        triangles +
+        " треугольников · ≈ " +
+        Math.ceil((triangles * 72) / 1024) +
+        " КиБ позиций и нормалей";
+      if (previewOnly) {
+        hint.textContent = stats;
+        return;
+      }
+      if (triangles > 100 && !confirm(stats + ". Импортировать?")) return;
       snapshot();
       props.push(...added);
       tool.value = "move";
       select(added[0]);
-      hint.textContent = "Импортировано объектов — " + added.length;
+      save();
+      hint.textContent =
+        "Импортировано объектов — " + added.length + " · " + stats;
     } catch (e) {
       hint.textContent = "Импорт не выполнен. " + e.message;
     }
@@ -390,10 +641,16 @@ export function workshop(course, commit) {
   $("#checkPath").onclick = () => {
     try {
       validateTrack({ ...course, points, objects: props });
-      const issue = directPath(points, props);
+      collision = null;
+      const issue = directPath(points, props, radius, (p) => (collision = p));
+      draw();
       if (issue) throw Error(issue);
       hint.textContent =
-        "Прямые участки свободны. Проверьте развороты в полёте.";
+        "Прямые участки свободны. " +
+        spec.config.name +
+        " · радиус проверки " +
+        radius.toFixed(2) +
+        " м. Проверьте развороты в полёте.";
     } catch (e) {
       hint.textContent = e.message;
     }

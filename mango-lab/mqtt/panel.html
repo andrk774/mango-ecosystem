@@ -81,6 +81,10 @@
       padding: 16px;
       margin-bottom: 15px;
     }
+    #watch {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
     summary {
       cursor: pointer;
     }
@@ -88,6 +92,9 @@
     select {
       max-width: 100%;
       padding: 7px;
+    }
+    [hidden] {
+      display: none !important;
     }
     label {
       display: block;
@@ -125,6 +132,10 @@
       числового поля JSON после включения. Для срабатывания показатель должен
       пересечь порог снизу вверх.
     </p>
+    <label id="flowMode" hidden
+      ><input type="checkbox" id="useFlow" /> Событие Flow 0 → 1 ·
+      <span id="expression"></span
+    ></label>
     <select id="from"></select>
     <input
       id="field"
@@ -141,6 +152,30 @@
     </select>
     <button id="automate">Включить правило</button><small id="rule"></small>
   </details>
+  <small id="certificate"></small>
+  <button id="inspect">Темы и форматы</button>
+  <section id="inspector" hidden>
+    <p>
+      Обязательные числовые поля телеметрии. Первое поле строится на графике.
+    </p>
+    <select id="template">
+      <option value="">Автоопределение</option>
+      <option value="temperature,humidity,light">Теплица</option>
+      <option value="temperature,analog">Мастерская</option>
+      <option value="temperature,pressure,humidity">Метеостанция</option>
+    </select>
+    <input id="schema" maxlength="200" placeholder="temperature,humidity" />
+    <label
+      >Импорт Flow JSON <input type="file" id="flowRule" accept=".json"
+    /></label>
+    <button id="report">Отчёт совместимости</button>
+    <button id="capture">Запись чисел без имён</button>
+    <pre id="compat"></pre>
+    <label>Только чтение · выберите точные темы из списка</label>
+    <select id="topics" multiple size="4"></select>
+    <button id="watchBtn">Подписаться</button>
+    <div id="watch"></div>
+  </section>
   <main></main>
 
   <footer>
@@ -151,7 +186,179 @@
   <script>
     const byId = (id) => document.getElementById(id);
     const hist = new Map();
-    let rule = null;
+    let rule = null,
+      latest = [],
+      record = null,
+      watch = [],
+      start = 0;
+    const schema = () =>
+      byId("schema")
+        .value.split(",")
+        .map((k) => k.trim())
+        .filter(Boolean);
+    const valid = (data, keys) =>
+      !!data &&
+      typeof data === "object" &&
+      !Array.isArray(data) &&
+      (keys.length
+        ? keys.every((k) => Object.hasOwn(data, k) && Number.isFinite(data[k]))
+        : Object.values(data).some(Number.isFinite));
+    function download(name, data) {
+      const a = document.createElement("a");
+      a.download = name;
+      a.href = URL.createObjectURL(
+        new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
+      );
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    }
+    byId("inspect").onclick = () =>
+      (byId("inspector").hidden = !byId("inspector").hidden);
+    byId("template").onchange = (e) => {
+      byId("schema").value = e.target.value;
+      byId("schema").onchange();
+    };
+    byId("schema").onchange = () => {
+      if (rule) rule.below = false;
+      for (const h of hist.values()) {
+        h.points = [];
+        h.field = null;
+        h.stamp = null;
+      }
+      latest.forEach(draw);
+    };
+    byId("report").onclick = () => {
+      const fields = schema();
+      const report = latest.map((d) => {
+        let obj;
+        try {
+          obj = JSON.parse(d.Telemetry);
+        } catch {}
+        return {
+          id: d.ID,
+          compatible: valid(obj, fields),
+          invalid: fields.filter((k) => !Number.isFinite(obj?.[k])),
+        };
+      });
+      byId("compat").textContent = report
+        .map(
+          (r) =>
+            r.id + " · " + (r.compatible ? "✓" : "× " + r.invalid.join(", ")),
+        )
+        .join("\n");
+      download("compatibility.json", { fields, report });
+    };
+    let imported;
+    // Accept a bounded tree of sensor references and pure Flow predicates only.
+    function condition(node, fields, budget = { remaining: 64 }) {
+      const fail = () => {
+        throw Error("Некорректное условие Flow");
+      };
+      if (!Array.isArray(node) || --budget.remaining < 0) fail();
+      const [op, x, y] = node;
+      if (op === "field" && node.length === 2 && fields.includes(x))
+        return { name: x, read: (o) => o[x] };
+      const a = condition(x, fields, budget);
+      if (op === "not" && node.length === 2)
+        return { name: "¬(" + a.name + ")", read: (o) => +!a.read(o) };
+      if (node.length !== 3) fail();
+      if (op === "gte" && Number.isFinite(y))
+        return {
+          name: "(" + a.name + " ≥ " + y + ")",
+          read: (o) => +(a.read(o) >= y),
+        };
+      if (op !== "both" && op !== "either") fail();
+      const b = condition(y, fields, budget);
+      return {
+        name: "(" + a.name + (op === "both" ? " ∧ " : " ∨ ") + b.name + ")",
+        read: (o) =>
+          +(op === "both"
+            ? !!a.read(o) && !!b.read(o)
+            : !!a.read(o) || !!b.read(o)),
+      };
+    }
+    const useFlow = byId("useFlow");
+    useFlow.onchange = () => {
+      for (const id of ["field", "threshold"])
+        byId(id).disabled = !!rule || useFlow.checked;
+    };
+    byId("flowRule").onchange = async (e) => {
+      try {
+        if (rule) throw Error("Сначала остановите правило");
+        const f = e.target.files[0];
+        if (!f || f.size > 16384) throw Error("Flow JSON ≤ 16 kB");
+        const { id, rows, condition: expr } = JSON.parse(await f.text());
+        if (
+          rule ||
+          !cards.has(id) ||
+          !Array.isArray(rows) ||
+          !rows.length ||
+          !rows.every(
+            (r) =>
+              typeof r.field === "string" && /^[a-z0-9_]{1,40}$/.test(r.field),
+          )
+        )
+          throw Error("Проверьте ID и поля");
+        const fields = rows.map((r) => r.field);
+        imported = expr ? { ...condition(expr, fields), fields } : null;
+        byId("flowMode").hidden = !imported;
+        useFlow.checked = !!imported;
+        useFlow.onchange();
+        byId("expression").textContent = imported?.name || "";
+        byId("schema").value = fields.join(",");
+        byId("schema").onchange();
+        const trigger = rows.find((r) => Number.isFinite(r.level));
+        if (!trigger && !imported)
+          throw Error("Поля загружены. Нет условия в Flow");
+        byId("from").value = id;
+        byId("field").value = trigger?.field || fields[0];
+        byId("threshold").value = trigger?.level ?? 1;
+        document.querySelector("details").open = true;
+        statusBar.textContent =
+          "Выберите получателя и действие, затем включите правило";
+      } catch (err) {
+        statusBar.textContent = err.message;
+      }
+    };
+    byId("capture").onclick = () => {
+      if (record) {
+        download("samples.json", record);
+        record = null;
+        byId("capture").textContent = "Запись чисел без имён";
+      } else {
+        for (const h of hist.values()) h.recorded = h.stamp;
+        record = [];
+        start = performance.now();
+        byId("capture").textContent = "Скачать запись";
+      }
+    };
+    byId("watchBtn").onclick = () => {
+      watch = Array.from(byId("topics").selectedOptions, (o) => o.value);
+      byId("watch").textContent = watch.length ? "Ожидание…" : "Выберите темы";
+    };
+    async function observe() {
+      const chosen = watch;
+      if (chosen.length)
+        try {
+          const r = await fetch(
+            "/api?" + new URLSearchParams(chosen.map((t) => ["topic", t])),
+          );
+          if (!r.ok) throw Error();
+          const rows = await r.json();
+          if (chosen === watch)
+            byId("watch").textContent = chosen
+              .map((t) => {
+                const [, id, k] = t.split("/");
+                const d = rows.find((x) => x.ID === id);
+                return t + " · " + (k === "state" ? d?.State : d?.Telemetry);
+              })
+              .join("\n");
+        } catch {
+          byId("watch").textContent = "Нет связи";
+        }
+      setTimeout(observe, 2000);
+    }
+    observe();
     byId("automate").onclick = () => {
       if (rule) rule = null;
       else {
@@ -161,10 +368,29 @@
           level = byId("threshold").valueAsNumber,
           value = byId("op").value;
         if (!source || !target || !field || !Number.isFinite(level)) return;
-        rule = { source, target, field, level, value, below: false };
+        rule = {
+          source,
+          target,
+          field,
+          level,
+          value,
+          below: false,
+          flow: useFlow.checked ? imported : null,
+        };
       }
-      for (const id of ["from", "to", "field", "threshold", "op"])
+      for (const id of [
+        "from",
+        "to",
+        "field",
+        "threshold",
+        "op",
+        "useFlow",
+        "schema",
+        "template",
+        "flowRule",
+      ])
         byId(id).disabled = !!rule;
+      useFlow.onchange();
       byId("automate").textContent = rule
         ? "Остановить правило"
         : "Включить правило";
@@ -206,36 +432,59 @@
       }
       if (h.stamp === d.Sample || !d.Sample) return;
       h.stamp = d.Sample;
+      const plot = el.querySelector("canvas");
+      plot.hidden = true;
+      el.querySelector("label span").textContent =
+        "Нет числовых полей по схеме";
       let obj;
       try {
         obj = JSON.parse(d.Telemetry);
-      } catch {
+      } catch {}
+      const keys = schema();
+      if (!valid(obj, keys)) {
+        if (rule?.source === d.ID) rule.below = false;
         return;
       }
-      if (!obj || typeof obj !== "object") return;
-      const valid = Object.entries(obj).filter(([, v]) => Number.isFinite(v));
+      const entries = Object.entries(obj).filter(
+        ([k, v]) => Number.isFinite(v) && (!keys.length || keys.includes(k)),
+      );
       if (
-        rule?.source === d.ID &&
-        Object.hasOwn(obj, rule.field) &&
-        Number.isFinite(obj[rule.field])
+        record &&
+        record.length < 1000 &&
+        h.recorded !== d.Sample &&
+        !d.TelemetryUsage.Cached
       ) {
-        const low = obj[rule.field] < rule.level;
+        h.recorded = d.Sample;
+        record.push({
+          ms: Math.round(performance.now() - start),
+          sensor: latest.indexOf(d),
+          values: entries.map(([, v]) => v),
+        });
+      }
+      if (!d.TelemetryUsage.Cached && rule?.source === d.ID) {
+        if (!valid(obj, rule.flow?.fields ?? [rule.field])) {
+          rule.below = false;
+          return;
+        }
+        const low = rule.flow
+          ? !rule.flow.read(obj)
+          : obj[rule.field] < rule.level;
         if (rule.below && !low) {
           action(rule.target, rule.value);
           byId("rule").textContent =
-            "Порог пересечён · " + new Date().toLocaleTimeString();
+            (rule.flow ? "Событие Flow · " : "Порог пересечён · ") +
+            new Date().toLocaleTimeString();
         } else if (low) byId("rule").textContent = "Готово к срабатыванию";
         rule.below = low;
       }
-      if (!valid.length) return;
-      if (!h.field || !valid.some(([k]) => k === h.field)) {
-        h.field = valid[0][0];
+      if (!entries.length) return;
+      if (!h.field || !entries.some(([k]) => k === h.field)) {
+        h.field = keys[0] || entries[0][0];
         h.points = [];
       }
       h.points.push(obj[h.field]);
       if (h.points.length > 120) h.points.shift();
-      const plot = el.querySelector("canvas"),
-        ctx = plot.getContext("2d"),
+      const ctx = plot.getContext("2d"),
         lo = Math.min(...h.points),
         hi = Math.max(...h.points);
       plot.hidden = false;
@@ -297,20 +546,67 @@
           el.append(b);
         }
         for (const key of ["from", "to"]) byId(key).add(new Option(d.ID, d.ID));
+        for (const k of ["state", "telemetry"]) {
+          const t = "mango/" + d.ID + "/" + k;
+          byId("topics").add(new Option(t, t));
+        }
         hist.set(d.ID, { points: [] });
         el.insertAdjacentHTML(
           "beforeend",
           '<label><input type="checkbox"> Группа · <span></span></label><canvas hidden width="400" height="96" style="width:100%"></canvas>',
         );
+        el.insertAdjacentHTML(
+          "beforeend",
+          '<small class="reply"></small><pre class="usage"></pre>',
+        );
         document.querySelector("main").append(el);
       }
       update(d, el);
+      const line = (name, u) =>
+        " └ " +
+        name +
+        " · " +
+        u.Hz.toFixed(2) +
+        " Hz · " +
+        u.Bytes +
+        " B" +
+        (u.Cached ? " · сохранено" : u.Count ? " · поток" : "");
+      el.querySelector(".usage").textContent = [
+        "mango/" + d.ID,
+        line("state", d.StateUsage),
+        line("telemetry", d.TelemetryUsage),
+        line("command", d.CommandUsage),
+        "Всего · " +
+          (d.StateUsage.Bytes + d.TelemetryUsage.Bytes + d.CommandUsage.Bytes) +
+          " B · QoS в очереди " +
+          d.Inflight,
+      ].join("\n");
+      el.querySelector(".reply").textContent = d.Requested
+        ? d.Requested +
+          " → " +
+          (d.State || "—") +
+          " · " +
+          (d.Pending
+            ? "ожидание"
+            : d.Confirmed
+              ? d.DelayMS + " мс"
+              : "нет ответа") +
+          " · пропущено " +
+          d.Missed
+        : "";
+
       el.querySelector("i").textContent = d.Online ? "● В сети" : "Отключено";
       el.querySelector("i").className = d.Online ? "ok" : "";
       el.querySelectorAll("pre")[0].textContent = d.State || "—";
       el.querySelectorAll("pre")[1].textContent = d.Telemetry || "—";
       el.querySelectorAll("small")[2].textContent = d.Received
-        ? new Date(d.Received).toLocaleString("ru")
+        ? new Date(d.Received).toLocaleString("ru") +
+          " · " +
+          Math.max(
+            0,
+            Math.floor((Date.now() - Date.parse(d.Received)) / 1000),
+          ) +
+          " с"
         : "Ожидание данных";
       el.querySelectorAll("button").forEach((b) => (b.disabled = !d.Online));
     }
@@ -324,6 +620,13 @@
           rows.filter((d) => d.Online).length +
           " из " +
           rows.length;
+        latest = rows;
+        const expires = r.headers.get("X-Cert-Expires");
+        byId("certificate").textContent = expires
+          ? (Date.parse(expires) - Date.now() < 30 * 86400000
+              ? "⚠ Проверьте срок TLS · "
+              : "TLS · ") + expires
+          : "";
         rows.forEach(draw);
       } catch {
         document.getElementById("count").textContent = "Сервер недоступен";

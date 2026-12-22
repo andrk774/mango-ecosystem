@@ -5,9 +5,27 @@ const files = [
   "/icon-192.png",
   "/icon-512.png",
 ];
-self.addEventListener("install", (e) =>
-  e.waitUntil(caches.open(cache).then((c) => c.addAll(files))),
-);
+// Integrity includes the static and arena variants of index.html.
+// Never activate a truncated document or a mixture of two releases.
+async function install() {
+  const responses = await Promise.all(
+    files.map(async (path) => {
+      const res = await fetch(path, { cache: "reload" });
+      if (!res.ok || res.redirected) throw Error(path);
+      const bytes = await res.clone().arrayBuffer();
+      const hash = await crypto.subtle.digest("SHA-256", bytes);
+      const hex = Array.from(new Uint8Array(hash), (n) =>
+        n.toString(16).padStart(2, "0"),
+      ).join("");
+      if (!integrity[path].includes(hex))
+        throw Error("Incomplete update " + path);
+      return res;
+    }),
+  );
+  const target = await caches.open(cache);
+  for (const [i, file] of files.entries()) await target.put(file, responses[i]);
+}
+self.addEventListener("install", (e) => e.waitUntil(install()));
 self.addEventListener("activate", (e) =>
   e.waitUntil(
     caches
