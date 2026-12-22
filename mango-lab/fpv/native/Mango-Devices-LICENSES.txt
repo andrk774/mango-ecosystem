@@ -1,4 +1,4 @@
-Mango Studio · Windows, Android and MangoTelemetry
+Mango Studio · Windows, Linux, Android, MangoTelemetry and MangoGate
 
 The game includes additional dependency notices in the HTML source.
 For the ESP32 core and ESP-IDF see docs/NOTICES.md and docs/licenses.

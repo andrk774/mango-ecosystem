@@ -1,6 +1,6 @@
 {
   "name": "mango-studio",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",

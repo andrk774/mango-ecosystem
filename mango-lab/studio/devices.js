@@ -244,11 +244,16 @@ function assistant(p, name) {
     if (i === undefined)
       return show(null, tr("Сценарий не распознан", "Unknown scenario"));
     const g = Graph.make("dev", i === -1 ? ["timer", "led"] : tmpl[i][0]),
-      v = s.match(/(\d+)\s*(мс|ms|сек|sec)/);
+      v = s.match(/(\d+(?:[.,]\d+)?)\s*(мс|ms|сек|sec|с(?![а-я])|s\b)/);
     if (g.nodes[0].type === "timer" && v)
       g.nodes[0].value = Math.min(
         30000,
-        Math.max(100, +v[1] * (/мс|ms/.test(v[2]) ? 1 : 1000)),
+        Math.max(
+          100,
+          Math.round(
+            Number(v[1].replace(",", ".")) * (/мс|ms/.test(v[2]) ? 1 : 1000),
+          ),
+        ),
       );
     show(
       g,

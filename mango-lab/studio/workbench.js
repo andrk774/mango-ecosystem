@@ -133,6 +133,8 @@ function prefs() {
       `<p>${tr("Проекты разделены по профилям в этом браузере. Без пароля.", "Separate projects in this browser. No password protection.")}</p><div class="wrap">${list.map((s, i) => `<button data-profile="${i}">${esc(s)}</button>`).join("")}</div><input maxlength="32" id="newname" placeholder="Studio 2">${cmd("create", "Plus", tr("Создать", "Create"))}`,
     );
     function activate(s) {
+      // Flush checkpoints into their owner's namespace before selecting another one.
+      leavePage();
       profile = s;
       project = readQuick();
       write("active", profile);

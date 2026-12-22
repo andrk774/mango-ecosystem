@@ -4,7 +4,7 @@ import re
 from markdown_it import MarkdownIt
 
 root=Path(__file__).resolve().parents[1]
-pages=[('README.md','Обзор'),('docs/FPV.md','Mango FPV'),('docs/FPV-STATUS.md','Проверка FPV'),('docs/GARAGE.md','Ангар'),('docs/CONTROLS.md','Управление'),('docs/ARENA.md','Гонки'),('docs/DEVICES.md','Приложения и OLED'),('docs/WORKSHOP.md','Мастерская'),('docs/STATUS.md','100 улучшений'),('docs/HARDWARE.md','Подключение'),('mqtt/README.md','MQTT'),('docs/BUILD.md','Сборка и тесты'),('docs/NOTICES.md','Компоненты')]
+pages=[('README.md','Обзор'),('docs/FPV.md','Mango FPV'),('docs/FPV-STATUS.md','Проверка FPV'),('docs/GARAGE.md','Ангар'),('docs/CONTROLS.md','Управление'),('docs/ARENA.md','Гонки'),('docs/DEVICES.md','Приложения и OLED'),('docs/WORKSHOP.md','Мастерская'),('docs/STATUS.md','Проверки'),('docs/IDEAS-RU.md','300 идей'),('docs/HARDWARE.md','Подключение'),('mqtt/README.md','MQTT'),('docs/BUILD.md','Сборка и тесты'),('docs/NOTICES.md','Компоненты')]
 parser=MarkdownIt("commonmark",{"html":False}).enable('table')
 nav=''.join(f'<a href="#p{i}">{title}</a>' for i,(_,title) in enumerate(pages))
 parts=[]

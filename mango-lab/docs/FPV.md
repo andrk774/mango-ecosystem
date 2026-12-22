@@ -1,4 +1,4 @@
-# Mango Studio 0.5.0 Preview · Лётная школа FPV
+# Mango Studio 0.5.1 Preview · Лётная школа FPV
 
 ## Первый полёт
 

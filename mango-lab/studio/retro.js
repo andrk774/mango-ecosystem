@@ -59,8 +59,9 @@ function enhanceRetro(retro, draw) {
       bat.onlevelchange = bat.onchargingchange = percent;
     })
     .catch(() => {});
-  const saved = get("flight", null);
-  qs("#resume").disabled = !saved;
+  let saved = get("flight", null);
+  const resume = qs("#resume");
+  resume.disabled = !saved;
   bind("#resume", () => {
     if (typeof saved !== "string" || !/^[0-7]{1,36000}$/.test(saved)) return;
     // Replay deterministic inputs, never write user data into WASM memory.
@@ -78,8 +79,10 @@ function enhanceRetro(retro, draw) {
     draw();
   });
   function checkpoint() {
-    if (input.length && input.length <= 36000) save("flight", input.join(""));
-    else if (input.length > 36000) save("flight", null);
+    if (!input.length) return;
+    saved = input.length <= 36000 ? input.join("") : null;
+    save("flight", saved);
+    resume.disabled = !saved;
   }
   bind("#gridGame", () => {
     if (retro(false).mode() === 1) qs("#play").click();
@@ -88,10 +91,13 @@ function enhanceRetro(retro, draw) {
   return {
     tick(engine, k) {
       if ((engine.mode() === 0 || engine.mode() === 3) && k & 4) input = [];
-      if (k & 4 || engine.mode() === 1 || input.at(-1) & 4) {
+      const released = !(k & 4) && !!(input.at(-1) & 4);
+      if (k & 4 || engine.mode() === 1 || released) {
         if (input.length <= 36000) input.push(k);
       }
       engine.tick(k);
+      // Include the key-up tick so the next press can resume a restored game.
+      if (released && engine.mode() === 2) checkpoint();
       if (engine.mode() === 1) {
         ticks++;
         if (engine.points() !== previous) {

@@ -61,7 +61,7 @@ function layoutStudio() {
         );
       })
       .join("") +
-    `<div class="sideVersion"><i></i>Studio 0.5.0 <b>Preview</b></div>`;
+    `<div class="sideVersion"><i></i>Studio /*VERSION*/ <b>Preview</b></div>`;
   for (const [k] of studios)
     bind("#tab" + k, () => {
       document.body.classList.remove("nav-open");
@@ -445,7 +445,7 @@ function renderDevices() {
   scan();
 }
 function renderSettings() {
-  main.innerHTML = `<div class="hub">${lead(navLabel("Settings"), "Mango Studio · 0.5.0 Preview")}
+  main.innerHTML = `<div class="hub">${lead(navLabel("Settings"), "Mango Studio · /*VERSION*/ Preview")}
   <div class="columns"><div class="cardBox">
   <h2>${tr("Профиль", "Profile")} · ${esc(profile)}</h2>
   <p>${tr("Проекты хранятся в этом браузере. При импорте создаётся отдельный профиль. Пароли, ключи и разрешения USB в файл не входят.", "Projects are local to this browser. Import creates a separate profile. Passwords, keys and USB permissions are excluded.")}</p>

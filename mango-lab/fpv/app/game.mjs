@@ -689,9 +689,10 @@ const actions = {
   online: openRoom,
   hangar: () =>
     hangar(model, (m) => {
+      if (!write("model", m)) return false;
       model = m;
-      write("model", m);
       choose(selected);
+      return true;
     }),
   library: () =>
     library(tracks, selected, choose, (track) => {
@@ -702,9 +703,11 @@ const actions = {
       choose(tracks.length - 1);
       return true;
     }),
-  edit: () => {
-    const custom = selected >= courses.length;
-    editor(tracks[selected], custom, (c) => {
+  edit: (fresh = false) => {
+    // Opening a blank editor must not discard the selected course or update it on save.
+    const custom = !fresh && selected >= courses.length;
+    const initial = fresh ? { map: 0, points: [] } : tracks[selected];
+    editor(initial, custom, (c) => {
       const idx = custom ? selected : tracks.length;
       const next = tracks.slice(courses.length);
       if (c) next[idx - courses.length] = c;
@@ -827,9 +830,8 @@ async function initGame() {
       const n = Number(a.slice(6));
       if (tracks[n]) choose(n);
     } else if (a === "world" || a === "new") {
-      if (a === "new") choose(0);
-      actions.edit();
-      $(a === "new" ? "#clear" : "#world").click();
+      actions.edit(a === "new");
+      if (a === "world") $("#world").click();
     } else if (
       [
         "hangar",

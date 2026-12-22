@@ -32,6 +32,7 @@ const localKeys = [
   "record",
   "recent",
   "fleet",
+  "program",
 ];
 const storageKey = (area, key, p = profile) => {
   const prefix = "ml2." + profilePrefix(p);
@@ -106,6 +107,10 @@ function backupData() {
   const lab = {},
     fpv = {};
   const keys = new Set(localKeys);
+  const memoryPrefix = localKey("");
+  for (const k of memoryStore.keys())
+    if (k.startsWith(memoryPrefix + "maze-"))
+      keys.add(k.slice(memoryPrefix.length));
   try {
     const prefix = storageKey("lab", "");
     for (const k of Object.keys(localStorage))
@@ -139,7 +144,9 @@ function validBackup(data) {
   );
   const { lab, fpv, quick } = data;
   for (const k of Object.keys(lab))
-    check(localKeys.includes(k) || /^maze-(\d+-)*\d+$/.test(k));
+    check(
+      localKeys.includes(k) || k === "maze-" || /^maze-(\d+-)*\d+$/.test(k),
+    );
   for (const k of Object.keys(fpv)) check(flightKeys.includes(k));
   if (quick != null) Flow.check(quick);
   const each = (list, predicate) => {
@@ -150,7 +157,14 @@ function validBackup(data) {
   for (const k of ["gallery", "macros"]) each(lab[k], readFlowProject);
   for (const k of ["hidden", "recent"])
     each(lab[k], (s) => typeof s === "string");
-  for (const k of ["blocks", "walls"]) each(lab[k], Number.isInteger);
+  const within = (n, lo, hi) => Number.isInteger(n) && n >= lo && n <= hi;
+  each(lab.blocks, (n) => within(n, 0, 80) && n !== 76);
+  each(lab.walls, (n) => within(n, 1, 47));
+  if (lab.program !== undefined) check(validProgram(lab.program));
+  if (lab.flight != null)
+    check(
+      typeof lab.flight === "string" && /^[0-7]{1,36000}$/.test(lab.flight),
+    );
   for (const k of [
     "bright",
     "volume",
@@ -170,12 +184,32 @@ function validBackup(data) {
       typeof row[0] === "string" &&
       row.slice(1).every(Number.isFinite),
   );
-  for (const k of ["caption", "flight"])
-    if (lab[k] != null) check(typeof lab[k] === "string");
+  if (lab.caption != null) check(typeof lab.caption === "string");
   each(lab.fleet, obj);
   each(fpv.custom, (t) => LabKit.validateTrack(t));
   each(fpv.records, LabKit.validRecord);
-  each(fpv.laps, Number.isFinite);
+  each(fpv.laps, (t) => Number.isFinite(t) && t >= 0.8 && t <= 3600);
+  if (fpv.stage !== undefined)
+    check(within(fpv.stage, 0, LabKit.courses.length));
+  if (fpv.selected !== undefined)
+    check(
+      within(
+        fpv.selected,
+        0,
+        LabKit.courses.length + (fpv.custom?.length ?? 0) - 1,
+      ),
+    );
+  if (fpv.coach !== undefined) check(typeof fpv.coach === "boolean");
+  if (fpv.school != null)
+    for (const [index, t] of Object.entries(fpv.school)) {
+      check(
+        Object.hasOwn(LabKit.lessons, index) &&
+          index !== "length" &&
+          Number.isFinite(t) &&
+          t > 0 &&
+          t <= 300,
+      );
+    }
   for (const k of ["model", "visual", "controls", "school"])
     if (fpv[k] != null) check(obj(fpv[k]));
   for (const k of ["nick", "diploma"])

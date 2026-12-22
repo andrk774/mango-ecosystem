@@ -176,7 +176,8 @@ function renderFlow() {
     saveQuick();
     renderFlow();
   };
-  qs("#open").onclick = () => {
+  qs("#open").onclick = (event) => {
+    const trigger = event.currentTarget;
     const pick = document.createElement("input");
     pick.type = "file";
     pick.accept = ".json";
@@ -185,6 +186,7 @@ function renderFlow() {
         const f = pick.files[0];
         if (!f || f.size > 16000) throw Error();
         const p = JSON.parse(await f.text());
+        if (!trigger.isConnected) return;
         Flow.check(p);
         project = p;
         saveQuick();
@@ -443,9 +445,12 @@ function renderRetro() {
     window.removeEventListener("blur", blurred);
   };
 }
-let program = "FFRFF";
+const validProgram = (s) => typeof s === "string" && /^[FBLRW]{0,16}$/.test(s);
 const arrows = { F: "↑", B: "↓", L: "↶", R: "↷", W: "Ⅱ" };
 function renderRobot() {
+  const stored = get("program", null);
+  let program = validProgram(stored) ? stored : "FFRFF";
+  let displayed = program;
   main.innerHTML =
     hero(
       "Robot",
@@ -540,6 +545,11 @@ function renderRobot() {
   function drawRoute() {
     clearInterval(timer);
     steps = 0;
+    if (displayed !== program) {
+      cancelTransfer();
+      save("program", program);
+      displayed = program;
+    }
     qs("#length").textContent = program.length + " / 16";
     qs("#route").innerHTML = [...program]
       .map(
@@ -560,7 +570,8 @@ function renderRobot() {
           drawRoute();
         }),
     );
-    for (let id of ["#run", "#file", "#serial"]) qs(id).disabled = !program;
+    for (let id of ["#run", "#file"]) qs(id).disabled = !program;
+    sendButton.disabled = !program || !!transfer;
     trace();
   }
   all("[data-action]").forEach(
@@ -593,51 +604,85 @@ function renderRobot() {
     toast("Симуляция остановлена. На плате отпустите кнопку.");
   };
   qs("#file").onclick = () => download("Robot.txt", program + "\n");
-  qs("#serial").onclick = async () => {
+  const sendButton = qs("#serial");
+  let transfer;
+  function cancelTransfer() {
+    if (!transfer) return;
+    transfer.cancelled = true;
+    transfer.reader?.cancel().catch(() => {});
+  }
+  sendButton.onclick = async () => {
+    if (transfer || !program) return;
     if (!navigator.serial)
       return toast(
         "Нужен Chrome или Edge с Web Serial. Можно отправить маршрут через терминал.",
       );
-    let port, writer, reader, timeout;
-    const route = program;
+    const route = program,
+      job = (transfer = { cancelled: false });
+    let port,
+      writer,
+      reader,
+      timeout,
+      opened = false;
+    sendButton.disabled = true;
+    const active = () => !job.cancelled && sendButton.isConnected;
+    async function readLine(allowed) {
+      const decoder = new TextDecoder();
+      let data = "",
+        size = 0;
+      while (active()) {
+        const { value, done } = await reader.read();
+        if (done || !active()) break;
+        size += value.byteLength;
+        if (size > 8192) throw Error("Проверьте модель платы.");
+        const lines = (data + decoder.decode(value, { stream: true })).split(
+          "\n",
+        );
+        data = lines.pop();
+        for (const line of lines)
+          if (allowed.includes(line.trim())) return line.trim();
+      }
+      return null;
+    }
     try {
       port = await navigator.serial.requestPort();
+      if (!active()) return;
       await port.open({ baudRate: 115200 });
-      reader = port.readable.getReader();
+      opened = true;
+      if (!active()) return;
+      reader = job.reader = port.readable.getReader();
+      timeout = setTimeout(() => reader.cancel().catch(() => {}), 6200);
+      const ready = await readLine(["MANGO ROBOT 1"]);
+      if (!active()) return;
+      if (!ready)
+        throw Error("Плата не опознана. Нажмите EN после открытия порта.");
       writer = port.writable.getWriter();
-      const decoder = new TextDecoder();
-      let data = "";
-      timeout = setTimeout(() => reader.cancel(), 6200);
-      while (!data.includes("MANGO ROBOT 1")) {
-        const chunk = await reader.read();
-        if (chunk.done)
-          throw Error("Плата не опознана. Нажмите EN после открытия порта.");
-        data += decoder.decode(chunk.value);
-        if (data.length > 8192) throw Error("Проверьте модель платы.");
-      }
       await writer.write(new TextEncoder().encode(route + "\n"));
-      data = "";
-      while (!/OK|REJECT/.test(data)) {
-        const chunk = await reader.read();
-        if (chunk.done) throw Error("Нет подтверждения платы.");
-        data += decoder.decode(chunk.value);
-      }
+      const reply = await readLine(["OK", "REJECT"]);
+      if (!active()) return;
+      if (!reply) throw Error("Нет подтверждения платы.");
       toast(
-        data.includes("OK")
+        reply === "OK"
           ? "Плата приняла " + route
           : "Отпустите кнопку и повторите передачу.",
       );
     } catch (e) {
-      toast(e.message);
+      if (active()) toast(e.message);
     } finally {
       clearTimeout(timeout);
       writer?.releaseLock();
       reader?.releaseLock();
-      if (port?.readable) await port.close();
+      job.reader = null;
+      if (opened) await port.close().catch(() => {});
+      transfer = null;
+      sendButton.disabled = !program;
     }
   };
   drawRoute();
-  finish = () => clearInterval(timer);
+  finish = () => {
+    clearInterval(timer);
+    cancelTransfer();
+  };
 }
 function renderDevice(kvm) {
   const name = kvm ? "KVM" : "RC";
@@ -705,9 +750,13 @@ const pages = {
   KVM: () => renderDevice(true),
   MQTT: renderMQTT,
 };
-function navigate(name, action = "") {
-  finish();
+function leavePage() {
+  const cleanup = finish;
   finish = () => {};
+  cleanup();
+}
+function navigate(name, action = "") {
+  leavePage();
   current = name;
   document.body.classList.toggle("in-flight", name === "FPV");
   document.body.classList.remove("nav-open");

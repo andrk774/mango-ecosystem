@@ -1,4 +1,4 @@
-# Мастерская Mango Studio 0.5.0 Preview
+# Мастерская Mango Studio 0.5.1 Preview
 
 ## Первый проект
 

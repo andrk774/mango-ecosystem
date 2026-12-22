@@ -335,8 +335,13 @@ export function hangar(current, commit) {
   };
   $("#apply").onclick = () => {
     if (vehicle(model).errors.length) return;
+    if (commit(model) === false) {
+      $("#fit").textContent =
+        "Не удалось сохранить сборку. Освободите место в браузере и повторите попытку.";
+      $("#fit").classList.add("alert");
+      return;
+    }
     close();
-    commit(model);
   };
   tab("models");
   refresh();
