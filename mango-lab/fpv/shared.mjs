@@ -45,6 +45,8 @@ export function sharedTracks() {
         .update(JSON.stringify(track))
         .digest("hex")
         .slice(0, 24);
+      // Re-publishing refreshes recency without using another slot.
+      tracks.delete(id);
       tracks.set(id, track);
       if (tracks.size > 16) tracks.delete(tracks.keys().next().value);
       return json(JSON.stringify({ id }));

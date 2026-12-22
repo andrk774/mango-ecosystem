@@ -132,11 +132,14 @@ const Graph = (() => {
     if (p.nodes.some((n) => n.type in bus)) b.i2c?.forEach((v) => used.add(v));
     if (p.nodes.some((n) => n.type === "tft"))
       b.spi?.forEach((v) => used.add(v));
-    // Leave SDA and SCL for displays and sensors when choosing NEW pins.
-    // Explicit pin assignments still go through plan() without remapping.
-    const shared = new Set(b.i2c);
+    // Keep scarce analog and bus pins free for future sensors and displays.
+    // Only assign new blocks. Manual choices are checked by plan().
+    const priority = (pin) =>
+      (b.i2c?.includes(pin) ? 4 : 0) +
+      (b.spi?.includes(pin) ? 2 : 0) +
+      (type !== "analog" && b.adc.includes(pin) ? 1 : 0);
     const allowed = [...options(b, type)].sort(
-      (x, y) => Number(shared.has(x)) - Number(shared.has(y)),
+      (a, b) => priority(a) - priority(b),
     );
     for (let i = 0; i < channels(type); i++)
       pins.push(
@@ -359,6 +362,7 @@ const Graph = (() => {
         led: +!!a,
         pixels: +!!a,
         servo: a ? v : 0,
+        motor: a ? v : 0,
       };
       m.y = val[n.type] ?? a;
     }
@@ -481,9 +485,16 @@ const Graph = (() => {
           `pinMode(${pin},OUTPUT);pinMode(${pins[1]},OUTPUT);digitalWrite(${pins[1]},LOW);`,
         );
         g("uint32_t " + s + "T;");
+        // Keep the phase between ticks. After a long stall skip missed steps.
+        emit(`{ constexpr uint32_t period=(1000000UL+${k}/2)/${k};`);
+        emit(`  const uint32_t us=micros(), elapsed=us-${s}T;`);
+        emit(`  if(!${a}) ${s}T=us;`);
+        emit(`  else if(elapsed>=period){`);
+        emit(`    ${s}T=elapsed>=2*period ? us : ${s}T+period;`);
         emit(
-          `if(${a} && now-${s}T>=1000UL/${k}){${s}T=now;digitalWrite(${pin},HIGH);delayMicroseconds(5);digitalWrite(${pin},LOW);}`,
+          `    digitalWrite(${pin},HIGH);delayMicroseconds(5);digitalWrite(${pin},LOW);`,
         );
+        emit(`  } }`);
       } else if (t === "pixels") {
         includes.add("Adafruit_NeoPixel.h");
         g(

@@ -28,7 +28,7 @@ function suggested(pad) {
   return "standard";
 }
 
-export const prefs = {
+const defaults = {
   mode: "assist",
   pad: false,
   touch: matchMedia("(pointer:coarse)").matches,
@@ -41,8 +41,66 @@ export const prefs = {
   sensitivity: 100,
   device: "",
   profiles: {},
-  ...read("controls", {}),
 };
+function validMapping(channels) {
+  return (
+    Array.isArray(channels) &&
+    channels.length === 4 &&
+    channels.every((c) => {
+      if (!Array.isArray(c) || c.length !== 5) return false;
+      const [axis, flip, center, low, high] = c;
+      return (
+        Number.isInteger(axis) &&
+        axis >= 0 &&
+        typeof flip === "boolean" &&
+        [center, low, high].every(Number.isFinite) &&
+        low >= -1 &&
+        high <= 1 &&
+        center - low >= 0.1 &&
+        high - center >= 0.1
+      );
+    }) &&
+    new Set(channels.map((c) => c[0])).size === 4
+  );
+}
+function calibration(raw) {
+  const mapped = validMapping(raw.channels);
+  const result = {
+    sensitivity:
+      Number.isFinite(raw.sensitivity) &&
+      raw.sensitivity >= 25 &&
+      raw.sensitivity <= 150
+        ? raw.sensitivity
+        : defaults.sensitivity,
+    expo:
+      Number.isFinite(raw.expo) && raw.expo >= 0 && raw.expo <= 100
+        ? raw.expo
+        : defaults.expo,
+    channels: mapped ? raw.channels : standard(),
+  };
+  if (
+    typeof raw.layout === "string" &&
+    Object.hasOwn(layouts, raw.layout) &&
+    mapped
+  )
+    result.layout = raw.layout;
+  return result;
+}
+function preferences(raw) {
+  const result = { ...defaults, ...calibration(raw) };
+  for (const key of ["pad", "touch", "ghost", "rumble", "gyro", "device"])
+    if (typeof raw[key] === typeof defaults[key]) result[key] = raw[key];
+  if (typeof raw.mode === "string" && Object.hasOwn(modes, raw.mode))
+    result.mode = raw.mode;
+  if ([0, 0.65, 1.7].includes(raw.wind)) result.wind = raw.wind;
+  result.profiles = {};
+  for (const [key, c] of Object.entries(raw.profiles ?? {})) {
+    if (key.startsWith("id:") && validMapping(c?.channels))
+      result.profiles[key] = calibration(c);
+  }
+  return result;
+}
+export const prefs = preferences(read("controls", {}));
 const keys = new Set(),
   fingers = [0, 0, 0, 0],
   sticks = all(".joy");

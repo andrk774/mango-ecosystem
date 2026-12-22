@@ -19,14 +19,14 @@ const sym = (name, size = 17) =>
     )
     .join("")}</svg>`;
 const memoryStore = new Map();
-function read(key, initial) {
+function read(key, initial, invalid = initial) {
   try {
     return (
       JSON.parse(memoryStore.get(key) ?? localStorage.getItem("ml2." + key)) ??
       initial
     );
   } catch {
-    return initial;
+    return invalid;
   }
 }
 function write(key, val) {
@@ -34,6 +34,7 @@ function write(key, val) {
   try {
     localStorage.setItem("ml2." + key, raw);
     memoryStore.delete(key);
+    return true;
   } catch {
     memoryStore.set(key, raw);
     toast(
@@ -42,14 +43,32 @@ function write(key, val) {
         "Storage unavailable. Download JSON before leaving.",
       ),
     );
+    return false;
   }
 }
 let locale = read("locale", "ru"),
   profile = read("active", "Studio");
+if (typeof profile !== "string" || !profile) profile = "Studio";
 const tr = (ru, en) => (locale === "en" ? en : ru);
 const localKey = (n) => "space/" + encodeURIComponent(profile) + "/" + n;
 const get = (n, init) => read(localKey(n), init),
   save = (n, x) => write(localKey(n), x);
+// Partial drawings may have disconnected inputs. Use the structural validator
+// so these remain editable while a malformed entry cannot break the gallery.
+function readFlowProject(entry) {
+  if (typeof entry?.name !== "string" || !entry.p) return null;
+  try {
+    return { name: entry.name, p: Graph.migrate(entry.p) };
+  } catch {
+    return null;
+  }
+}
+function projectList(key) {
+  const values = get(key, []);
+  return Array.isArray(values)
+    ? values.map(readFlowProject).filter(Boolean)
+    : [];
+}
 const cmd = (id, ic, label = "", title = label, cls = "") =>
   `<button type="button" id="${id}" class="${cls}" title="${esc(title)}" aria-label="${esc(title)}">${sym(ic)}${esc(label)}</button>`;
 const bind = (sel, fn) => {
@@ -104,7 +123,11 @@ function prefs() {
     route();
   });
   bind("#profile", () => {
-    const list = read("profiles", ["Studio"]);
+    const saved = read("profiles", []);
+    const list = Array.isArray(saved)
+      ? saved.filter((s) => typeof s === "string" && s)
+      : [];
+    if (!list.includes("Studio")) list.unshift("Studio");
     popup(
       tr("Локальные профили", "Local profiles"),
       `<p>${tr("Проекты разделены по профилям в этом браузере. Без пароля.", "Separate projects in this browser. No password protection.")}</p><div class="wrap">${list.map((s, i) => `<button data-profile="${i}">${esc(s)}</button>`).join("")}</div><input maxlength="32" id="newname" placeholder="Studio 2">${cmd("create", "Plus", tr("Создать", "Create"))}`,
@@ -140,7 +163,7 @@ function prefs() {
           tr(r, e) + " · " + seq.join(" → "),
           () => openProject(Graph.make("dev", seq), tr(r, e)),
         ]),
-        ...get("gallery", []).map((x) => [
+        ...projectList("gallery").map((x) => [
           x.name,
           () => openProject(x.p, x.name),
         ]),
@@ -190,7 +213,7 @@ function setupLab() {
 }
 function openProject(p, name) {
   const next = Graph.migrate(p);
-  const last = get("draft", null);
+  const last = readFlowProject(get("draft", null));
   if (last) save("previous", last);
   save("draft", { p: next, name });
   if (current !== "Flow") location.hash = "Flow";
@@ -200,8 +223,8 @@ function renderAgain() {
   navigate(current);
 }
 function gallery() {
-  const entries = get("gallery", []),
-    prev = get("previous", null);
+  const entries = projectList("gallery"),
+    prev = readFlowProject(get("previous", null));
   const list = [
     ...entries,
     ...(prev
@@ -245,12 +268,28 @@ function gallery() {
   );
 }
 function renderGraph() {
-  const draft = get("draft", {
+  const raw = read(localKey("draft"), null, {});
+  let saved = readFlowProject(raw);
+  if (raw && !saved) {
+    saved = readFlowProject(get("previous", null));
+    toast(
+      saved
+        ? tr(
+            "Открыта предыдущая схема. Черновик повреждён.",
+            "Draft damaged. Opened the previous circuit.",
+          )
+        : tr(
+            "Черновик повреждён. Открыт пример.",
+            "Draft damaged. Opened an example.",
+          ),
+    );
+  }
+  const draft = saved ?? {
     name: tr(tmpl[0][1], tmpl[0][2]),
     p: Graph.make(),
-  });
+  };
   let { p, name } = draft;
-  if (!get("draft", null) && innerWidth < 640)
+  if (!saved && innerWidth < 640)
     p.nodes.forEach((n, i) => {
       n.x = 80;
       n.y = i * 180;
@@ -337,10 +376,10 @@ function renderGraph() {
     persist();
   };
   bind("#pinProject", () => {
-    const entries = get("gallery", []);
+    const entries = projectList("gallery");
     entries.unshift({ name, p });
-    save("gallery", entries.slice(0, 80));
-    toast(tr("Копия сохранена", "Copy saved"));
+    if (save("gallery", entries.slice(0, 80)))
+      toast(tr("Копия сохранена", "Copy saved"));
   });
   bind("#export", () => download("MangoFlow.json", JSON.stringify(p, null, 2)));
   bind("#import", () => {
@@ -351,7 +390,8 @@ function renderGraph() {
       try {
         const file = f.files[0];
         if (file.size > 100000) throw Error("100 KB max");
-        openProject(JSON.parse(await file.text()), file.name.slice(0, 48));
+        const text = await file.text();
+        if (running) openProject(JSON.parse(text), file.name.slice(0, 48));
       } catch (e) {
         toast(e.message);
       }
@@ -362,7 +402,7 @@ function renderGraph() {
   bind("#readme", () => download("README.md", describe(p, name)));
   bind("#assist", () => assistant(p, name));
   function palette() {
-    const saved = get("macros", []);
+    const saved = projectList("macros");
     popup(
       tr("Библиотека блоков", "Block library"),
       `<input type="search" id="filter" placeholder="${tr("Поиск блока", "Find a block")}">${[

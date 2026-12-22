@@ -163,7 +163,11 @@ export function editor(course, custom, commit) {
   update();
 }
 let timer = new GateTimer();
-timer.laps = read("laps", []);
+const laps = read("laps", []);
+if (Array.isArray(laps))
+  timer.laps = laps
+    .filter((t) => Number.isFinite(t) && t >= 0.8 && t <= 3600)
+    .slice(-500);
 export function timing() {
   let stopped = false,
     reader;

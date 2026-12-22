@@ -94,3 +94,119 @@ test("invalid video settings cannot freeze rendering or make the delay buffer gr
     delete global.document;
   }
 });
+
+test("stepper shows the configured rate when enabled and zero otherwise", () => {
+  const p = Graph.make("dev", ["value", "motor"]);
+  p.nodes[0].value = 4095;
+  p.nodes[1].value = 180;
+  assert.equal(Graph.run(p, {}, 0)[2].y, 180);
+  p.nodes[0].value = 0;
+  assert.equal(Graph.run(p, {}, 0)[2].y, 0);
+});
+
+test("new digital pins keep both ADC inputs available", () => {
+  const p = Graph.make("dev", ["button", "led"]);
+  Graph.line(p, ["button", "led"], 1);
+  Graph.line(p, ["analog", "debug"], 2);
+  Graph.line(p, ["analog", "debug"], 3);
+  assert.doesNotThrow(() => Graph.compile(p));
+});
+
+test("digital wiring and a TFT can coexist without manual SPI remapping", () => {
+  const p = Graph.make("dev", ["button", "led"]);
+  Graph.line(p, ["button", "led"], 1);
+  Graph.line(p, ["button", "led"], 2);
+  Graph.line(p, ["timer", "tft"], 3);
+  assert.doesNotThrow(() => Graph.compile(p));
+});
+
+async function missionsFixture(t, stage) {
+  global.document = { querySelector: () => ({}) };
+  global.localStorage = {
+    getItem: (key) => (key === "fpv1.stage" ? JSON.stringify(stage) : null),
+  };
+  t.after(() => {
+    delete global.document;
+    delete global.localStorage;
+  });
+  return import("../fpv/app/missions.mjs");
+}
+test("career always has an integer stage and a playable course", async (t) => {
+  const { taskSession } = await missionsFixture(t, 1.5);
+  assert.equal(
+    taskSession("career", courses[0], presets[0]).course,
+    courses[0],
+  );
+});
+test("a moving deck passing under a parked drone does not count as landing", async (t) => {
+  const { Assessment } = await missionsFixture(t, 0);
+  const assessment = new Assessment({ task: "deck" });
+  const f = {
+    t: 0,
+    vel: { y: 0 },
+    impact: 0,
+    pose: () => [0, 0.25, 19, 0, 0, 0, 1, 0, 1, 0],
+  };
+  assessment.step(f, [0, 0, 0, 0], 1 / 120);
+  assert.notEqual(f.end, "finish");
+});
+test("a hard landing cannot become a win after the drone stops", async (t) => {
+  const { Assessment } = await missionsFixture(t, 0);
+  const a = new Assessment({ task: "land" });
+  let y = 0.47;
+  const f = {
+    t: 0,
+    vel: { y: -2 },
+    impact: 0,
+    pose: () => [0, y, 19, 0, 0, 0, 1, Math.abs(f.vel.y), 1, 0],
+  };
+  const step = () => a.step(f, [0, 0, 0, 0], 1 / 120);
+  step();
+  y = 0.454;
+  step();
+  y = 0.25;
+  f.vel.y = 0;
+  step();
+  assert.notEqual(f.end, "finish");
+  y = 1;
+  f.vel.y = 0.4;
+  step();
+  y = 0.459;
+  f.vel.y = -0.5;
+  step();
+  assert.equal(f.end, "finish");
+});
+
+test("deck touchdown uses speed relative to the moving platform", async (t) => {
+  const { Assessment, markers } = await missionsFixture(t, 0);
+  for (const [vx, success] of [
+    [2.25, true],
+    [0, false],
+  ]) {
+    const a = new Assessment({ task: "deck" });
+    const f = {
+      t: 0,
+      vel: { x: vx, y: -0.4, z: 0 },
+      impact: 0,
+      pose: () => [
+        markers("deck", f.t)[0][0],
+        y,
+        19,
+        0,
+        0,
+        0,
+        1,
+        Math.hypot(vx, 0.4),
+        1,
+        0,
+      ],
+    };
+    let y = 0.462;
+    a.step(f, [0, 0, 0, 0], 1 / 120);
+    f.t += 1 / 120;
+    y = 0.459;
+    a.step(f, [0, 0, 0, 0], 1 / 120);
+    assert.equal(f.end === "finish", success);
+    assert.equal(a.goal.includes("повторите посадку"), !success);
+  }
+});

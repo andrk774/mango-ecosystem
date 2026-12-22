@@ -34,6 +34,31 @@ try {
     (await (await fetch(origin)).text()).includes("window.mangoRace=true"),
   );
   assert.equal((await fetch(origin + "/secret")).status, 404);
+  const publish = async (name) => {
+    const res = await fetch(origin + "/tracks.json", {
+      method: "POST",
+      headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ ...courses[0], name }),
+    });
+    assert.equal(res.status, 200);
+    return (await res.json()).id;
+  };
+  const first = await publish("A");
+  for (let i = 1; i < 16; i++) await publish("Route " + i);
+  assert.equal(await publish("A"), first);
+  await publish("B");
+  const shared = await (await fetch(origin + "/tracks.json")).json();
+  assert.equal(shared.length, 16);
+  assert.deepEqual(
+    shared.slice(0, 2).map((r) => r.name),
+    ["B", "A"],
+  );
+  assert.equal(shared.filter((r) => r.id === first).length, 1);
+  assert.equal(
+    shared.some((r) => r.name === "Route 1"),
+    false,
+  );
+  console.log("Shared tracks, republication order and eviction OK");
   const bad = new WebSocket(endpoint, { origin: "http://example.org" });
   await once(bad, "error");
   assert(bad.readyState !== 1);

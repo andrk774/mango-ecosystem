@@ -45,6 +45,7 @@ import {
   speak,
   program,
   downloadDiploma,
+  careerProgress,
   missions,
   menu,
   taskSession,
@@ -64,8 +65,14 @@ let assessment,
   shot = false,
   info = null,
   lastNotice = -2;
+const savedLessons = read("school", {});
 const tracks = [...courses],
-  progress = read("school", {}),
+  progress = Object.fromEntries(
+    lessons.flatMap((_, i) => {
+      const t = savedLessons[i];
+      return Number.isFinite(t) && t > 0 && t <= 300 ? [[i, t]] : [];
+    }),
+  ),
   remote = new Map();
 for (const item of array("custom")) {
   try {
@@ -188,6 +195,17 @@ function home() {
   choose(selected);
 }
 function init(s, play = false, net = null) {
+  if (!play && !net) {
+    const { errors } = vehicle(s.config);
+    if (errors.length) {
+      home();
+      panel(
+        "Проверка перед полётом",
+        `<p>${escape(errors.join(" "))}</p><button class="orange" data-act="hangar">Открыть ангар</button>`,
+      );
+      return;
+    }
+  }
   close();
   flight?.dispose();
   flight = null;
@@ -314,7 +332,7 @@ function finish(reason) {
   if (win && session.task === "career")
     write(
       "stage",
-      Math.max(+read("stage", 0) || 0, courses.indexOf(session.course) + 1),
+      Math.max(careerProgress(), courses.indexOf(session.course) + 1),
     );
   let diploma;
   if (win && session.task === "exam") {

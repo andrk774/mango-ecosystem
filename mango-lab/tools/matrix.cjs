@@ -16,7 +16,6 @@ for (const [name, b] of Object.entries(G.boards)) {
     ].entries())
       G.line(p, row, i + 1);
   }
-  if (name === "dev") p.nodes.find((n) => n.type === "motor").pins = [16, 17];
   const dir = path.join(root, name, "Matrix");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "Matrix.ino"), G.compile(p));

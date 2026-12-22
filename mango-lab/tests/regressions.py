@@ -64,7 +64,104 @@ with sync_playwright() as pw:
         lab.input_value("[data-level]") == lab.inner_text("#value1") == "22",
         "sensor slider matches the DHT22 simulation on first paint",
     )
+    lab.evaluate(
+        """() => {
+        const save = Storage.prototype.setItem;
+        Storage.prototype.setItem = function(key, value) {
+            if (key.endsWith("/gallery")) throw new DOMException("full", "QuotaExceededError");
+            save.call(this, key, value);
+        };
+    }"""
+    )
+    lab.click("#pinProject")
+    check(
+        "Хранение недоступно" in lab.inner_text("#toast"),
+        "gallery quota failure does not claim a saved copy",
+    )
     lab.close()
+
+    saved = {"name": "Saved", "p": graph}
+    lab = load(
+        browser,
+        "Lab",
+        {
+            "ml2.space/Studio/draft": {"name": "Broken", "p": {}},
+            "ml2.space/Studio/previous": saved,
+            "ml2.space/Studio/gallery": [None, saved],
+        },
+    )
+    check(
+        lab.locator("#value1").count() == 1
+        and lab.input_value("#projectName") == "Saved",
+        "restore previous Flow project after damaged draft",
+    )
+    if lab.locator("#gallery").count():
+        lab.click("#gallery")
+        check(
+            lab.locator("[data-open]").count() > 0,
+            "a damaged gallery item does not block other projects",
+        )
+    lab.close()
+
+    damaged = load(
+        browser,
+        "FPV",
+        {
+            "fpv1.controls": {
+                "mode": "bad",
+                "expo": 190,
+                "sensitivity": 75,
+                "channels": None,
+                "profiles": None,
+                "wind": 500,
+            },
+            "fpv1.laps": [-5, 5.2, "bad", 1e6, 8],
+            "fpv1.school": {"0": "bad", "1": 12.5},
+            "fpv1.model": {"name": "Scout", "charge": 0},
+        },
+    )
+    damaged.wait_for_selector("#fly:enabled")
+    click = damaged.click
+    click('[data-act="settings"]')
+    check(
+        damaged.input_value("#mode") == "assist"
+        and damaged.input_value("#sensitivity") == "75"
+        and damaged.input_value("#expo") == "0"
+        and damaged.input_value("#wind") == "0",
+        "repair only invalid control settings",
+    )
+    click("#dismiss")
+    click('[data-act="school"]')
+    check(
+        "Следующая тренировка — Зависание" in damaged.inner_text("#sheet")
+        and "0:12.50" in damaged.inner_text("#sheet"),
+        "keep valid lesson times only",
+    )
+    click("#dismiss")
+    click('[data-act="tools"]')
+    click('[data-act="timing"]')
+    check(
+        damaged.locator("#results .line").count() == 2
+        and "0:05.20" in damaged.inner_text("#results"),
+        "discard broken ESP32 lap data before ranking and export",
+    )
+    click("#dismiss")
+    click("#fly")
+    damaged.wait_for_selector("#sheet[open]")
+    check(
+        damaged.locator('#sheet [data-act="hangar"]').count() == 1
+        and damaged.evaluate("!localStorage.getItem('fpv1.records')"),
+        "empty battery offers service without creating a failed flight",
+    )
+    if damaged.locator('#sheet [data-act="hangar"]').count():
+        click('#sheet [data-act="hangar"]')
+        click('[data-garage="battery"]')
+        click("#charge")
+        click("#apply")
+        click("#fly")
+        damaged.wait_for_selector("#telemetry span")
+        check(damaged.is_visible("#hud"), "launch succeeds after charging")
+    damaged.close()
 
     course = {"name": "Test", "map": 0, "points": []}
     replay = dict(

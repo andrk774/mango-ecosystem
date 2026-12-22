@@ -38,7 +38,7 @@ export const missions = {
   ],
   deck: [
     "Подвижная платформа",
-    "Посадите дрон на движущуюся оранжевую платформу. Скорость при касании ниже 1,8 м/с.",
+    "Посадите дрон на движущуюся оранжевую платформу. Скорость относительно платформы при касании ниже 1,8 м/с.",
   ],
   indoor: [
     "Крытая трасса",
@@ -84,6 +84,10 @@ function corridor(points, width) {
 }
 const finishAt = (p, a, r) => Math.hypot(p[0] - a[0], p[2] - a[2]) <= r;
 const styleKeys = ["roll", "style"];
+export function careerProgress() {
+  const stage = read("stage", 0);
+  return Number.isInteger(stage) ? clamp(stage, 0, courses.length) : 0;
+}
 export function taskSession(
   id,
   track,
@@ -106,7 +110,7 @@ export function taskSession(
   }
   if (id === "exam") course = courses[0];
   if (id === "career")
-    course = courses[Math.min(2, Math.max(0, +read("stage", 0) || 0))];
+    course = courses[Math.min(courses.length - 1, careerProgress())];
   if (id === "maze" || id === "indoor" || id === "gap") {
     course.points = id === "gap" ? lessons[1][2] : lane;
     course.objects = corridor(
@@ -151,7 +155,7 @@ export function program(progress) {
     : "Следующая тренировка — " + lessons[weakest][0];
 }
 export function menu(run, training = false) {
-  const stage = +read("stage", 0) || 0;
+  const stage = careerProgress();
   panel(
     training ? "Практикум" : "Режимы полёта",
     `<p>${training ? "Выполните упражнения и сдайте экзамен на Scout." : "Карьера · " + Math.min(3, stage) + " из 3 этапов. Ваш результат сохраняется на этом устройстве."}</p>` +
@@ -212,11 +216,19 @@ export function bot(course, t) {
   }
   return null;
 }
+const deckAmplitude = 5;
+const deckFrequency = 0.45;
 export function markers(id, t) {
   switch (id) {
     case "land":
     case "deck":
-      return [[id === "land" ? 0 : Math.sin(t * 0.45) * 5, 0.11, 19]];
+      return [
+        [
+          id === "land" ? 0 : Math.sin(t * deckFrequency) * deckAmplitude,
+          0.11,
+          19,
+        ],
+      ];
     case "film":
       return [[Math.sin(t * 0.27) * 16, 0.85, 17 + Math.cos(t * 0.27) * 5]];
     case "parcel":
@@ -317,15 +329,34 @@ export class Assessment {
     }
     if (["deck", "land"].includes(id)) {
       const dist = Math.hypot(p[0] - m[0][0], p[2] - m[0][2]);
-      this.goal = `До центра ${dist.toFixed(1)} м · Посадка`;
+      // Test the downward crossing of the deck surface plus the drone radius.
+      // A parked drone must lift off before it can make another attempt.
+      const touching = p[1] <= 0.46;
+      const contact = touching && this.aboveDeck;
+      const speed =
+        id === "land"
+          ? p[7]
+          : Math.hypot(
+              f.vel.x -
+                deckAmplitude * deckFrequency * Math.cos(t * deckFrequency),
+              f.vel.y,
+              f.vel.z,
+            );
+      this.aboveDeck = !touching;
       if (
+        contact &&
         dist < 1.6 &&
-        p[1] <= 0.46 &&
-        f.vel.y <= 0 &&
-        p[7] < (id === "land" ? 1.5 : 1.8) &&
+        f.vel.y < 0 &&
+        speed < (id === "land" ? 1.5 : 1.8) &&
         f.impact < 1.5
-      )
+      ) {
+        this.goal = "Посадка выполнена";
         done();
+      } else {
+        this.goal = touching
+          ? "Поднимитесь над площадкой и повторите посадку"
+          : `До центра ${dist.toFixed(1)} м · ${speed.toFixed(1)} м/с`;
+      }
     }
     if (id === "rescue") {
       const inRange =

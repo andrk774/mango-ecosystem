@@ -1,4 +1,4 @@
-import base64, hashlib, json, shutil
+import base64, hashlib, json, shutil, subprocess
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
@@ -26,6 +26,9 @@ for marker, value in [
     ),
     ("WASM", base64.b64encode((root / "retro/orbit.wasm").read_bytes()).decode()),
 ]:
+    # The studio sources share a script scope. Check the combined declarations.
+    if marker == "APP":
+        subprocess.run(["node", "--check"], input=value, text=True, check=True)
     doc = doc.replace("/*" + marker + "*/", value)
 (root / "Mango-Lab.html").write_text(doc)
 (out / "index.html").write_text(
