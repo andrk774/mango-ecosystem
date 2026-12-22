@@ -219,11 +219,11 @@ function renderLibrary() {
     saved = projectList("gallery"),
     fleet = (Array.isArray(get("fleet", [])) ? get("fleet", []) : [])
       .filter(Boolean)
-      .map(LabKit.normalizeModel);
+      .map(Catalog.savedBuild);
   main.innerHTML = `<div class="hub">${lead(navLabel("Library"), esc(profile), cmd("keepDrone", "Plus", tr("Сохранить сборку дрона", "Save drone build")) + cmd("templates", "Folder", tr("Шаблоны Flow", "Flow templates")))}
   <div class="columns"><section><h2>${tr("Проекты", "Projects")}</h2><div class="rowSet">${projectRows(draft, model)}
   ${saved.map((e, i) => row("Folder", e.name, "Flow · " + Graph.boards[e.p.board].label, `data-open="${i}"`)).join("")}
-  ${fleet.map((m, i) => `<div class="fleetItem">${row("Plane", m.name, frameLabel(m), `data-drone="${i}"`, "orange")}${cmd("removeBuild" + i, "Trash2", "", tr("Удалить сборку", "Delete build"))}</div>`).join("")}</div></section>
+  ${fleet.map((m, i) => `<div class="fleetItem">${row("Plane", m.alias ?? m.name, frameLabel(m), `data-drone="${i}"`, "orange")}${cmd("removeBuild" + i, "Trash2", "", tr("Удалить сборку", "Delete build"))}</div>`).join("")}</div></section>
   <section><h2>${tr("Полёты", "Flights")}</h2><div class="rowSet">
   ${row("History", tr("Журнал и повторы", "Log and replays"), "FPV", 'data-to="FPV/journal"', "blue")}
   ${row("Route", tr("Все трассы", "Course library"), tr("Выбор и обмен", "Browse and share"), 'data-to="FPV/library"', "purple")}

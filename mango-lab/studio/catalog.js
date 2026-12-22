@@ -43,12 +43,19 @@ const Catalog = (() => {
       [{ key, doc, at: Date.now() }, ...get("bin", [])].slice(0, 50),
     );
   }
+  // The physics preset is identified by name. A library title must not change it.
+  function savedBuild(value) {
+    const model = LabKit.normalizeModel(value);
+    const alias =
+      typeof value?.alias === "string" ? value.alias.trim().slice(0, 32) : "";
+    return alias && alias !== model.name ? { ...model, alias } : model;
+  }
   function entries() {
     const allDocs = [],
       data = meta();
     const lists = {
       gallery: projectList("gallery"),
-      fleet: get("fleet", []).filter(Boolean).map(LabKit.normalizeModel),
+      fleet: get("fleet", []).filter(Boolean).map(savedBuild),
       custom: customRoutes(),
       cases: get("cases", []),
     };
@@ -57,7 +64,16 @@ const Catalog = (() => {
         const uuid = id(key, doc),
           info = data[uuid] ?? {},
           board = doc.p ? Graph.boards[doc.p.board].label : "";
-        allDocs.push({ doc, key, i, uuid, info, board, list, name: doc.name });
+        allDocs.push({
+          doc,
+          key,
+          i,
+          uuid,
+          info,
+          board,
+          list,
+          name: doc.alias ?? doc.name,
+        });
       });
     return allDocs;
   }
@@ -135,7 +151,7 @@ const Catalog = (() => {
     const { info, doc, key } = v;
     popup(
       esc(v.name),
-      `<div class="vForm">${key === "fleet" ? `<label>${tr("Название", "Name")}<input id="docName" maxlength="32" value="${esc(doc.name)}"></label>` : ""}
+      `<div class="vForm">${key === "fleet" ? `<label>${tr("Название", "Name")}<input id="docName" maxlength="32" value="${esc(v.name)}"></label>` : ""}
  <label>${tr("Теги", "Tags")}<input id="docTags" maxlength="120" value="${esc(info.tags ?? "")}"></label>
  <label>${tr("Папка", "Folder")}<input id="docFolder" maxlength="80" value="${esc(info.folder ?? "")}"></label>
  <label>${tr("Заметки и инструкция", "Notes and instructions")}<textarea id="docMemo" rows="6" maxlength="8000">${esc(info.memo ?? "")}</textarea></label>
@@ -145,9 +161,9 @@ const Catalog = (() => {
       const m = meta(),
         name = qs("#docName")?.value?.trim();
       let uuid = v.uuid;
-      if (key === "fleet" && name && name !== doc.name) {
+      if (key === "fleet" && name && name !== v.name) {
         const list = v.list;
-        list[v.i] = LabKit.normalizeModel({ ...doc, name });
+        list[v.i] = savedBuild({ ...doc, alias: name });
         uuid = id(key, list[v.i]);
         if (list.some((d, i) => i !== v.i && id(key, d) === uuid))
           return toast(tr("Такая сборка уже есть", "Already saved"));
@@ -176,7 +192,7 @@ const Catalog = (() => {
       list
         .map(
           (r, i) =>
-            `<p>${esc(r.doc.name)} · ${StudioAccess.date(r.at)} <button data-restore-doc="${i}">${tr("Вернуть", "Restore")}</button></p>`,
+            `<p>${esc(r.doc.alias ?? r.doc.name)} · ${StudioAccess.date(r.at)} <button data-restore-doc="${i}">${tr("Вернуть", "Restore")}</button></p>`,
         )
         .join("") || "—",
     );
@@ -469,5 +485,5 @@ const Catalog = (() => {
     }
     if (changed) save("catalog", data);
   }
-  return { id, enter, matches, trash, patch, state, stamp };
+  return { savedBuild, id, enter, matches, trash, patch, state, stamp };
 })();

@@ -188,6 +188,23 @@ with sync_playwright() as pw:
     with p.expect_download() as d:
         p.keyboard.press("Enter")
     assert json.loads(d.value.path().read_text())["version"] == 2
+    js("fpvSet('model',LabKit.presets[1])")
+    click("#tabLibrary")
+    click("#keepDrone")
+    previous = js("get('fleet')[0]")
+    click("#manageProjects")
+    q("#docType").select_option("fleet")
+    click("[data-doc]:visible [data-meta]")
+    p.fill("#docName", "Bird")
+    click("#saveMeta")
+    click("#closeDocs")
+    expect(q("[data-drone]")).to_contain_text("Bird")
+    assert js("get('fleet')") == [{**previous, "alias": "Bird"}]
+    assert (
+        js("validBackup(JSON.parse(JSON.stringify(backupData()))).lab.fleet[0].alias")
+        == "Bird"
+    )
+    print("Saved build alias, preset and backup OK")
     assert not errors, errors
     print("Privacy-safe diagnostics and responsive settings OK")
     br.close()

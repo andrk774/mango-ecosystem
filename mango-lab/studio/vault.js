@@ -406,7 +406,8 @@ const Vault = (() => {
     ...(b.lab.fleet ?? []).map((v) => ["fleet", v]),
     ...(b.fpv.custom ?? []).map((v) => ["custom", v]),
   ];
-  const title = (key, v) => key + " · " + String(v.name ?? v.title ?? "FPV");
+  const title = (key, v) =>
+    key + " · " + String(v.alias ?? v.name ?? v.title ?? "FPV");
   function describe(b) {
     return docs(b)
       .map(
