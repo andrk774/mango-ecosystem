@@ -78,11 +78,11 @@ android() (
     [[ "$expected" =~ ^[a-fA-F0-9]{64}$ && ${expected,,} == "$actual" ]] || { echo "Publisher certificate mismatch" >&2; exit 1; }
     if [[ -n ${MANGO_PREVIOUS_APK:-} ]]; then
       "$tools/apksigner" verify --print-certs "$MANGO_PREVIOUS_APK" > prev.txt
-      grep -Fxq "Signer #1 certificate SHA-256 digest: $actual" prev.txt
+      grep -Fxq "Signer #1 certificate SHA-256 digest: $actual" prev.txt || { echo "Previous publisher mismatch" >&2; exit 1; }
       for file in "$MANGO_PREVIOUS_APK" signed.apk; do
         "$tools/aapt" dump badging "$file" | awk -F"'" '/^package:/ {print $2, $4}' >> packages
       done
-      awk '$1!="lab.mango.fpv" {bad=1} NR==1{old=$2} END{exit bad || NR!=2 || $2+0<=old+0}' packages
+      awk '$1!="lab.mango.fpv" {bad=1} NR==1{old=$2} END{exit bad || NR!=2 || $2+0<=old+0}' packages || { echo "Package or version mismatch" >&2; exit 1; }
     fi
   fi
   cp signed.apk "$out/Mango-Studio.apk"

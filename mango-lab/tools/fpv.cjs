@@ -17,13 +17,21 @@ const style =
       )
       .toString("base64"),
   );
-const script = esbuild.buildSync({
+const bundle = esbuild.buildSync({
+  metafile: true,
   entryPoints: ["fpv/app/game.mjs"],
   bundle: true,
   minify: true,
   write: false,
   target: "es2022",
-}).outputFiles[0].text;
+});
+const script = bundle.outputFiles[0].text;
+const modules = Object.fromEntries(
+  Object.entries(Object.values(bundle.metafile.outputs)[0].inputs).map(
+    ([key, v]) => [key, v.bytesInOutput],
+  ),
+);
+fs.writeFileSync("dist/fpv-modules.json", JSON.stringify(modules, null, 2));
 const html = read("fpv/shell.html")
   .replace("/*STYLE*/", () => style)
   .replace("/*SCRIPT*/", () => script.replace(/<\/script/gi, "<\\/script"));

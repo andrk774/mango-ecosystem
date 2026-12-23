@@ -34,6 +34,7 @@ void setup() {
     serve("Mango-RC", []() { return true; }, stopDrive, command);
 }
 void loop() {
+    sessionTick();
     http.handleClient();
     delay(1);
 }

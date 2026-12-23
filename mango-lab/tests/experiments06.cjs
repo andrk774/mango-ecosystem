@@ -150,7 +150,7 @@ for (const update of [
 ])
   assert.throws(() => api.enclosure({ ...cfg, ...update }));
 
-const sequence = "4000111222040004000";
+const sequence = "4000111222040004000" + "012304567000112200004".repeat(28);
 const dir = fs.mkdtempSync(
   path.join(require("node:os").tmpdir(), "retro-native-"),
 );
@@ -161,7 +161,7 @@ fs.writeFileSync(
   api.testFlightC(sequence) + "\nint main(void){app_main();return 0;}\n",
 );
 const source = path.join(root, "retro/main");
-cp.execFileSync("cc", [
+cp.execFileSync(process.env.RETRO_CC || "cc", [
   "-I" + source,
   native,
   path.join(source, "orbit.c"),
@@ -172,12 +172,21 @@ const engine = new WebAssembly.Instance(
   new WebAssembly.Module(fs.readFileSync(path.join(root, "retro/orbit.wasm"))),
 ).exports;
 engine.tick(0);
-const lines = cp.execFileSync(target, { encoding: "utf8" }).trim().split("\n");
+const runner = process.env.RETRO_RUNNER;
+const lines = cp
+  .execFileSync(runner || target, runner ? [target] : [], {
+    encoding: "utf8",
+    timeout: 30000,
+  })
+  .trim()
+  .split("\n");
 assert.equal(lines.length, sequence.length);
 for (const [i, k] of [...sequence].entries()) {
   engine.tick(+k);
   assert.equal(lines[i], "FRAME " + i + " " + k + " " + api.frameSum(engine));
 }
+console.log(sequence.length, "matching frames ·", runner || "native");
+fs.rmSync(dir, { recursive: true });
 console.log(
   "Experiments · CSV, calibration, BFS, manifold STL, native C → WASM frame checks OK",
 );

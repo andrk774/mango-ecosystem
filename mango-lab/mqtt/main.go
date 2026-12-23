@@ -65,7 +65,7 @@ func (h *access) OnACLCheck(c *mqtt.Client, topic string, write bool) bool {
 	}
 	root := "mango/" + c.ID + "/"
 	if write {
-		return topic == root+"state" || topic == root+"telemetry"
+		return topic == root+"state" || topic == root+"telemetry" || topic == root+"ack"
 	}
 	return topic == root+"command"
 }
@@ -144,6 +144,8 @@ func (u *usage) report(now time.Time) {
 type row struct {
 	StateUsage, TelemetryUsage, CommandUsage usage
 	Requested                                string
+	CommandID, Result                        string
+	Expires                                  int64
 	Pending, Confirmed                       bool
 	Missed, Inflight                         int
 	DelayMS                                  int64
@@ -154,7 +156,8 @@ type row struct {
 }
 
 func (r *row) expire(now time.Time) {
-	if r.Pending && now.Sub(r.sent) >= 5*time.Second {
+	if r.Pending && ((r.Expires > 0 && now.Unix() >= r.Expires) || (r.Expires == 0 && now.Sub(r.sent) >= 5*time.Second)) {
+		r.Result = "timeout"
 		r.Pending = false
 		r.Missed++
 	}
@@ -163,6 +166,7 @@ func (r *row) request(v string, now time.Time) {
 	if r.Pending {
 		r.Missed++
 	}
+	r.CommandID, r.Result, r.Expires = "", "", 0
 	r.Requested = v
 	r.Pending = true
 	r.Confirmed = false
@@ -171,10 +175,32 @@ func (r *row) request(v string, now time.Time) {
 }
 func (r *row) answer(topic, data string, now time.Time) {
 	r.expire(now)
-	if !r.Pending {
+	if r.CommandID != "" {
+		if topic != "ack" || !strings.HasPrefix(data, r.CommandID+" ") {
+			return
+		}
+		result := strings.TrimPrefix(data, r.CommandID+" ")
+		if result != r.Requested {
+			if !slices.Contains([]string{"expired", "clock", "busy", "conflict"}, result) {
+				return
+			}
+			if r.Pending {
+				r.Missed++
+			}
+			if !r.Confirmed {
+				r.Pending = false
+				r.Result = result
+			}
+			log.Printf("device %s rejected command %s: %s", r.ID, r.CommandID, result)
+			return
+		}
+		if !r.Pending {
+			return
+		}
+		r.Result = result
+	} else if !r.Pending {
 		return
-	}
-	if r.Requested == "ping" {
+	} else if r.Requested == "ping" {
 		var o struct{ Reply, Example string }
 		if topic != "telemetry" || json.Unmarshal([]byte(data), &o) != nil || (o.Reply != "pong" && o.Example != "pong") {
 			return
@@ -217,6 +243,10 @@ func (d *dashboard) receive(c *mqtt.Client, sub packets.Subscription, p packets.
 	cached := d.loading && p.FixedHeader.Retain
 	if !cached {
 		r.answer(parts[2], data, now)
+	}
+	if parts[2] == "ack" {
+		d.rows[r.ID] = r
+		return
 	}
 	if parts[2] == "state" {
 		r.StateUsage.record(now, len(p.Payload), cached)
@@ -317,12 +347,30 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "offline", 409)
 			return
 		}
+		ttl := r.Header.Get("X-Mango-TTL")
+		if ttl == "" && req.Value != "ping" {
+			ttl = "5"
+		}
+		if !slices.Contains([]string{"", "2", "5", "15", "30"}, ttl) {
+			http.Error(w, "invalid lifetime", 400)
+			return
+		}
 		d.Lock()
 		state := d.rows[req.ID]
-		state.request(req.Value, time.Now())
+		now := time.Now()
+		state.request(req.Value, now)
+		payload := req.Value
+		if ttl != "" {
+			lifetime, _ := time.ParseDuration(ttl + "s")
+			state.CommandID = secret()[:24]
+			state.Expires = now.Add(lifetime).Unix()
+			payload = fmt.Sprintf("v1 %s %d %s", state.CommandID, state.Expires, req.Value)
+			state.CommandUsage.Bytes += uint64(len(payload) - len(req.Value))
+			w.Header().Set("X-Mango-Command", state.CommandID)
+		}
 		d.rows[req.ID] = state
 		d.Unlock()
-		if err := d.broker.Publish("mango/"+req.ID+"/command", []byte(req.Value), false, 0); err != nil {
+		if err := d.broker.Publish("mango/"+req.ID+"/command", []byte(payload), false, 0); err != nil {
 			http.Error(w, "broker", 503)
 			return
 		}
@@ -382,7 +430,7 @@ func run(path string) error {
 		return err
 	}
 	defer s.Close()
-	for i, key := range []string{"state", "telemetry"} {
+	for i, key := range []string{"state", "telemetry", "ack"} {
 		if err = s.Subscribe("mango/+/"+key, i+1, d.receive); err != nil {
 			return err
 		}

@@ -1,3 +1,4 @@
+import { metadata } from "./scene-tools.mjs";
 import { checkedProps } from "./maps.mjs";
 export const start = [0, 3.5, 35],
   clamp = (v, min, max) => Math.min(max, Math.max(min, v));
@@ -148,7 +149,7 @@ export function validateTrack(v, { allowEmpty = false } = {}) {
     if (v.gateSize !== 3.05) result.gateSize = v.gateSize;
   }
   if (v.objects != null) result.objects = checkedProps(v.objects);
-  return result;
+  return { ...result, ...metadata(v) };
 }
 export function routeLength(course) {
   return course.points.reduce((n, b, i) => {
@@ -172,6 +173,11 @@ export function gates(course) {
         dx = x - start[0];
         dz = z - start[2];
       }
+    }
+    const heading = course.bearings?.[i];
+    if (Number.isFinite(heading)) {
+      dx = -Math.sin(heading);
+      dz = -Math.cos(heading);
     }
     const l = Math.hypot(dx, dz) || 1;
     return {

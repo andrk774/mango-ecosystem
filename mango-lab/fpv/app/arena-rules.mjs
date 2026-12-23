@@ -60,6 +60,7 @@ export function splitDelta(p, q) {
   return ` №${i + 1} ${diff > 0 ? "+" : ""}${diff.toFixed(2)} с`;
 }
 export function protocolCSV(players, events) {
+  const positions = ranks(players);
   const quote = (s) =>
     '"' +
     String(s)
@@ -71,7 +72,7 @@ export function protocolCSV(players, events) {
     players
       .map((p, i) =>
         [
-          i + 1,
+          positions[i],
           quote(p.name),
           p.time.toFixed(3),
           quote(p.end),
@@ -90,5 +91,41 @@ export function protocolCSV(players, events) {
         ].join(","),
       )
       .join("\r\n")
+  );
+}
+
+export const classes = { Scout: 0, Sprint: 1, Pico: 3 };
+// Sorted results use competition ranking (1, 1, 3). Compare with the first
+// time in a group, so a chain of close results cannot extend a tie forever.
+export function ranks(players, step = 1 / 120) {
+  let leader = 0;
+  return players.map((p, i) => {
+    const first = players[leader];
+    if (
+      p.end !== "finish" ||
+      first.end !== "finish" ||
+      Math.abs(p.time - first.time) >= step - 1e-10
+    )
+      leader = i;
+    return leader + 1;
+  });
+}
+export function qualification(names, seats) {
+  if (
+    !Array.isArray(names) ||
+    names.length < 2 ||
+    names.length > 64 ||
+    !names.every(validName) ||
+    new Set(names.map((x) => x.trim().toLowerCase())).size !== names.length ||
+    !Number.isInteger(seats) ||
+    seats < 2 ||
+    seats > Math.min(6, names.length)
+  )
+    throw Error(
+      "Укажите 2–64 разных имени и от 2 до 6 мест, не больше числа пилотов.",
+    );
+  // Each pilot appears exactly once in every starting position.
+  return names.map((_, i) =>
+    Array.from({ length: seats }, (_, j) => names[(i + j) % names.length]),
   );
 }

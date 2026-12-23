@@ -80,6 +80,8 @@ const defaults = {
   signal: "clean",
   noise: 22,
   delay: 0,
+  savePower: false,
+  gentle: false,
   stereo: false,
   shake: true,
   details: false,
@@ -104,6 +106,8 @@ for (const [key, min, max] of [
   if (!Number.isFinite(visual[key]) || visual[key] < min || visual[key] > max)
     visual[key] = defaults[key];
 }
+export const gentle = () =>
+  !!(visual.gentle || globalThis.studioHost?.a11y?.gentle);
 export function worldMenu(updated) {
   panel(
     "Место полёта",
@@ -133,12 +137,15 @@ export function cinema(updated) {
     `<div class="tiny">Мир</div>
  ${select("clock", "Освещение", { auto: "По локации", day: "День", dawn: "Рассвет", sunset: "Закат", night: "Ночь", cycle: "Сутки за 3 минуты" })}
  ${select("weather", "Погода", { clear: "Ясно", fog: "Туман", rain: "Дождь", snow: "Метель", storm: "Гроза" })}
+ <small>Гроза и помехи могут вызывать вспышки и мерцание. Щадящий режим отключает их.</small>
+ ${flag("gentle", "Щадящий режим")}
  <div class="tiny">FPV-камера</div>
  ${slider("fov", "Угол обзора, °", 56, 120)}${slider("warp", "Рыбий глаз, %", 0, 75)}
  ${select("signal", "Видеосигнал", { clean: "Чистый", analog: "Аналоговый", digital: "Цифровой" })}
  ${slider("noise", "Помехи, %", 0, 100)}${slider("delay", "Задержка, мс", 0, 400)}
  ${flag("shake", "Вибрация при повреждении")}${flag("stereo", "Разделённый экран FPV")}${flag("exposure", "Автоэкспозиция")}${flag("details", "Вольтаж и температуры на экране")}${flag("radar", "Показывать мини-карту")}
  <div class="tiny">Производительность</div>
+ ${flag("savePower", "Экономия батареи · после 12 с покоя")}
  ${select("quality", "Детализация", { auto: "Автоматически", eco: "Экономия", high: "Высокая" })}
  ${select("fps", "Предел кадров/с", { 24: "24", 30: "30", 60: "60", 90: "90", 120: "120" })}
  ${navigator.gpu ? flag("gpu", "Вывод через WebGPU (опытный)") : ""}
@@ -558,7 +565,7 @@ export function targets(group, task) {
       obj.position.set(x, y, z);
       o.add(obj);
     };
-    if (task === "deck" || task === "land") {
+    if (task === "deck" || task === "land" || task === "circle") {
       item(new T.CylinderGeometry(1.9, 1.9, 0.2, 40), 0xff8844, 0, 0, 0);
       item(new T.CylinderGeometry(1.45, 1.45, 0.21, 40), 0xffffff, 0, 0, 0);
     } else if (task === "film") {

@@ -1,5 +1,7 @@
 // Discrete differential-drive model. No link from this simulator to Web Serial.
-function robotWorld(script) {
+function robotWorld(script, maze = null) {
+  const home = maze ? 10 : 76,
+    goal = maze ? 70 : 5;
   popup(
     "Robot · " + tr("Симулятор", "Simulator"),
     `<p>${tr("Клетка 20 см. Нажмите на мини-карту, чтобы добавить препятствие. Датчик смотрит вперёд.", "20 cm cells. Tap map to toggle an obstacle. Sensor faces forward.")}</p><div id="scene"></div><div class="wrap"><canvas id="map" width="180" height="180"></canvas><div><select id="scenario"><option value="script">${tr("Маршрут", "Route")} · ${script}</option><option value="avoid">${tr("Объезд", "Avoid")}</option><option value="line">${tr("По линии", "Follow line")}</option><option value="home">${tr("К базе", "Return to base")}</option></select>
@@ -33,9 +35,35 @@ function robotWorld(script) {
     canvas = qs("#map"),
     ctx = canvas.getContext("2d");
   const blocks = new Set(
-    get("blocks", [13, 19, 29, 31, 33, 37, 45, 53, 63, 72]),
+    maze
+      ? mazeGrid07(maze)
+      : get("blocks", [13, 19, 29, 31, 33, 37, 45, 53, 63, 72]),
   );
-  const line = [76, 67, 58, 49, 50, 51, 52, 43, 34, 25, 16, 15, 14, 5];
+  if (maze) {
+    qs("#scenario").value = "avoid";
+    qs("#map").insertAdjacentHTML(
+      "afterend",
+      `<label>${tr("Ширина робота, см", "Robot width, cm")} <input type="number" id="width07" min="1" max="99" value="17"><output id="fit07"></output></label>`,
+    );
+    qs("#width07").oninput = () => {
+      const w = qs("#width07").valueAsNumber;
+      const invalid = !(w > 0 && w < 20);
+      qs("#fit07").textContent = invalid
+        ? tr(
+            "⚠ Клетка слишком узкая или ширина не задана",
+            "⚠ Cell too narrow or missing width",
+          )
+        : tr(
+            "Клетка 20 см. Поворот на месте требует 23,4 см.",
+            "20 cm cell. Turning in place requires 23.4 cm.",
+          );
+      qs("#go3d").disabled = qs("#one3d").disabled = invalid;
+      if (invalid) stop("STOP");
+    };
+  }
+  const line = maze
+    ? robotSearch(home, goal, (i, j) => j >= 0 && j < 81 && !blocks.has(j)).path
+    : [76, 67, 58, 49, 50, 51, 52, 43, 34, 25, 16, 15, 14, 5];
   let render,
     cam,
     world,
@@ -45,11 +73,11 @@ function robotWorld(script) {
     obstacles,
     geoms = [],
     mats = [],
-    loc = 76,
+    loc = home,
     heading = 0,
     frame = 0,
     count = 0,
-    track = [76],
+    track = [home],
     mode = "",
     object;
   const movement = [];
@@ -86,7 +114,8 @@ function robotWorld(script) {
     obstacles = Array.from({ length: 81 }, (_, i) =>
       place(world, 0.9, 0.75, 0.9, 0xb16643, x(i), 0.37, z(i)),
     );
-    place(world, 0.9, 0.08, 0.9, 0x33cbaa, 0, 0.04, 4);
+    place(world, 0.9, 0.08, 0.9, 0x33cbaa, x(home), 0.04, z(home));
+    if (maze) place(world, 0.9, 0.08, 0.9, 0xffae33, x(goal), 0.04, z(goal));
     body = new K.Group();
     world.add(body);
     place(body, 0.61, 0.26, 0.78, 0xf9af2a, 0, 0.25, 0);
@@ -143,7 +172,7 @@ function robotWorld(script) {
     for (let i = 0; i < 81; i++) {
       ctx.fillStyle = blocks.has(i)
         ? "#b06444"
-        : i === 76
+        : i === home
           ? "#29b58c"
           : track.includes(i)
             ? "#218995"
@@ -174,6 +203,10 @@ function robotWorld(script) {
     ctx.fillStyle = "#9bfdda66";
     ctx.fill();
     ctx.font = "bold 17px sans-serif";
+    if (maze) {
+      ctx.fillStyle = "#fff";
+      ctx.fillText("★", 142, 154);
+    }
     ctx.fillStyle = "white";
     ctx.fillText(
       ["↑", "→", "↓", "←"][heading],
@@ -192,8 +225,8 @@ function robotWorld(script) {
       travel > 0 &&
       (slip !== 1 || travel !== 20)
     ) {
-      let px = 90,
-        py = 170,
+      let px = (home % 9) * 20 + 10,
+        py = Math.floor(home / 9) * 20 + 10,
         yaw = 0;
       ctx.beginPath();
       ctx.moveTo(px, py);
@@ -249,8 +282,8 @@ function robotWorld(script) {
     recording = "";
   bind("#compare3d", () => {
     stop();
-    search = robotSearch(loc, 5, possible);
-    const dfs = robotSearch(loc, 5, possible, true);
+    search = robotSearch(loc, goal, possible);
+    const dfs = robotSearch(loc, goal, possible, true);
     const stat = (r) =>
       (r.path.length ? r.path.length - 1 : "×") + " / " + r.frames.length;
     search.label =
@@ -303,15 +336,15 @@ function robotWorld(script) {
     sorter();
   };
   bind("#pickup3d", () => {
-    if (loc !== 76 || +qs("#arm").value > 10 || sorted >= items.length)
-      return stop("76 · ≤ 10°");
+    if (loc !== home || +qs("#arm").value > 10 || sorted >= items.length)
+      return stop(home + " · ≤ 10°");
     caught = true;
     sorter();
   });
   for (let i = 0; i < 2; i++)
     bind("#bin" + i + "3d", () => {
-      if (!caught || loc !== 76 || +qs("#arm").value < 60)
-        return stop("76 · ↑ 60°");
+      if (!caught || loc !== home || +qs("#arm").value < 60)
+        return stop(home + " · ↑ 60°");
       if (
         (qs("#task3d").selectedIndex
           ? sorted % 2
@@ -323,6 +356,7 @@ function robotWorld(script) {
       sorter();
     });
   sorter();
+  if (maze) qs("#width07").oninput();
   function toward(goal) {
     return robotSearch(loc, goal, possible).path[1];
   }
@@ -333,12 +367,12 @@ function robotWorld(script) {
     let op = (scene === "log" ? recording : script)[frame];
     if (scene !== "script" && scene !== "log") {
       let target;
-      if (scene === "avoid") target = toward(5);
-      if (scene === "home") target = toward(76);
+      if (scene === "avoid") target = toward(goal);
+      if (scene === "home") target = toward(home);
       if (scene === "line" && line.includes(loc))
         target = line[line.indexOf(loc) + 1];
       if (target === undefined)
-        return stop(loc === (scene === "home" ? 76 : 5) ? "✓" : "■");
+        return stop(loc === (scene === "home" ? home : goal) ? "✓" : "■");
       const turn = (dirs.indexOf(target - loc) - heading + 4) % 4;
       op = turn === 0 ? "F" : turn === 3 ? "L" : "R";
     }
@@ -355,11 +389,11 @@ function robotWorld(script) {
     refresh();
   }
   canvas.onclick = (e) => {
-    if (timer) return;
+    if (timer || maze) return;
     const i =
       Math.floor((e.offsetX / canvas.clientWidth) * 9) +
       9 * Math.floor((e.offsetY / canvas.clientHeight) * 9);
-    if ([76, loc].includes(i) || i > 80) return;
+    if ([home, loc].includes(i) || i > 80) return;
     search = undefined;
     if (blocks.has(i)) blocks.delete(i);
     else blocks.add(i);
@@ -384,7 +418,7 @@ function robotWorld(script) {
   };
   bind("#clear3d", () => {
     search = undefined;
-    loc = 76;
+    loc = home;
     count = heading = frame = 0;
     track = [loc];
     movement.length = 0;
@@ -402,4 +436,11 @@ function robotWorld(script) {
     { once: true },
   );
   refresh();
+}
+
+function mazeGrid07(walls) {
+  const border = Array.from({ length: 81 }, (_, i) => i).filter(
+    (i) => i < 9 || i >= 72 || i % 9 === 0 || i % 9 === 8,
+  );
+  return [...border, ...walls.map((i) => 10 + (i % 7) + 9 * Math.floor(i / 7))];
 }

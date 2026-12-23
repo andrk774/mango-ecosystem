@@ -278,3 +278,50 @@ test("season archive and tournament brackets survive restarts without exposing s
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+import { invitationStatus } from "../fpv/app/reachability.mjs";
+test("Invitation distinguishes loopback, another active client and unknown", () => {
+  const live = { readyState: 1, external: true, alive: true };
+  assert.equal(invitationStatus("127.0.0.1", [live]), "loopback");
+  assert.equal(invitationStatus("192.168.1.30", [live]), "peer");
+  for (const patch of [
+    { external: false },
+    { alive: false },
+    { readyState: 3 },
+  ])
+    assert.equal(
+      invitationStatus("192.168.1.30", [{ ...live, ...patch }]),
+      "unconfirmed",
+    );
+});
+
+import { terrainStroke, checkedProps } from "../fpv/app/maps.mjs";
+test("Terrain brush, smoothing, obstacle limits and serialization", () => {
+  const props = [["crate", 0, 0, 1, 1, 1, 0]];
+  const paint = () => terrainStroke(props, [-15, 0], [15, 0], 10, 5);
+  assert(paint() > 7);
+  const before = structuredClone(props);
+  paint();
+  assert.deepEqual(before, props);
+  const center = props.find((p) => p[0] === "hill" && p[1] === 0 && p[2] === 0);
+  assert.equal(center[5], 10);
+  assert.equal(directPath([[0, 3, -20]], props).length > 0, true);
+  terrainStroke(props, [0, 0], [0, 0], 5, 12, true);
+  assert(center[5] < 10 && center[5] > 1);
+  assert.deepEqual(props[0], before[0]);
+  for (let z = -50; z <= 50; z += 5)
+    terrainStroke(props, [-50, z], [50, z], 5, 8);
+  assert.equal(props.length, 150);
+  assert.deepEqual(checkedProps(JSON.parse(JSON.stringify(props))), props);
+});
+
+test("Pico thrust, hover current and consumed charge against Bitcraze reference", async () => {
+  const { benchComparison } = await import("../fpv/app/bench.mjs");
+  const s = vehicle(presets.find((p) => p.name === "Pico"));
+  const ref = benchComparison(s);
+  assert(Math.abs(ref.thrust - 0.2807384) < 0.000001);
+  assert(Math.abs((ref.mahPerMinute * s.hoverSeconds) / 60 - 350) < 0.001);
+  assert(Math.abs(ref.thrustDelta) < 1);
+  assert(ref.currentDelta < -18 && ref.currentDelta > -20);
+  console.log("Pico", ref, "hover seconds", s.hoverSeconds);
+});

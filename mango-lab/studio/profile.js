@@ -18,6 +18,9 @@ const flightKeys = [
   "builds",
   "draft",
   "groups",
+  "academy07",
+  "training07",
+  "reviews07",
 ];
 const localKeys = [
   "draft",
@@ -48,6 +51,14 @@ const localKeys = [
   "levels06",
   "journal06",
   "weatherPrefs06",
+  "prefs07",
+  "class07",
+  "events07",
+  "refused07",
+  "shrink07",
+  "switches07",
+  "sprites07",
+  "labels07",
 ];
 const storageKey = (area, key, p = profile) => {
   const prefix = "ml2." + profilePrefix(p);
@@ -199,6 +210,44 @@ function validBackup(data) {
   );
   each(lab.weather, (row) => validWeatherRow(row));
   if (lab.caption != null) check(typeof lab.caption === "string");
+  for (const k of ["prefs07", "class07", "refused07"])
+    if (lab[k] !== undefined) check(obj(lab[k]));
+  each(lab.events07, obj);
+  if (lab.labels07 !== undefined)
+    check(
+      obj(lab.labels07) &&
+        typeof lab.labels07.text === "string" &&
+        lab.labels07.text.length <= 8192 &&
+        typeof lab.labels07.font === "string" &&
+        lab.labels07.font.length <= 4096,
+    );
+  if (lab.shrink07 !== undefined)
+    check(
+      obj(lab.shrink07) &&
+        Object.entries(lab.shrink07).every(
+          ([k, v]) =>
+            ["PLA", "PETG", "ABS"].includes(k) &&
+            Number.isFinite(v) &&
+            v >= 0 &&
+            v <= 5,
+        ),
+    );
+  if (lab.switches07 !== undefined)
+    check(
+      Array.isArray(lab.switches07) &&
+        lab.switches07.length === 2 &&
+        lab.switches07.every((x) => typeof x === "string" && x.length <= 50),
+    );
+  each(
+    lab.sprites07,
+    (s) =>
+      obj(s) &&
+      Array.isArray(s.rows) &&
+      s.rows.length === 8 &&
+      s.rows.every((v) => within(v, 0, 255)) &&
+      within(s.delay, 20, 2000),
+  );
+  if (lab.sprites07) check(lab.sprites07.length <= 16);
   Vault.checkExtra(lab, fpv, check, obj);
   each(lab.fleet, obj);
   each(fpv.custom, (t) => LabKit.validateTrack(t));
@@ -251,7 +300,12 @@ function restoreWorkspace(raw) {
   for (const [area, values] of Object.entries({ lab, fpv, quick: { quick } }))
     for (const [key, value] of Object.entries(values))
       if (value !== undefined)
-        changes.set(storageKey(area, key, name), JSON.stringify(value));
+        changes.set(
+          storageKey(area, key, name),
+          JSON.stringify(
+            key === "journal06" ? Recovery07.compact(value) : value,
+          ),
+        );
   changes.set("ml2.profiles", JSON.stringify([...profiles, name]));
   changes.set("ml2.active", JSON.stringify(name));
   const old = [];

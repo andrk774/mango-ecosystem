@@ -18,6 +18,7 @@ const studios = [
 ];
 const navLabel = (k) => {
   const item = studios.find(([id]) => id === k);
+  if (item && get("prefs07", {}).dual) return item[2] + " / " + item[3];
   return item ? tr(item[2], item[3]) : k;
 };
 const studioPages = {
@@ -34,6 +35,10 @@ function decoratePrefs() {
     "beforeend",
     `<span>${tr("Поиск по студии", "Search studio")}</span><kbd>Ctrl K</kbd>`,
   );
+  qs("#profile").setAttribute(
+    "aria-label",
+    tr("Профиль · ", "Profile · ") + profile,
+  );
   qs("#profile").insertAdjacentHTML(
     "afterbegin",
     `<i>${esc(profile[0].toUpperCase())}</i>`,
@@ -43,7 +48,25 @@ function decoratePrefs() {
     "afterbegin",
     cmd("openMenu", "Menu", "", tr("Меню", "Menu")),
   );
-  bind("#openMenu", () => document.body.classList.toggle("nav-open"));
+  qs("nav").id = "studioNav";
+  const trigger = qs("#openMenu");
+  trigger.setAttribute("aria-controls", "studioNav");
+  trigger.setAttribute(
+    "aria-expanded",
+    String(document.body.classList.contains("nav-open")),
+  );
+  trigger.onclick = () =>
+    toggleStudioMenu(!document.body.classList.contains("nav-open"));
+}
+function toggleStudioMenu(open) {
+  document.body.classList.toggle("nav-open", open);
+  qs("#openMenu")?.setAttribute("aria-expanded", String(open));
+  if (open)
+    (
+      qs('nav button[aria-current="page"]:not([hidden])') ||
+      qs("nav button:not([hidden])")
+    )?.focus();
+  else qs("#openMenu")?.focus();
 }
 function layoutStudio() {
   const nav = qs("nav");
@@ -64,7 +87,7 @@ function layoutStudio() {
     `<div class="sideVersion"><i></i>Studio /*VERSION*/ <b>Preview</b></div>`;
   for (const [k] of studios)
     bind("#tab" + k, () => {
-      document.body.classList.remove("nav-open");
+      if (document.body.classList.contains("nav-open")) toggleStudioMenu(false);
       if (location.hash === "#" + k) return;
       location.hash = k;
     });
@@ -80,9 +103,10 @@ function layoutStudio() {
       "beforeend",
       '<button id="veil" aria-label="Close"></button>',
     );
-    bind("#veil", () => document.body.classList.remove("nav-open"));
+    bind("#veil", () => toggleStudioMenu(false));
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") document.body.classList.remove("nav-open");
+      if (e.key === "Escape" && document.body.classList.contains("nav-open"))
+        toggleStudioMenu(false);
     });
   }
 }
@@ -450,7 +474,7 @@ function renderSettings() {
   <div class="columns"><div class="cardBox">
   <h2>${tr("Профиль", "Profile")} · ${esc(profile)}</h2>
   <p>${tr("Проекты хранятся в этом браузере. При импорте создаётся отдельный профиль. Пароли, ключи и разрешения USB в файл не входят.", "Projects are local to this browser. Import creates a separate profile. Passwords, keys and USB permissions are excluded.")}</p>
-  <div class="wrap">${cmd("profiles", "UserRound", tr("Профили", "Profiles"))}${cmd("exportProfile", "Download", tr("Скачать копию", "Export backup"))}${cmd("chooseProfile", "FileUp", tr("Восстановить", "Restore"))}<input hidden type=file id="importProfile" accept=".json"></div>
+  <div class="wrap">${cmd("profiles", "UserRound", tr("Профили", "Profiles"))}${cmd("exportProfile", "Download", tr("Скачать копию", "Export backup"))}${cmd("chooseProfile", "FileUp", tr("Восстановить", "Restore"))}<input hidden type=file id="importProfile" accept=".json,.zip"></div>
   <div id="restoreState" role="status"></div></div>
   <div class="cardBox"><h2>${tr("Внешний вид", "Appearance")}</h2>
   <p>${tr("Интерфейс Studio и Flow доступен на русском и английском. Часть инструментов и заданий FPV остаётся на русском.", "Studio and Flow are available in English and Russian. Some tools and FPV missions remain in Russian.")}</p>
@@ -468,13 +492,18 @@ function renderSettings() {
       status = qs("#restoreState");
     e.target.value = "";
     if (!file) return;
+    const ticket = (status.ticket = Symbol());
+    status.textContent = tr("Проверка…", "Checking…");
     try {
+      if (/\.zip$/i.test(file.name))
+        return await Recovery07.inspect(file, status, ticket);
       if (file.size > 12000000)
         throw Error(tr("Файл больше 12 МБ", "File exceeds 12 MB"));
       const raw = await file.text();
-      if (status.isConnected) Vault.preview(raw, status);
+      if (status.isConnected && ticket === status.ticket)
+        Vault.preview(raw, status);
     } catch (err) {
-      status.textContent = err.message;
+      if (ticket === status.ticket) status.textContent = err.message;
     }
   };
   qs("#pwaState").textContent = !document.querySelector('link[rel="manifest"]')
@@ -503,7 +532,7 @@ window.addEventListener("beforeinstallprompt", (e) => {
 function renderFlight(action) {
   main.innerHTML = `<div id="flightBar">${cmd("leaveFlight", "ArrowLeft", "Mango Studio")}<span>FPV</span>
   <div class="wrap">${navLink("Library", "Library", navLabel("Library"))}${navLink("Devices", "Usb", navLabel("Devices"))}</div></div>
-  <iframe id="flightFrame" title="Mango FPV" allow="fullscreen; gamepad; serial; accelerometer; gyroscope; xr-spatial-tracking" allowfullscreen></iframe>`;
+  <iframe id="flightFrame" title="Mango FPV" allow="fullscreen; gamepad; serial; accelerometer; gyroscope; xr-spatial-tracking"></iframe>`;
   const f = qs("#flightFrame");
   const owner = profile,
     session = guestStore;
@@ -511,7 +540,24 @@ function renderFlight(action) {
     locale,
     action,
     download,
-    a11y: StudioAccess.options(),
+    a11y: { ...StudioAccess.options(), gentle: !!get("prefs07", {}).gentle },
+    reviewRemoval: (course) => {
+      if (!f.isConnected || profile !== owner || guestStore !== session)
+        return false;
+      const title = removalInfo07(course);
+      if (!confirm(title + "\nПродолжить удаление?")) return false;
+      if (
+        confirm(
+          "Скачать копию профиля с трассой, уроками и повторами перед удалением?",
+        )
+      )
+        exportProfile();
+      return true;
+    },
+    openTelemetry: (r) => {
+      if (f.isConnected && profile === owner && session === guestStore)
+        Connect07.select(r);
+    },
     claimPort: claimStudioPort,
     arena: document.body.hasAttribute("data-arena"),
     location: window.location,
@@ -538,13 +584,67 @@ function renderFlight(action) {
       }
     },
   };
-  f.srcdoc = JSON.parse(qs("#flightSource").textContent);
+  const source = JSON.parse(qs("#flightSource").textContent);
+  const request = new AbortController();
+  if (source) f.srcdoc = source;
+  else
+    fetch("/fpv.html", {
+      signal: request.signal,
+      redirect: "error",
+      integrity: "sha256-/*FPV_SRI*/",
+    })
+      .then((r) => {
+        if (!r.ok) throw Error(r.status);
+        return r.text();
+      })
+      .then((doc) => {
+        if (f.isConnected && profile === owner && session === guestStore)
+          f.srcdoc = doc;
+      })
+      .catch((e) => {
+        if (!request.signal.aborted && f.isConnected)
+          toast(
+            tr(
+              "Не удалось открыть FPV. Обновите Studio целиком.",
+              "Cannot load FPV. Refresh the Studio application.",
+            ),
+          );
+      });
+
   bind("#leaveFlight", () => (location.hash = "Home"));
   finish = () => {
     try {
+      request.abort();
       f.contentWindow?.releaseStudio?.();
     } finally {
       f.remove();
     }
   };
+}
+
+// Match the saved course itself. Two different routes may have the same title.
+function removalInfo07(course) {
+  const saved = LabKit.validateTrack(course);
+  const layout = JSON.stringify(saved);
+  const key = Catalog.id("custom", saved);
+  const refs = Catalog.state();
+  const linked = Array.isArray(refs.course) && refs.course.includes(key);
+  let exact = 0,
+    other = 0;
+  for (const rec of fpvGet("records", [])) {
+    if (rec?.course?.name !== saved.name) continue;
+    try {
+      if (JSON.stringify(LabKit.validateTrack(rec.course)) === layout) {
+        exact++;
+        continue;
+      }
+    } catch {}
+    other++;
+  }
+  return [
+    "Трасса «" + saved.name + "»",
+    "Повторы этой версии · " + exact,
+    "Другие записи с таким названием · " + other,
+    "Связанный курс · " + (linked ? refs.courseName || "✓" : "—"),
+  ].join("\n");
 }

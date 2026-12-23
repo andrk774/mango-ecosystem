@@ -27,7 +27,29 @@ export function checkedProps(list = []) {
       p[5] + p[6] > 40
     )
       throw Error("Проверьте размеры объектов");
-    if (p[0] !== "mesh") return p.slice(0, 7);
+    const object = p.slice(0, 7);
+    if (p.length > 8) {
+      if (!Number.isFinite(p[8]) || Math.abs(p[8]) > Math.PI * 2)
+        throw Error("Проверьте угол объекта");
+      object.push(null, p[8]);
+    }
+    if (p.length > 9) {
+      if (!Number.isInteger(p[9]) || p[9] < 0 || p[9] >= 16)
+        throw Error("Проверьте номер слоя");
+      object.push(p[9]);
+    }
+    if (p.length > 10) {
+      if (
+        !p[10] ||
+        !["name", "author", "license"].every(
+          (k) => typeof p[10][k] === "string" && p[10][k].length <= 160,
+        )
+      )
+        throw Error("Проверьте права на модель");
+      const { name, author, license } = p[10];
+      object.push({ name, author, license });
+    }
+    if (p[0] !== "mesh") return object;
     if (
       !Array.isArray(p[7]) ||
       p[7].length < 9 ||
@@ -36,14 +58,35 @@ export function checkedProps(list = []) {
       (coords += p[7].length) > 36000
     )
       throw Error("Слишком сложная 3D-модель");
-    return p.slice(0, 8);
+    object[7] = p[7];
+    return object;
   });
 }
-export function directPath(points, props = [], radius = 0.26, onHit) {
-  let a = [0, 3.5, 35];
+export function directPath(
+  points,
+  props = [],
+  radius = 0.26,
+  onHit,
+  origin = [0, 3.5, 35],
+) {
+  let a = origin;
   for (const [i, b] of points.entries()) {
-    for (const [kind, x, z, w, d, h, y] of props) {
+    for (const [kind, x, z, w, d, h, y, , angle = 0] of props) {
       if (kind === "road") continue;
+      const local = (point) =>
+        angle
+          ? [
+              x +
+                (point[0] - x) * Math.cos(angle) -
+                (point[2] - z) * Math.sin(angle),
+              point[1],
+              z +
+                (point[0] - x) * Math.sin(angle) +
+                (point[2] - z) * Math.cos(angle),
+            ]
+          : point;
+      const from = local(a),
+        to = local(b);
       let min = 0,
         max = 1;
       for (const [j, center, extent] of [
@@ -51,14 +94,14 @@ export function directPath(points, props = [], radius = 0.26, onHit) {
         [1, y + h / 2, h / 2],
         [2, z, d / 2],
       ]) {
-        const delta = b[j] - a[j],
+        const delta = to[j] - from[j],
           r = extent + radius;
         if (Math.abs(delta) < 1e-7) {
-          if (Math.abs(a[j] - center) > r) max = -1;
+          if (Math.abs(from[j] - center) > r) max = -1;
           continue;
         }
-        const u = (center - r - a[j]) / delta,
-          v = (center + r - a[j]) / delta;
+        const u = (center - r - from[j]) / delta,
+          v = (center + r - from[j]) / delta;
         min = Math.max(min, Math.min(u, v));
         max = Math.min(max, Math.max(u, v));
       }
@@ -136,4 +179,95 @@ export function footprints(json) {
       ];
     }),
   );
+}
+
+// Paint a continuous stroke on a 5 m grid, even if pointer events are sparse.
+// Keep the same hill objects for drawing, collisions, validation and replay.
+export function terrainStroke(
+  props,
+  from,
+  to,
+  height,
+  radius,
+  smooth = false,
+  editable = () => true,
+) {
+  const [x, z] = from,
+    dx = to[0] - x,
+    dz = to[1] - z;
+  const len = dx * dx + dz * dz;
+  const distance = (a, b) => {
+    const t = len
+      ? Math.max(0, Math.min(1, ((a - x) * dx + (b - z) * dz) / len))
+      : 0;
+    return Math.hypot(a - x - dx * t, b - z - dz * t);
+  };
+  if (
+    ![x, z, ...to, height, radius].every(Number.isFinite) ||
+    height < 1 ||
+    height > 22 ||
+    radius < 0 ||
+    radius > 12
+  )
+    return 0;
+  const hills = props.filter((p) => p[0] === "hill");
+  if (smooth === "lower" || smooth === "level") {
+    let count = 0;
+    for (const p of hills) {
+      if (!editable(p) || distance(p[1], p[2]) > radius) continue;
+      if (smooth === "lower") p[5] = Math.max(0.05, p[5] - height);
+      else {
+        p[6] = 0;
+        p[5] = height;
+      }
+      count++;
+    }
+    if (smooth === "level")
+      for (let a = -50; a <= 50; a += 5)
+        for (let b = -50; b <= 50; b += 5) {
+          if (
+            distance(a, b) > radius ||
+            hills.some((p) => p[1] === a && p[2] === b) ||
+            props.length >= 150
+          )
+            continue;
+          props.push(["hill", a, b, 5, 5, height, 0]);
+          count++;
+        }
+    return count;
+  }
+  if (smooth === true || smooth === "soften") {
+    const before = hills.map((p) => p[5]);
+    let count = 0;
+    for (const p of hills) {
+      if (!editable(p) || distance(p[1], p[2]) > radius) continue;
+      let sum = 0,
+        total = 0;
+      hills.forEach((q, i) => {
+        const w = Math.max(
+          0,
+          1 - Math.hypot(p[1] - q[1], p[2] - q[2]) / (radius + 1),
+        );
+        sum += w * before[i];
+        total += w;
+      });
+      p[5] = Math.min(40 - p[6], sum / total);
+      count++;
+    }
+    return count;
+  }
+  let count = 0;
+  for (let a = -50; a <= 50; a += 5)
+    for (let b = -50; b <= 50; b += 5) {
+      const d = distance(a, b);
+      if (d > radius + Math.SQRT1_2 * 5) continue;
+      const h = 1 + (height - 1) * Math.max(0, 1 - d / (radius + 4));
+      const old = hills.find((p) => p[1] === a && p[2] === b && p[6] === 0);
+      if (old && !editable(old)) continue;
+      if (old) old[5] = Math.max(h, old[5]);
+      else if (props.length < 150) props.push(["hill", a, b, 5, 5, h, 0]);
+      else continue;
+      count++;
+    }
+  return count;
 }

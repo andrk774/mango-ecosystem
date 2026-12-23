@@ -79,6 +79,28 @@ with tempfile.TemporaryDirectory() as tmp:
             p.set_viewport_size({"width": 340, "height": 800})
             assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
             print("Dashboard → MQTT → demo → state and telemetry OK")
+            # Use two in-memory topics so the test never needs a second board.
+            result = p.evaluate(
+                """()=>{
+                for(const name of ['old-name','new-name']){
+                    const card = document.querySelector('article').cloneNode(true);
+                    cards.set(name,card);
+                    hist.set(name,{points:name==='old-name'?[1,2]:[3],field:'V'});
+                    byId(name==='old-name'?'oldTopic':'newTopic').add(new Option(name,name,true,true));
+                }
+                byId('keepRenames07').click();
+                byId('link07').click();
+                return hist.get('new-name')
+            }"""
+            )
+            assert result["boundary"] == 2 and result["points"] == [1, 2, 3]
+            p.reload()
+            expect(p.locator("#renames07")).to_contain_text("old-name → new-name")
+            p.evaluate("byId('clearRenames07').click()")
+            p.reload()
+            expect(p.locator("#renames07")).to_have_text("")
+            assert not errors, errors
+            print("MQTT · joined chart, opt-in rename history and clear OK")
         finally:
             if client:
                 client.terminate()

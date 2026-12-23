@@ -41,22 +41,31 @@ for marker, value in [
             "studio/vault.css",
         ),
     ),
-    ("COMPILER", cat("dist/vendor.js", "flow/compiler.js", "flow/graph.js")),
+    (
+        "COMPILER",
+        cat("dist/vendor.js", "flow/compiler.js", "flow/graph.js", "flow/privacy.js"),
+    ),
     (
         "APP",
         cat(
             "studio/workbench.js",
             "studio/engineering.js",
+            "studio/engineering07.js",
             "studio/devices.js",
             "studio/extras.js",
             "studio/retro.js",
             "studio/robot3d.js",
             "studio/profile.js",
             "studio/experiments.js",
+            "studio/practicum07.js",
             "studio/hub.js",
             "studio/vault.js",
             "studio/catalog.js",
             "studio/access.js",
+            "studio/recovery07.js",
+            "studio/connect07.js",
+            "studio/classroom07.js",
+            "studio/studio07.js",
             "studio/main.js",
         ),
     ),
@@ -67,23 +76,22 @@ for marker, value in [
         manuals = [
             [p.name, p.read_text()]
             for p in sorted((root / "docs").glob("*.md"))
-            if p.name not in ("IDEAS-RU.md", "STATUS-060.md")
-            and not p.name.endswith("06.md")
+            if p.name
+            not in ("IDEAS-RU.md", "STATUS-060.md", "STATUS-070.md", "IDEAS-070.md")
+            and not p.name.endswith(("06.md", "07.md"))
         ]
         value = re.sub(
             r"/\*STUDIO_MANUAL\*/\s*\[\]",
             lambda _: json.dumps(manuals, ensure_ascii=False).replace("<", r"\u003c"),
             value,
         )
-        value = re.sub(
-            r"/\*TERMS\*/\s*\{\}",
-            lambda _: json.dumps(terms, ensure_ascii=False),
-            value,
-        )
         subprocess.run(["node", "--check"], input=value, text=True, check=True)
     doc = doc.replace("/*" + marker + "*/", value)
 version = json.loads((root / "package.json").read_text())["version"]
-doc = doc.replace("/*VERSION*/", version)
+doc = doc.replace("/*VERSION*/", version).replace(
+    "/*FPV_SRI*/",
+    base64.b64encode(hashlib.sha256((out / "fpv.html").read_bytes()).digest()).decode(),
+)
 (root / "Mango-Lab.html").write_text(
     doc.replace("/*SHELL*/", "").replace("/*PAYLOAD*/", "")
 )
@@ -108,7 +116,7 @@ sketches["MangoTelemetry"] = sketches["MangoTelemetry"].replace(
 assets = payload("flightSource", (out / "fpv.html").read_text()) + payload(
     "kitSource", sketches
 )
-extra = cat("studio/hub.css")
+extra = cat("studio/hub.css", "studio/studio07.css")
 for lang in ("latin", "cyrillic"):
     font = (
         root
@@ -127,6 +135,9 @@ doc = (
 (root / "Mango-Studio.html").write_text(doc)
 (out / "index.html").write_text(
     doc.replace(
+        payload("flightSource", (out / "fpv.html").read_text()),
+        payload("flightSource", None),
+    ).replace(
         "<head>",
         '<head><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#102937">',
         1,
@@ -162,6 +173,40 @@ for path in files:
                 )
             )
         )
+# Separate exact aggregate bytes from overlapping source categories.
+breakdown = {
+    "standalone": len(doc.encode()),
+    "web": (out / "index.html").stat().st_size,
+    "fpv-embedded": len(
+        payload("flightSource", (out / "fpv.html").read_text()).encode()
+    ),
+    "fonts-base64": sum(
+        len(s) for s in re.findall(r"woff2;base64,([a-zA-Z0-9+/=]+)", doc)
+    ),
+    "textures-base64": sum(
+        len(s) for s in re.findall(r"image/[a-zA-Z]+;base64,([a-zA-Z0-9+/=]+)", doc)
+    ),
+    "manual-utf8": len(json.dumps(manuals, ensure_ascii=False).encode()),
+}
+if (out / "fpv-modules.json").exists():
+    modules = json.loads((out / "fpv-modules.json").read_text())
+    breakdown.update({k: v for k, v in modules.items() if k.startswith("fpv/app/")})
+report = out / "sizes.json"
+previous = json.loads(report.read_text())["bytes"] if report.exists() else {}
+report.write_text(
+    json.dumps(
+        {
+            "bytes": breakdown,
+            "delta": (
+                {k: v - previous.get(k, 0) for k, v in breakdown.items()}
+                if previous
+                else {}
+            ),
+        },
+        indent=2,
+    )
+)
+print("Studio bytes", breakdown["standalone"], "web", breakdown["web"])
 worker = "const integrity=" + json.dumps(integrity) + ";\n" + cat("studio/sw.js")
 version = hash_bytes(worker.encode())[:16]
 (out / "sw.js").write_text("const cache='mango-lab-" + version + "';\n" + worker)

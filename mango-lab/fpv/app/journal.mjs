@@ -20,10 +20,22 @@ export function courseKey({
   task,
   rubric,
   independent,
+  camera,
 }) {
   const { prices, charge, wear, damage, ...frame } = config;
   return JSON.stringify(
-    stable([course, frame, mode, wind, lesson, task, rubric, !!independent]),
+    stable([
+      course,
+      frame,
+      mode,
+      wind,
+      lesson,
+      task,
+      rubric,
+      !!independent,
+      camera?.delay || 0,
+      camera?.drop || 0,
+    ]),
   );
 }
 export function bestFor(records, s) {
@@ -76,7 +88,12 @@ function validCourse(course, task) {
       const lap = points.slice(0, lapLength);
       if (JSON.stringify(lap) !== JSON.stringify(points.slice(lapLength)))
         return false;
-      validateTrack({ ...course, points: lap });
+      validateTrack({
+        ...course,
+        points: lap,
+        bearings: course.bearings?.slice(0, lapLength),
+        gateLayers: course.gateLayers?.slice(0, lapLength),
+      });
     } else validateTrack(course, { allowEmpty: true });
     return true;
   } catch {
@@ -137,6 +154,41 @@ export function validRecord(r) {
               m.audio.length > 110000 ||
               !/^data:audio\/[^,]+;base64,/.test(m.audio))),
       ))
+  )
+    return false;
+  for (const key of ["limits", "gaps"]) {
+    const list = r[key];
+    if (
+      list != null &&
+      (!Array.isArray(list) ||
+        list.length > 37000 ||
+        list.some(
+          (v) =>
+            !Array.isArray(v) ||
+            v.length !== 3 ||
+            !v.every(Number.isFinite) ||
+            v[1] < v[0] ||
+            !Number.isSafeInteger(v[2]),
+        ))
+    )
+      return false;
+  }
+  if (
+    r.jerks != null &&
+    (!Array.isArray(r.jerks) ||
+      r.jerks.length > 1300 ||
+      !r.jerks.every(Number.isFinite))
+  )
+    return false;
+  if (
+    r.perf != null &&
+    ["draws", "events"].some(
+      (k) =>
+        r.perf[k] != null &&
+        (!Array.isArray(r.perf[k]) ||
+          r.perf[k].length !== 3 ||
+          !r.perf[k].every(Number.isFinite)),
+    )
   )
     return false;
   if (r.issue != null && typeof r.issue !== "string") return false;

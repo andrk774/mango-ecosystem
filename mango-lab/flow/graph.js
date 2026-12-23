@@ -16,14 +16,22 @@ const Graph = (() => {
       [25, 26, 27, 32, 33, 18, 19, 21, 22, 23, 16, 17],
       [32, 33],
       "esp32:esp32:esp32",
-      { i2c: [21, 22], spi: [18, 23, 19] },
+      {
+        i2c: [21, 22],
+        spi: [18, 23, 19],
+        reserved: "Boot 0, 2, 5, 12, 15 · Flash 6–11 · UART 1, 3 · WROOM",
+      },
     ),
     s3: board(
       "Waveshare ESP32-S3-ETH",
       [16, 17, 18, 15, 38, 39, 40, 41],
       [16, 17, 18, 15],
       "esp32:esp32:esp32s3",
-      { i2c: [16, 17] },
+      {
+        i2c: [16, 17],
+        reserved:
+          "Boot 0, 3, 45, 46 · USB 19, 20 · RGB 21 · SD 4–7 · W5500 9–14 · CAM 15, 18, 38–41",
+      },
     ),
     c3: board(
       "ESP32-C3 DevKitM-1",
@@ -40,26 +48,45 @@ const Graph = (() => {
       { reserved: "Boot 4, 5, 8, 9, 15 · USB 12, 13 · UART 16, 17 · RGB 8" },
     ),
     s2: board(
-      "ESP32-S2 Saola",
-      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18],
+      "ESP32-S2 Saola-1 v1.2",
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17],
       [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
       "esp32:esp32:esp32s2",
+      { reserved: "Boot 0, 45, 46 · RGB 18 · USB 19, 20 · UART 43, 44" },
     ),
-    c5: board("ESP32-C5 DevKitC", [2, 3, 4, 5, 6, 7], [2, 3, 4, 5, 6], null),
-    p4: board("ESP32-P4 Nano", [21, 22, 23, 32, 46, 2, 3, 5], [2, 3, 5], null),
+    c5: board("ESP32-C5 DevKitC-1 v1.2", [4, 5, 6, 1], [1, 4, 5, 6], null, {
+      reserved: "Boot 2, 3, 7, 25–28 · USB 13, 14 · UART 11, 12 · RGB 27",
+    }),
+    p4: board(
+      "Waveshare ESP32-P4 Nano",
+      [21, 22, 23, 32, 46, 2, 3, 5],
+      [20, 21, 22, 23],
+      null,
+      { reserved: "USB 24–27 · UART 37, 38 · I²C 7, 8 · EC01 ⚠ ADC" },
+    ),
     d1: board(
       "ESP8266 · Generic",
       [4, 5, 12, 13, 14],
       [17],
       "esp8266:esp8266:generic",
-      { max: 1023, adcV: 1 },
+      {
+        max: 1023,
+        adcV: 1,
+        reserved: "Boot 0, 2, 15 · Flash 6–11 · UART 1, 3 · ADC 1 V (ESP8266)",
+      },
     ),
     nano: board(
       "Arduino Nano · ATmega328P",
       [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
       [14, 15, 16, 17, 18, 19],
       "arduino:avr:nano",
-      { max: 1023, volts: 5, i2c: [18, 19], spi: [13, 11, 12] },
+      {
+        max: 1023,
+        volts: 5,
+        i2c: [18, 19],
+        spi: [13, 11, 12],
+        reserved: "UART D0, D1 · A6, A7 ADC only",
+      },
     ),
     pico: board(
       "Raspberry Pi Pico",
@@ -69,14 +96,14 @@ const Graph = (() => {
       ],
       [26, 27, 28],
       null,
-      { max: 1023 },
+      { max: 1023, reserved: "LED 25 · VSYS sense 29 · 23, 24" },
     ),
     stm: board(
       "STM32 Nucleo F401RE",
       [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
       [14, 15, 16, 17],
       null,
-      { max: 1023 },
+      { max: 1023, reserved: "ST-LINK D0, D1 · LED D13 · A4/A5 ↔ D14/D15" },
     ),
   };
   // [number of inputs, group, RU, EN, unit, minimum, maximum, default]
@@ -106,6 +133,24 @@ const Graph = (() => {
     either: [2, 1, "Логическое ИЛИ", "OR"],
     add: [2, 1, "Сложение", "Add"],
     mult: [1, 1, "Умножение", "Multiply", "×", 1, 100, 2],
+    milliseconds: [
+      1,
+      1,
+      "Перевод в мс",
+      "Convert to ms",
+      "ms / N",
+      1,
+      1000,
+      100,
+    ],
+    timed: [2, 1, "Импульс по времени", "Timed pulse"],
+    fresh: [1, 1, "Свежесть", "Freshness", "ms", 1, 60000, 5000],
+    median: [1, 1, "Медиана 5", "Median 5"],
+    ramp: [1, 1, "Плавный свет", "Fade", "ms", 1, 60000, 1000],
+    hold: [1, 1, "Задержка выкл.", "Off-delay", "ms", 1, 60000, 1000],
+    machine: [0, 0, "Конечный автомат", "State machine"],
+    stateIs: [1, 1, "Состояние =", "State equals", "ID", 0, 2, 0],
+    pwm: [1, 2, "Яркость ШИМ", "PWM brightness"],
     pass: [1, 1, "Напрямую", "Pass through"],
     led: [1, 2, "Светодиод", "LED"],
     pixels: [1, 2, "Лента WS2812B", "WS2812B strip", "LED", 1, 32, 8],
@@ -134,12 +179,18 @@ const Graph = (() => {
       "dht",
       "humidity",
       "led",
+      "pwm",
       "pixels",
       "servo",
       "motor",
       "tft",
     ].includes(t);
-  const options = (b, t) => (t === "analog" ? b.adc : b.pins);
+  const options = (b, t) =>
+    t === "analog"
+      ? b.adc
+      : t === "pwm" && b === boards.nano
+        ? [3, 5, 6, 9, 10, 11]
+        : b.pins;
   const channels = (t) =>
     t === "motor" || t === "encoder"
       ? 2
@@ -184,6 +235,12 @@ const Graph = (() => {
       pins,
       value: def[type][7] ?? 0,
     };
+    if (type === "machine")
+      n.states = [
+        [3000, 1],
+        [1000, 2],
+        [3000, 0],
+      ];
     p.nodes.push(n);
     return n;
   }
@@ -252,6 +309,12 @@ const Graph = (() => {
                   : ""),
         );
       }
+      if (
+        t === "pwm" &&
+        (!b.fqbn ||
+          (p.board === "nano" && ![3, 5, 6, 9, 10, 11].includes(n.pins[0])))
+      )
+        throw Error(tag + " · PWM GPIO");
       if (t in bus) {
         if (!b.i2c) throw Error("I²C · " + b.label + " · no bus profile");
         const address = t === "lux" && n.value ? 0x5c : bus[t];
@@ -292,13 +355,18 @@ const Graph = (() => {
     )
       throw Error("Mango Flow JSON");
     if (p.testRun !== undefined) {
-      const { csv, out, ref } = p.testRun ?? {};
+      const { csv, out, ref, exclusive } = p.testRun ?? {};
       if (
         typeof csv !== "string" ||
         csv.length > 64000 ||
         !Array.isArray(out) ||
         out.length > 36 ||
         !out.every(Number.isSafeInteger) ||
+        (exclusive !== undefined &&
+          (!Array.isArray(exclusive) ||
+            exclusive.length !== 2 ||
+            exclusive[0] === exclusive[1] ||
+            !exclusive.every((x) => out.includes(x)))) ||
         !Array.isArray(ref) ||
         ref.length > 2000 ||
         ref.some(
@@ -331,6 +399,28 @@ const Graph = (() => {
       let d = def[n.type];
       if (
         !ok(n.value, d[5] ?? 0, d[6] ?? 0) ||
+        (n.type === "machine" &&
+          (!Array.isArray(n.states) ||
+            n.states.length !== 3 ||
+            n.states.some(
+              (r) =>
+                !Array.isArray(r) ||
+                r.length !== 2 ||
+                !ok(r[0], 1, 60000) ||
+                !ok(r[1], 0, 2),
+            ))) ||
+        (n.safe !== undefined && !ok(n.safe, 0, 1)) ||
+        (n.start !== undefined &&
+          (!["pwm", "expOut", "led", "pixels", "debug", "tft", "oled"].includes(
+            n.type,
+          ) ||
+            !ok(n.start, 0, n.type === "pwm" ? 255 : 1))) ||
+        (n.keep !== undefined && typeof n.keep !== "boolean") ||
+        (n.sheet !== undefined && !ok(n.sheet, 1, 16)) ||
+        (n.template !== undefined &&
+          (!Array.isArray(n.template) ||
+            n.template.length !== 3 ||
+            !n.template.every((x) => ok(x, 0, Number.MAX_SAFE_INTEGER)))) ||
         !Array.isArray(n.pins) ||
         n.pins.length !== channels(n.type) ||
         n.pins.some((v) => !ok(v, 0, 100))
@@ -356,7 +446,13 @@ const Graph = (() => {
       done = new Set(),
       active = new Set();
     function visit(id) {
-      if (active.has(id)) throw Error("Цикл / cycle #" + id);
+      if (active.has(id)) {
+        const path = [...active].slice([...active].indexOf(id)).reverse();
+        path.push(path[0]);
+        throw Object.assign(Error("Цикл / cycle #" + path.join(" → #")), {
+          cycle: path,
+        });
+      }
       if (done.has(id)) return;
       active.add(id);
       for (const a of links.get(id)) {
@@ -368,12 +464,52 @@ const Graph = (() => {
       order.push(by.get(id));
     }
     p.nodes.forEach((n) => visit(n.id));
+    // Legacy scalar graphs remain valid. Duration ports are explicit and
+    // physical units survive pass-through nodes and numeric filters.
+    const units = new Map();
+    for (const n of order) {
+      const [u, v] = links.get(n.id).map((i) => units.get(i));
+      if (n.type === "timed" && u && !["ms", "N"].includes(u))
+        throw Object.assign(
+          Error(
+            "#" +
+              links.get(n.id)[0] +
+              " · " +
+              u +
+              " → #" +
+              n.id +
+              " · Нужна длительность / duration (ms). Добавьте блок «Перевод в мс» / Convert to ms.",
+          ),
+          { convert: [links.get(n.id)[0], n.id, 0] },
+        );
+      const unit = {
+        dht: "°C",
+        ds: "°C",
+        pressure: "hPa",
+        humidity: "%",
+        lux: "lx",
+        analog: "ADC",
+        ads: "ADC",
+        hour: "h",
+        encoder: "±",
+        counter: "N",
+        machine: "ID",
+        value: "N",
+        milliseconds: "ms",
+        ramp: "PWM",
+        median: u,
+        pass: u,
+        mult: u,
+        add: u === "N" ? v : u,
+      }[n.type];
+      units.set(n.id, unit || "0/1");
+    }
     if (full) {
       if (!order.some((n) => def[n.type][1] === 2))
         throw Error("Нет выхода / missing output");
       plan(p);
     }
-    return { order, links };
+    return { order, links, units };
   }
   function connect(p, a, b, k) {
     const next = {
@@ -388,6 +524,14 @@ const Graph = (() => {
     const { order, links } = validate(p);
     for (const n of order) {
       const m = (mem[n.id] ??= {});
+      const deps = links.get(n.id).map((i) => mem[i]);
+      // Ages saturate instead of becoming fresh again after millis() wraps.
+      if (!deps.length) {
+        if (!m.fault) m.age = m.delay ?? 0;
+        else
+          m.age = Math.min(65536, (m.age ?? 65536) + ((ms - m.checked) >>> 0));
+      } else m.age = Math.max(...deps.map((x) => x.age));
+      m.checked = ms;
       const [a, b] = links.get(n.id).map((k) => mem[k].y);
       const v = n.value;
       if (a && !m.prev) {
@@ -406,6 +550,71 @@ const Graph = (() => {
           m.time = ms;
         }
         if ((ms - (m.time ?? 0)) >>> 0 >= 30) m.stable = raw;
+      }
+      let special;
+      switch (n.type) {
+        case "machine": {
+          m.state ??= 0;
+          m.since ??= ms;
+          // Three states can form a loop. Skip entire periods after long steps.
+          const seen = new Map();
+          while ((ms - m.since) >>> 0 >= n.states[m.state][0]) {
+            if (seen.has(m.state)) {
+              const period = (m.since - seen.get(m.state)) >>> 0;
+              m.since = (ms - (((ms - m.since) >>> 0) % period)) >>> 0;
+              seen.clear();
+              continue;
+            }
+            seen.set(m.state, m.since);
+            const [interval, next] = n.states[m.state];
+            m.since = (m.since + interval) >>> 0;
+            m.state = next;
+          }
+          special = m.state;
+          break;
+        }
+        case "timed":
+          if (b && !m.trigger) {
+            m.start = ms;
+            m.width = Math.max(0, a);
+          }
+          m.trigger = b;
+          if ((ms - m.start) >>> 0 >= m.width) m.width = 0;
+          special = +!!m.width;
+          break;
+        case "fresh":
+          m.stale = m.age >= v;
+          special = m.stale ? (n.safe ?? 0) : +!!a;
+          break;
+        case "median": {
+          m.window ??= [];
+          m.window.push(a);
+          if (m.window.length > 5) m.window.shift();
+          special = [...m.window].sort((a, b) => a - b)[m.window.length >> 1];
+          break;
+        }
+        case "ramp":
+          if (!a) m.rising = false;
+          else if (!m.rising) {
+            m.rising = true;
+            m.since = ms;
+            m.full = false;
+          }
+          if ((ms - m.since) >>> 0 >= v) m.full = true;
+          special = !a
+            ? 0
+            : m.full
+              ? 255
+              : Math.floor((((ms - m.since) >>> 0) * 255) / v);
+          break;
+        case "hold":
+          if (a) {
+            m.lastOn = ms;
+            m.held = true;
+          }
+          if ((ms - m.lastOn) >>> 0 >= v) m.held = false;
+          special = +!!m.held;
+          break;
       }
       const val = {
         button: +!!(options.debounce ? m.stable : m.pressed),
@@ -433,12 +642,19 @@ const Graph = (() => {
         either: +!!(a || b),
         add: Math.max(-65535, Math.min(65535, a + b)),
         mult: Math.max(-65535, Math.min(65535, a * v)),
+        milliseconds: Math.max(0, Math.min(65535, a * v)),
+        stateIs: +(a === v),
+        pwm: Math.max(0, Math.min(255, a)),
         led: +!!a,
         pixels: +!!a,
         servo: a ? v : 0,
         motor: a ? v : 0,
       };
-      m.y = options.muted?.has(n.id) ? 0 : (val[n.type] ?? a);
+      if (n.start !== undefined && def[n.type][1] === 2) {
+        if (a || deps[0].stale) m.received = true;
+        if (!m.received) special = n.start;
+      }
+      m.y = options.muted?.has(n.id) ? 0 : (special ?? val[n.type] ?? a);
     }
     return mem;
   }
@@ -449,6 +665,11 @@ const Graph = (() => {
       p.board,
       p.nodes.map((n) => [n.id, n.type, n.value, n.pins]),
       p.edges,
+      ...p.nodes
+        .filter(
+          (n) => n.states || n.safe !== undefined || n.start !== undefined,
+        )
+        .map((n) => [n.id, n.states, n.safe, n.start]),
     ]);
     let revision = 0;
     for (const ch of data)
@@ -457,8 +678,29 @@ const Graph = (() => {
       "MANGO FLOW 2 " + p.board + " " + revision.toString(16).padStart(8, "0")
     );
   }
-  function compile(p) {
+  function compile(p, sourceMap) {
     const { order, links } = validate(p);
+    const physical = new Set([
+      "ds",
+      "lux",
+      "ads",
+      "hour",
+      "expander",
+      "dht",
+      "humidity",
+      "pressure",
+    ]);
+    const sources = new Map();
+    for (const n of order)
+      sources.set(
+        n.id,
+        physical.has(n.type)
+          ? [n.id]
+          : [...new Set(links.get(n.id).flatMap((i) => sources.get(i)))],
+      );
+    const monitored = new Set(
+      order.filter((n) => n.type === "fresh").flatMap((n) => sources.get(n.id)),
+    );
     const includes = new Set(["Arduino.h"]),
       globals = [],
       setup = ["Serial.begin(115200);"],
@@ -488,9 +730,19 @@ const Graph = (() => {
         loop.push("uint16_t levelsMCP=0;");
       }
     }
-    const line = (a, s) => a.push(s);
+    const references = new Map([
+      [globals, []],
+      [setup, []],
+      [loop, []],
+    ]);
+    let currentId;
+    const line = (a, s) => {
+      references.get(a)[a.length] = currentId;
+      a.push(s);
+    };
     const ledc = boards[p.board].fqbn?.startsWith("esp32:");
     for (const n of order) {
+      currentId = n.id;
       let i = n.id,
         t = n.type,
         y = "v" + i,
@@ -498,7 +750,7 @@ const Graph = (() => {
         k = "K" + i;
       let pins = n.pins.map((v, j) => "P" + i + "_" + j),
         pin = pins[0];
-      const [a, b] = links.get(i).map((j) => "v" + j);
+      let [a, b] = links.get(i).map((j) => "v" + j);
       const add = (v) => line(setup, v),
         emit = (v) => line(loop, v),
         g = (v) => line(globals, v);
@@ -506,7 +758,23 @@ const Graph = (() => {
       n.pins.forEach((v, j) => g("constexpr int " + pins[j] + " = " + v + ";"));
       if (def[t][4]) g("constexpr long " + k + " = " + n.value + ";");
       g("long " + y + " = 0;");
+      const sampled = monitored.has(i) ? `seen${i}=true; sample${i}=now;` : "";
+      if (sampled) {
+        g(`uint32_t sample${i}; bool seen${i};`);
+        emit(`if(now-sample${i}>65535UL)seen${i}=false;`);
+      }
+      if (n.start !== undefined && def[t][1] === 2) {
+        g(`bool ${s}Received;`);
+        const upstream = order.find((x) => x.id === links.get(i)[0]);
+        const forced = upstream.type === "fresh" ? "||stale" + upstream.id : "";
+        emit(
+          `if(${a}${forced})${s}Received=true; long initial${i}=${s}Received?${a}:${n.start};`,
+        );
+        a = "initial" + i;
+      }
       let expr = {
+        milliseconds: "max(0L,min(65535L, " + a + " * " + k + "))",
+        stateIs: a + "==" + k,
         pass: a,
         value: k,
         timer: "(now/" + k + ")%2",
@@ -522,7 +790,50 @@ const Graph = (() => {
         emit(y + " = " + expr + ";");
         continue;
       }
-      if (t === "expOut") {
+      if (t === "pwm") {
+        add(`pinMode(${pin},OUTPUT);analogWrite(${pin},${n.start ?? 0});`);
+        emit(`${y}=max(0L,min(255L,${a}));analogWrite(${pin},${y});`);
+      } else if (t === "machine") {
+        g(
+          `const uint32_t ${s}D[]={${n.states.map((r) => r[0])}}; const uint8_t ${s}N[]={${n.states.map((r) => r[1])}}; uint32_t ${s}T; bool ${s}Run;`,
+        );
+        emit(
+          `if(!${s}Run){${s}T=now;${s}Run=true;} {uint32_t seen[3]={}; bool visited[3]={};`,
+        );
+        emit(
+          `while(now-${s}T>=${s}D[${y}]){ if(visited[${y}]){ ${s}T=now-(now-${s}T)%(${s}T-seen[${y}]); for(int j=0;j<3;j++) visited[j]=false;continue;}`,
+        );
+        emit(
+          `visited[${y}]=true;seen[${y}]=${s}T;${s}T+=${s}D[${y}];${y}=${s}N[${y}]; }}`,
+        );
+      } else if (t === "fresh") {
+        const check =
+          sources
+            .get(i)
+            .map((j) => `seen${j} && now-sample${j}<${k}`)
+            .join(" && ") || "true";
+        emit(
+          `bool stale${i}=!(${check}); ${y}=!stale${i}?!!${a}:${n.safe ?? 0};`,
+        );
+      } else if (t === "timed") {
+        g(`uint32_t ${s}T,${s}Width;bool ${s}Prev;`);
+        emit(
+          `if(${b}&&!${s}Prev){${s}T=now;${s}Width=max(0L,${a});}${s}Prev=!!${b};if(now-${s}T>=${s}Width)${s}Width=0;${y}=!!${s}Width;`,
+        );
+      } else if (t === "median") {
+        g(`long ${s}W[5]; uint8_t ${s}N,${s}I;`);
+        emit(
+          `{${s}W[${s}I]=${a}; ${s}I=(${s}I+1)%5; if(${s}N<5)++${s}N;long w[5]; for(int i=0;i<${s}N;i++){long x=${s}W[i];int j=i;while(j&&w[j-1]>x){w[j]=w[j-1];j--;}w[j]=x;} ${y}=w[${s}N/2];}`,
+        );
+      } else if (t === "ramp") {
+        g(`uint32_t ${s}T;bool ${s}On;`);
+        emit(
+          `if(!${a}){${s}On=false;${y}=0;}else{if(!${s}On){${s}T=now;${s}On=true;}if(${y}<255)${y}=now-${s}T>=${k}?255:(now-${s}T)*255UL/${k};}`,
+        );
+      } else if (t === "hold") {
+        g(`uint32_t ${s}T;`);
+        emit(`if(${a}){${s}T=now;${y}=1;}else if(now-${s}T>=${k})${y}=0;`);
+      } else if (t === "expOut") {
         emit(`${y}=!!${a}; if(${y})levelsMCP|=(1u<<${k});`);
       } else if (t === "encoder") {
         add(`pinMode(${pin},INPUT_PULLUP); pinMode(${pins[1]},INPUT_PULLUP);`);
@@ -540,7 +851,7 @@ const Graph = (() => {
           `${s}.begin(); ${s}.setWaitForConversion(false); ${s}.requestTemperatures(); ${s}T=millis();`,
         );
         emit(
-          `if(now-${s}T>=800){float v=${s}.getTempCByIndex(${k});if(v!=DEVICE_DISCONNECTED_C) ${y}=(long)v; ${s}.requestTemperatures(); ${s}T=millis();}`,
+          `if(now-${s}T>=800){float v=${s}.getTempCByIndex(${k});if(v!=DEVICE_DISCONNECTED_C){${y}=(long)v;${sampled}} ${s}.requestTemperatures(); ${s}T=millis();}`,
         );
       } else if (["lux", "ads", "hour", "expander"].includes(t)) {
         const addr =
@@ -553,19 +864,19 @@ const Graph = (() => {
         if (t === "lux") {
           add(send("0x10"));
           emit(
-            `if(now-${s}T>=200){${s}T=now; if(${read(2)}){ long h=Wire.read(); ${y}=(h*256+Wire.read())*5/6; }}`,
+            `if(now-${s}T>=200){${s}T=now; if(${read(2)}){ long h=Wire.read(); ${y}=(h*256+Wire.read())*5/6;${sampled} }}`,
           );
         } else if (t === "ads") {
           emit(
-            `if(now-${s}T>=100){${s}T=now; ${send(1, "0xc3|(" + k + "<<4)", "0x83")} delay(10); ${send(0)} if(${read(2)}){long h=Wire.read(); ${y}=max(0L,(long)(int16_t)(h*256+Wire.read()));}}`,
+            `if(now-${s}T>=100){${s}T=now; ${send(1, "0xc3|(" + k + "<<4)", "0x83")} delay(10); ${send(0)} if(${read(2)}){long h=Wire.read(); ${y}=max(0L,(long)(int16_t)(h*256+Wire.read()));${sampled}}}`,
           );
         } else if (t === "hour") {
           emit(
-            `if(now-${s}T>=1000){${s}T=now; ${send(2)} if(${read(1)}){int h=Wire.read(); if(!(h&0x40)) ${y}=(h>>4)*10+(h&15);}}`,
+            `if(now-${s}T>=1000){${s}T=now; ${send(2)} if(${read(1)}){int h=Wire.read(); if(!(h&0x40)){${y}=(h>>4)*10+(h&15);${sampled}}}}`,
           );
         } else {
           emit(
-            `{ ${send("0x12+" + k + "/8")} if(${read(1)}) ${y}=!(Wire.read()&(1<<(${k}%8))); }`,
+            `{ ${send("0x12+" + k + "/8")} if(${read(1)}) {${y}=!(Wire.read()&(1<<(${k}%8)));${sampled}} }`,
           );
         }
       } else if (t === "button") {
@@ -616,7 +927,7 @@ const Graph = (() => {
             ? "readTemperature()"
             : "readHumidity()";
         emit(
-          `if(now-${s}T>=2200){${s}T=now;float f=${s}.${sample};if(isfinite(f))${y}=max(0L,(long)f);}`,
+          `if(now-${s}T>=2200){${s}T=now;float f=${s}.${sample};if(isfinite(f)){${y}=max(0L,(long)f);${sampled}}}`,
         );
       } else if (t === "touch") {
         includes.add("Adafruit_FT6206.h");
@@ -624,7 +935,15 @@ const Graph = (() => {
         add("if(!" + s + ".begin()) while(true) delay(1000);");
         emit(y + " = " + s + ".touched();");
       } else if (t === "led") {
-        add("pinMode(" + pin + ",OUTPUT);digitalWrite(" + pin + ",LOW);");
+        add(
+          "pinMode(" +
+            pin +
+            ",OUTPUT);digitalWrite(" +
+            pin +
+            "," +
+            (n.start ? "HIGH" : "LOW") +
+            ");",
+        );
         emit("digitalWrite(" + pin + ", " + a + " ? HIGH : LOW);");
       } else if (t === "servo") {
         if (ledc) {
@@ -696,6 +1015,14 @@ const Graph = (() => {
       loop.push(
         "if(levelsMCP!=lastMCP && writeMCP(0x14,levelsMCP)) lastMCP=levelsMCP;",
       );
+    if (sourceMap) {
+      let index = includes.size + 2;
+      for (const rows of [globals, setup, loop]) {
+        for (let i = 0; i < rows.length; i++)
+          sourceMap[index++] = references.get(rows)[i];
+        index += rows === globals ? 2 : 4 + (p.reportVersion ? 1 : 0);
+      }
+    }
     return [
       "// Mango Flow 0.2 / " + boards[p.board].label,
       ...[...includes].map((s) => "#include <" + s + ">"),

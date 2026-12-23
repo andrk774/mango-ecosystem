@@ -13,6 +13,9 @@ import {
 import { courses, fmt, stick } from "./course.mjs";
 import {
   formats,
+  classes,
+  ranks,
+  qualification,
   phases,
   teams,
   canStart,
@@ -20,6 +23,9 @@ import {
   place,
 } from "./arena-rules.mjs";
 
+const classList = Object.keys(classes)
+  .map((k) => "<option>" + k + "</option>")
+  .join("");
 const arenaLocation = window.studioHost?.location ?? window.location;
 const channel = () =>
   new WebSocket(
@@ -32,17 +38,60 @@ const send = (socket, data) => {
 };
 const launchHelp = `<p>Распакуйте комплект и запустите сервер из папки с каталогом dist.</p><pre>node dist/race.cjs</pre>
 <p>Для проверки откройте http://127.0.0.1:8791/ в двух окнах. Для телефона или других компьютеров задайте в FPV_HOST локальный IPv4 компьютера перед запуском и откройте напечатанный адрес на обоих устройствах.</p>
-<p class="alert">Только для доверенной сети Wi-Fi. Соединение без шифрования.</p>`;
-const loopback = () =>
-  /^(127\.|localhost$|\[::1\]$)/.test(arenaLocation.hostname)
-    ? '<p class="alert">Это адрес одного компьютера. Для QR на другом устройстве запустите сервер с FPV_HOST, равным локальному IP компьютера.</p>'
-    : "<p>Сервер отвечает на сетевом адресе. Другому устройству нужен доступ к этой сети и порту. Проверьте доступ с него перед приглашением.</p>";
+<p class="alert">Только для доверенной сети Wi-Fi. По умолчанию HTTP. Для HTTPS задайте пути FPV_TLS_CERT и FPV_TLS_KEY и имя сервера FPV_TLS_NAME. Все клиенты должны доверять сертификату.</p>`;
 function qr(url, label) {
-  const code = qrcode(0, "M");
-  code.addData(url);
-  code.make();
-  return `${loopback()}<div class="rack">${code.createSvgTag(4, 16, null, label)}
-  <small style="overflow-wrap:anywhere">${escape(url)}</small></div>`;
+  const box = document.createElement("div");
+  box.innerHTML =
+    '<p role="status"></p><div class="rack"></div><button type="button"></button>';
+  const [status, target, retry] = box.children;
+  const en = document.documentElement.lang === "en";
+  retry.textContent = en ? "Check again" : "Проверить снова";
+  async function check() {
+    retry.disabled = true;
+    target.replaceChildren();
+    status.textContent = en ? "Checking address…" : "Проверяю адрес…";
+    let state = "error";
+    try {
+      const response = await fetch(
+        new URL("/invite-check.json", arenaLocation.origin),
+        {
+          cache: "no-store",
+          signal: AbortSignal.timeout(3500),
+        },
+      );
+      if (response.ok) state = (await response.json()).status;
+    } catch {}
+    if (!box.isConnected) return;
+    retry.disabled = false;
+    const loopback =
+      state === "loopback" ||
+      /^(127\.|localhost$|\[::1\]$)/.test(arenaLocation.hostname);
+    const confirmed = !loopback && state === "peer";
+    status.className = confirmed ? "" : "alert";
+    status.textContent = loopback
+      ? en
+        ? "Local only. Use FPV_HOST with your LAN IP for a phone."
+        : "Только этот компьютер. Для телефона укажите IP локальной сети в FPV_HOST."
+      : confirmed
+        ? en
+          ? "An external client is connected. Other devices may differ."
+          : "Есть подключение с другого IP. Доступ с вашего телефона может отличаться."
+        : en
+          ? "Access from another device is unconfirmed. Join a room on that device and check again."
+          : "Доступ с другого устройства не подтверждён. Войдите на нём в комнату и повторите проверку.";
+    if (state === "error" && !loopback) return;
+    const code = qrcode(0, "M");
+    code.addData(url);
+    code.make();
+    target.innerHTML =
+      code.createSvgTag(4, 16, null, label) +
+      "<small style='overflow-wrap:anywhere'>" +
+      escape(url) +
+      "</small>";
+  }
+  retry.onclick = check;
+  document.querySelector("#inviteCheck").replaceWith(box);
+  check();
 }
 
 let receiver,
@@ -92,7 +141,8 @@ export function phonePanel() {
     if (m.type === "pair") {
       $("#pair").innerHTML =
         `<h3>Код · <b id="pairCode">${m.code}</b></h3>` +
-        qr(arenaLocation.origin + "/pad#" + m.code, "Подключить пульт");
+        '<div id="inviteCheck"></div>';
+      qr(arenaLocation.origin + "/pad#" + m.code, "Подключить пульт");
     } else if (m.type === "paired") {
       paired = true;
       phonePanel();
@@ -132,10 +182,10 @@ async function boards(back) {
     "Лидеры сервера",
     `
     ${saved ? "" : '<p class="alert">Не удалось записать файл. Результаты хранятся в памяти до перезапуска.</p>'}
-    <label>Сезон<select id="season"><option value="-1">${escape(data.season)} · сейчас</option>${(data.archive || []).map((v, i) => `<option value="${i}">${escape(v.season)}</option>`).join("")}</select></label>
+    <label>Класс<select id="ratingClass">${classList}</select></label><label>Сезон<select id="season"><option value="-1">${escape(data.season)} · сейчас</option>${(data.archive || []).map((v, i) => `<option value="${i}">${escape(v.season)}</option>`).join("")}</select></label>
     <label>Таблица<select id="board"><option value="-1">Рейтинг пилотов</option>${courses.map((c, i) => `<option value="${i}">${escape(c.name)}</option>`).join("")}</select></label>
     <div id="ranking"></div>
-    <details class="study"><summary>Турнирная сетка</summary>${(data.tournaments || []).map((b) => `<h3>${escape(b.course)} · ${new Date(b.date).toLocaleDateString("ru")}</h3>${["qualification", "final"].map((phase) => `<b>${phases[phase]}</b><p>${b[phase]?.map((v, i) => `${i + 1}. ${escape(v.name)} · ${v.end === "finish" ? fmt(v.time) : escape(v.end)}`).join("<br>") || "Ожидание результатов"}</p>`).join("")}`).join("") || "Нет турниров"}</details><div class="rack"><button id="back">Вернуться в лобби</button></div>`,
+    <details class="study"><summary>Турнирная сетка</summary>${(data.tournaments || []).map((b) => `<h3>${escape(b.category || "Scout")} · ${escape(b.course)} · ${new Date(b.date).toLocaleDateString("ru")}</h3>${["qualification", "final"].map((phase) => `<b>${phases[phase]}</b><p>${b[phase]?.map((v, i) => `${v.place ?? i + 1}. ${escape(v.name)} · ${v.end === "finish" ? fmt(v.time) : escape(v.end)}`).join("<br>") || "Ожидание результатов"}</p>`).join("")}`).join("") || "Нет турниров"}</details><div class="rack"><button id="back">Вернуться в лобби</button></div>`,
     null,
     back,
   );
@@ -143,24 +193,32 @@ async function boards(back) {
   const draw = () => {
     const track = +$("#board").value,
       rating = track < 0;
-    const ranked = data.archive?.[+$("#season").value]?.pilots ?? pilots;
+    const ranked = (
+      data.archive?.[+$("#season").value]?.pilots ?? pilots
+    ).filter((p) => (p.category || "Scout") === $("#ratingClass").value);
     const list = rating
       ? ranked
       : ranked
           .filter((p) => p.best[track] != null)
           .sort((a, b) => a.best[track] - b.best[track]);
+    const positions = rating
+      ? list.map((p, i) => i + 1)
+      : ranks(list.map((p) => ({ time: p.best[track], end: "finish" })));
     $("#ranking").innerHTML =
       (rating
         ? "<p>За первые три места начисляем 5, 3 и 2 очка, за остальные финиши — по 1. Сход приносит 0 очков. Очки суммируются по имени пилота.</p>"
-        : "<p>Личные рекорды в гонках, квалификации и финале. Все летят на Scout в штиль.</p>") +
+        : "<p>Личные рекорды в гонках, квалификации и финале. Штиль. При разнице меньше 1/120 с место общее.</p>") +
       (list
         .map(
           (p, i) =>
-            `<div class="row line"><span><b>${i + 1}. ${escape(p.name)}</b>${rating ? `<br><small>Побед ${p.wins} · Финишей ${p.finishes} / ${p.starts}</small>` : ""}</span><b>${rating ? p.points + " очк." : fmt(p.best[track])}</b></div>`,
+            `<div class="row line"><span><b>${positions[i]}. ${escape(p.name)}</b>${rating ? `<br><small>Побед ${p.wins} · Финишей ${p.finishes} / ${p.starts}</small>` : ""}</span><b>${rating ? p.points + " очк." : fmt(p.best[track])}</b></div>`,
         )
         .join("") || "<p>Пока нет результатов.</p>");
   };
-  $("#season").onchange = $("#board").onchange = draw;
+  $("#ratingClass").onchange =
+    $("#season").onchange =
+    $("#board").onchange =
+      draw;
   draw();
 }
 
@@ -171,7 +229,7 @@ const formatTips = {
   squads:
     "4 или 6 пилотов. Сумма двух лучших времён в каждой команде. Составы чередуются по порядку входа.",
   relay:
-    "4 или 6 пилотов. Две команды по порядку входа через одного. Один дрон на команду, передача управления на воротах.",
+    "4 или 6 пилотов. Две команды по порядку входа через одного. На границе этапа следующий пилот получает свежую модель в точке передачи. Нужно не меньше ворот, чем пилотов в команде.",
 };
 const resumeKey = window.studioHost?.sessionKey ?? "mango.race.resume";
 function storedSession() {
@@ -244,6 +302,7 @@ export function online(hooks) {
       <button id="phone">${icon("Joystick")}Телефон как пульт${paired ? " ✓" : ""}</button></div>
       ${saved ? `<button class="choice" id="resumeRoom">Вернуться в комнату ${saved.code}</button>` : ""}
       <label>Имя пилота<input id="nick" maxlength="16" value="${escape(read("nick", "Пилот"))}"></label>
+      <label>Класс дрона<select id="raceClass">${classList}</select></label>
       <label>Пароль комнаты<input id="password" type="password" maxlength="32" autocomplete="off" placeholder="Без пароля"></label>
       <small>Только для доверенной сети. Не используйте личные пароли.</small>
       <div class="rack"><input placeholder="Код комнаты" aria-label="Код комнаты" id="code" maxlength="6" size="10" value="${invite}">
@@ -256,12 +315,37 @@ export function online(hooks) {
       <p id="formatTip">${formatTips.race}</p>
       <button id="create" class="orange">Создать комнату</button></div>
       <div class="row line"><b>Комнаты сервера</b><button id="refresh">Обновить</button></div>
-      <div id="rooms" aria-live="polite"></div>`,
+      <div id="rooms" aria-live="polite"></div>
+      <details class="study"><summary>Расписание квалификации</summary>
+      <label>Имена через запятую<input id="heatNames" value="Аня, Борис, Вера, Глеб, Дина, Егор, Женя"></label>
+      <label>Стартовых мест<input id="seats" type="number" min="2" max="6" value="3"></label>
+      <button id="heats">Распределить</button><p id="schedule" style="white-space:pre-line"></p></details>
+      <details class="study"><summary>Протоколы судьи на устройстве</summary><div id="verdicts"></div></details>`,
       null,
       exit,
     );
     $("#format").onchange = (e) =>
       ($("#formatTip").textContent = formatTips[e.target.value]);
+    $("#heats").onclick = () => {
+      try {
+        const list = qualification(
+          $("#heatNames")
+            .value.split(",")
+            .map((s) => s.trim()),
+          +$("#seats").value,
+        );
+        $("#schedule").textContent = list
+          .map((heat, i) => "Заезд " + (i + 1) + " · " + heat.join(" / "))
+          .join("\n");
+      } catch (e) {
+        $("#schedule").textContent = e.message;
+      }
+    };
+    $("#verdicts").textContent =
+      reviews()
+        .map((entry) => entry.description)
+        .join("\n") || "Нет решений";
+    $("#verdicts").style.whiteSpace = "pre-line";
     $("#scores").onclick = () => boards(menu);
     $("#phone").onclick = phonePanel;
     if (saved)
@@ -285,6 +369,7 @@ export function online(hooks) {
           name,
           code,
           sync: true,
+          category: $("#raceClass").value,
           track: $("#course").value.startsWith("shared-")
             ? $("#course").value.slice(7)
             : +$("#course").value,
@@ -333,7 +418,7 @@ export function online(hooks) {
             (
               r,
             ) => `<button class="choice" data-code="${r.code}"><span>${r.code}</span>
-        <span>${formats[r.format]} · ${escape(r.courseName ?? courses[r.track]?.name)}
+        <span>${r.category || "Scout"} · ${formats[r.format]} · ${escape(r.courseName ?? courses[r.track]?.name)}
         <small>${r.phase ? phases[r.phase] + " идёт" : "Ожидание"} · ${r.pilots} / 6 · Зрителей ${r.viewers}${r.locked ? " · Пароль" : ""}</small></span></button>`,
           )
           .join("") || "<p>Пока нет комнат. Создайте первую.</p>";
@@ -342,6 +427,7 @@ export function online(hooks) {
           (el.onclick = () => {
             const r = rooms[i];
             $("#code").value = r.code;
+            $("#raceClass").value = r.category || "Scout";
             const target = r.locked
               ? $("#password")
               : r.phase || r.pilots >= 6
@@ -357,6 +443,7 @@ export function online(hooks) {
   }
   function lobby(m) {
     id = m.you;
+    room.category = m.category || "Scout";
     track = m.track;
     course = m.course || courses[track];
     credentials = { code: m.code, token: m.token };
@@ -368,11 +455,13 @@ export function online(hooks) {
       size = m.players.length / 2,
       gates = course.points.length;
     const ready =
-      canStart(m.format, m.players.length) && m.players.every((p) => !p.away);
+      (!relay || gates >= size) &&
+      canStart(m.format, m.players.length) &&
+      m.players.every((p) => !p.away);
     panel(
       "Комната " + m.code,
       `
-      <p>${formats[m.format]} · ${escape(course.name)}${m.locked ? " · По паролю" : ""}<br>Scout · Помощь · Штиль</p>
+      <p>${formats[m.format]} · ${escape(course.name)}${m.locked ? " · По паролю" : ""}<br>${room.category} · Помощь · Штиль</p>
       <small>${formatTips[m.format]}</small>
       <div class="tiny">Пилоты ${m.players.length} / 6 · Зрители ${m.viewers}</div>
       ${m.players
@@ -386,10 +475,11 @@ export function online(hooks) {
         })
         .join("")}
       ${id === m.owner ? `<button id="go" class="orange" ${ready ? "" : "disabled"}>Общий старт</button>` : `<p>${m.viewer ? "Вы зритель. " : ""}Ждём старта ведущего</p>`}
-      <h3>Пригласить по QR-коду</h3>${qr(arenaLocation.origin + "/#race=" + m.code, "Приглашение в гонку")}`,
+      <h3>Пригласить по QR-коду</h3><div id="inviteCheck"></div>`,
       null,
       exit,
     );
+    qr(arenaLocation.origin + "/#race=" + m.code, "Приглашение в гонку");
     if ($("#go")) $("#go").onclick = () => send(socket, { type: "start" });
   }
   function launch(m) {
@@ -503,11 +593,11 @@ export function online(hooks) {
               new Date(p.last).toLocaleTimeString("ru")),
       )
       .join("\n");
+    const positions = ranks(order);
     $("#projectList").textContent = order
       .map(
         (p, i) =>
-          i +
-          1 +
+          positions[i] +
           ". " +
           p.name +
           "  " +
@@ -595,4 +685,69 @@ export function online(hooks) {
     };
   }
   menu();
+}
+function reviews() {
+  const saved = read("reviews07", []);
+  return Array.isArray(saved)
+    ? saved.filter((x) => typeof x?.description === "string").slice(0, 100)
+    : [];
+}
+export function judge(players, summary, back) {
+  panel(
+    "Разбор результата",
+    '<p>Решения сохраняются в местном журнале судьи. Серверный рейтинг остаётся прежним.</p><label>Исходный результат<select id="disputed">' +
+      players
+        .map(
+          (p, i) =>
+            '<option value="' +
+            i +
+            '">' +
+            escape(p.name) +
+            " · " +
+            fmt(p.time) +
+            " · " +
+            escape(p.end) +
+            "</option>",
+        )
+        .join("") +
+      '</select></label><label>Момент, с<input id="incident" type="number" value="0" min="0" step="0.01"></label><label>Решение<select id="ruling"><option>На рассмотрении</option><option>Подтверждено</option><option>Назначен повтор</option><option>Отклонено</option></select></label><label>Пояснение<input id="reason" maxlength="180"></label><button id="addDecision">Приложить решение</button><p id="history" style="white-space:pre-line"></p><button id="back">Вернуться</button>',
+    null,
+    back,
+  );
+  $("#back").onclick = back;
+  const update = () =>
+    ($("#history").textContent = reviews()
+      .filter((e) => e.event === summary.event)
+      .map((e) => e.description)
+      .join("\n"));
+  update();
+  $("#addDecision").onclick = () => {
+    const p = players[+$("#disputed").value],
+      t = $("#incident").valueAsNumber,
+      text = $("#reason").value.trim();
+    if (!(t >= 0 && t <= p.time) || !text)
+      return ($("#history").textContent =
+        "Укажите момент в пределах заезда и пояснение.");
+    const description =
+      summary.course.name +
+      " · " +
+      p.name +
+      " · " +
+      fmt(p.time) +
+      " · " +
+      p.end +
+      " → " +
+      fmt(t) +
+      " · " +
+      $("#ruling").value +
+      " · " +
+      text;
+    if (
+      write(
+        "reviews07",
+        [{ event: summary.event, description }, ...reviews()].slice(0, 100),
+      )
+    )
+      update();
+  };
 }

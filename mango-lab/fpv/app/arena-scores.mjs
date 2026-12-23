@@ -1,8 +1,9 @@
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { randomBytes } from "node:crypto";
-import { validName } from "./arena-rules.mjs";
+import { validName, ranks, classes } from "./arena-rules.mjs";
 
-const key = (name) => name.normalize().toLowerCase();
+const key = (name, category = "Scout") =>
+  category + "/" + name.normalize().toLowerCase();
 const rank = (a, b) =>
   b.points - a.points ||
   b.wins - a.wins ||
@@ -33,7 +34,9 @@ export function scoreboard(
         p.best.some((t) => t != null && !(Number.isFinite(t) && t > 0))
       )
         throw Error("Invalid pilot record");
-      byName.set(key(p.name), p);
+      if (p.category != null && !Object.hasOwn(classes, p.category))
+        throw Error("Invalid class");
+      byName.set(key(p.name, p.category), p);
     }
     if (typeof data.season === "string" && season !== data.season) {
       archive.unshift({
@@ -57,16 +60,18 @@ export function scoreboard(
         pilots: [...byName.values()].sort(rank),
       };
     },
-    record(track, ranked, relay, bracket) {
+    record(track, ranked, relay, bracket, category = "Scout") {
+      const places = ranks(ranked);
       if (bracket) {
         const { event, phase, course } = bracket;
         let entry = tournaments.find((b) => b.event === event);
         if (!entry) {
-          entry = { event, course, date: Date.now() };
+          entry = { event, course, category, date: Date.now() };
           tournaments.unshift(entry);
           tournaments.splice(64);
         }
-        entry[phase] = ranked.map(({ name, time, end }) => ({
+        entry[phase] = ranked.map(({ name, time, end }, i) => ({
+          place: places[i],
           name,
           time,
           end,
@@ -76,9 +81,10 @@ export function scoreboard(
       // one competitive start per member but never as a solo track record.
       for (const [i, result] of ranked.entries()) {
         for (const name of result.names) {
-          const id = key(name);
+          const id = key(name, category);
           const pilot = byName.get(id) || {
             name,
+            category,
             points: 0,
             starts: 0,
             finishes: 0,
@@ -89,8 +95,8 @@ export function scoreboard(
           pilot.starts++;
           if (result.end !== "finish") continue;
           pilot.finishes++;
-          if (i === 0) pilot.wins++;
-          pilot.points += [5, 3, 2][i] ?? 1;
+          if (places[i] === 1) pilot.wins++;
+          pilot.points += [5, 3, 2][places[i] - 1] ?? 1;
           if (!relay && Number.isInteger(track))
             pilot.best[track] = Math.min(
               pilot.best[track] ?? Infinity,

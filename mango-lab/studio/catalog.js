@@ -157,6 +157,14 @@ const Catalog = (() => {
  <label>${tr("Заметки и инструкция", "Notes and instructions")}<textarea id="docMemo" rows="6" maxlength="8000">${esc(info.memo ?? "")}</textarea></label>
  ${button("saveMeta", tr("Сохранить", "Save"), "primary")}</div>`,
     );
+    const fields = all("#modal .vForm input,#modal .vForm textarea");
+    const saved = fields.map((el) => el.value);
+    for (const el of fields)
+      el.oninput = () => {
+        qs("#saveMeta").dataset.unsaved = String(
+          fields.some((f, i) => f.value !== saved[i]),
+        );
+      };
     bind("#saveMeta", () => {
       const m = meta(),
         name = qs("#docName")?.value?.trim();
@@ -180,7 +188,7 @@ const Catalog = (() => {
         memo: qs("#docMemo").value,
         at: Date.now(),
       };
-      save("catalog", m);
+      if (!save("catalog", m)) return;
       dismiss();
       refresh();
     });
@@ -485,5 +493,16 @@ const Catalog = (() => {
     }
     if (changed) save("catalog", data);
   }
-  return { savedBuild, id, enter, matches, trash, patch, state, stamp };
+  return {
+    entries,
+    open,
+    savedBuild,
+    id,
+    enter,
+    matches,
+    trash,
+    patch,
+    state,
+    stamp,
+  };
 })();

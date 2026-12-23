@@ -58,7 +58,10 @@ let locale = read("locale", "ru"),
 if (typeof profile !== "string" || !profile) profile = "Studio";
 const tr = (ru, en) => (locale === "en" ? en : ru);
 const localKey = (n) => "space/" + encodeURIComponent(profile) + "/" + n;
-const get = (n, init) => read(localKey(n), init),
+const get = (n, init) =>
+    n === "journal06"
+      ? Recovery07.expand(read(localKey(n), init))
+      : read(localKey(n), init),
   save = (n, x) => Vault.save(n, x);
 // Partial drawings may have disconnected inputs. Use the structural validator
 // so these remain editable while a malformed entry cannot break the gallery.
@@ -76,6 +79,12 @@ function projectList(key) {
     ? values.map(readFlowProject).filter(Boolean)
     : [];
 }
+// Scope bilingual labels to fixed commands. User projects and translated
+// data strings must stay byte-for-byte unchanged.
+const instruction07 = (ru, en) =>
+  studioShell && get("prefs07", {}).dual && ru !== en
+    ? ru + " / " + en
+    : tr(ru, en);
 const cmd = (id, ic, label = "", title = label, cls = "") =>
   `<button type="button" id="${id}" class="${cls}" title="${esc(title)}" aria-label="${esc(title)}">${sym(ic)}${esc(label)}</button>`;
 const bind = (sel, fn) => {
@@ -359,21 +368,36 @@ function renderGraph(action) {
         "Соедините выход блока со входом следующего. Проверьте схему в симуляторе.",
         "Select an output, then an input. Test the circuit in simulation.",
       ),
-      cmd("gallery", "Folder", tr("Проекты", "Projects")) +
-        cmd("import", "FileUp", "", tr("Открыть JSON", "Open JSON")) +
+      cmd("gallery", "Folder", instruction07("Проекты", "Projects")) +
+        cmd(
+          "lampLesson",
+          "Lightbulb",
+          instruction07("Виртуальная лампа", "Virtual lamp"),
+        ) +
+        cmd(
+          "measureFlow",
+          "Activity",
+          instruction07("Измерения", "Measurements"),
+        ) +
+        cmd(
+          "import",
+          "FileUp",
+          "",
+          instruction07("Открыть JSON", "Open JSON"),
+        ) +
         cmd("export", "Download", "JSON") +
-        cmd("assist", "Sparkles", tr("Помощник", "Assistant")) +
+        cmd("assist", "Sparkles", instruction07("Помощник", "Assistant")) +
         cmd(
           "addBlock",
           "Plus",
-          tr("Добавить блок", "Add block"),
+          instruction07("Добавить блок", "Add block"),
           "Add block",
           "accent",
         ),
     ) +
-    `<div class="bench"><div class="rail"><input id="projectName" maxlength="48" aria-label="Project" value="${esc(name)}">${cmd("pinProject", "Folder", "", tr("Сохранить копию в проектах", "Save a copy"))}${button("toolsFlow", tr("Правка ▾", "Tools ▾"))}${button("testFlow", tr("Тест", "Test"))}<span class="spacer"></span>${cmd("undo", "Undo2", "", tr("Отменить", "Undo"))}${cmd("redo", "Redo2", "", tr("Вернуть", "Redo"))}<div class="seg">${[
-      ["canvas", "Workflow", tr("Блоки", "Blocks")],
-      ["pins", "Cable", tr("Схема", "Wiring")],
+    `<div class="bench"><div class="rail"><input id="projectName" maxlength="48" aria-label="Project" value="${esc(name)}">${cmd("pinProject", "Folder", "", instruction07("Сохранить копию в проектах", "Save a copy"))}${button("toolsFlow", instruction07("Правка ▾", "Tools ▾"))}${button("testFlow", instruction07("Тест", "Test"))}${button("wireTable", instruction07("Связи", "Wires"))}<span class="spacer"></span>${cmd("undo", "Undo2", "", instruction07("Отменить", "Undo"))}${cmd("redo", "Redo2", "", instruction07("Вернуть", "Redo"))}<div class="seg">${[
+      ["canvas", "Workflow", instruction07("Блоки", "Blocks")],
+      ["pins", "Cable", instruction07("Схема", "Wiring")],
       ["source", "FileCode2", "C++"],
       ["usb", "Usb", "USB"],
     ]
@@ -382,6 +406,8 @@ function renderGraph(action) {
         "",
       )}</div></div><div class="desk"><div id="viewport"></div><div id="inspect"></div></div>
  <div class="rail"><strong id="status"></strong><span class="spacer"></span><small id="counts"></small>${cmd("readme", "Download", "MD")}${cmd("exportCpp", "FileCode2", ".ino", "Arduino", "primary")}</div></div>`;
+  let cycle = [],
+    sheet = 0;
   const persist = () => save("draft", { name, p });
   const find = (id) => p.nodes.find((n) => n.id === id);
   function leaveSource() {
@@ -394,6 +420,7 @@ function renderGraph(action) {
       return;
     }
     const old = structuredClone(p);
+    cycle = [];
     try {
       change();
       Graph.validate(p, false);
@@ -426,6 +453,77 @@ function renderGraph(action) {
   bind("#undo", () => step(prev, next));
   bind("#redo", () => step(next, prev));
   bind("#gallery", gallery);
+  bind("#lampLesson", lampLesson);
+  bind("#measureFlow", () => measurementLab(p));
+  function connect(a, b, k) {
+    try {
+      Graph.connect({ ...p }, a, b, k);
+      commit(() => Graph.connect(p, a, b, k));
+    } catch (e) {
+      if (e.convert) {
+        const [from, to, slot] = e.convert;
+        popup(
+          tr("Единицы сигнала", "Signal units"),
+          `<section class="eng"><p>${esc(e.message)}</p>${button("convertSignal", tr("Вставить преобразование", "Insert converter"), "primary")}</section>`,
+        );
+        bind("#convertSignal", () => {
+          dismiss();
+          commit(() => {
+            // An upstream connection can reveal the mismatch through pass/median.
+            p.edges = p.edges.filter(
+              (edge) => !(edge[1] === to && edge[2] === slot),
+            );
+            if (b !== to || k !== slot) Graph.connect(p, a, b, k);
+            const converter = Graph.node(
+              p,
+              "milliseconds",
+              find(to).x,
+              find(to).y + 174,
+            );
+            Graph.connect(p, from, converter.id, 0);
+            Graph.connect(p, converter.id, to, slot);
+            selected = converter.id;
+            picked.clear();
+          });
+          fit(true);
+        });
+      } else if (e.cycle) {
+        cycle = e.cycle;
+        sheet = 0;
+        folded.clear();
+        view = "canvas";
+        drawBench();
+        popup(
+          tr("Цикл вычисления", "Computation cycle"),
+          `<p>${esc(e.message)}</p><p>${tr("Последний провод отклонён.", "Last wire rejected.")}</p><div class="wrap">${cycle
+            .slice(0, -1)
+            .map(
+              (id) =>
+                `<button data-cycle="${id}">#${id} ${blockName(find(id).type)}</button>`,
+            )
+            .join("")}</div>`,
+        );
+        for (const el of all("[data-cycle]"))
+          el.onclick = () => {
+            dismiss();
+            focusNode(+el.dataset.cycle);
+          };
+      } else toast(e.message);
+    }
+  }
+  bind("#wireTable", () => {
+    if (!leaveSource()) return;
+    if (view === "source") {
+      view = "canvas";
+      drawBench();
+    }
+    showFlowConnections(
+      p,
+      connect,
+      (i) => commit(() => p.edges.splice(i, 1)),
+      focusNode,
+    );
+  });
   qs("#projectName").oninput = (e) => {
     name = e.target.value;
     persist();
@@ -463,6 +561,7 @@ function renderGraph(action) {
     picked.size ? picked : new Set(selected ? [selected] : []);
   const folded = new Set();
   function focusNode(id) {
+    if (sheet) sheet = find(id)?.sheet ?? 1;
     folded.delete(find(id)?.group);
     selected = id;
     picked.clear();
@@ -477,6 +576,7 @@ function renderGraph(action) {
       qs('[data-id="' + id + '"]').focus({ preventScroll: true });
     }
   }
+  qs("#viewport").focusNode07 = focusNode;
   let projector;
   function refreshProjector() {
     if (!projector || projector.closed) return;
@@ -504,6 +604,8 @@ function renderGraph(action) {
     popup(
       tr("Инструменты Flow", "Flow tools"),
       `<div class="eng">
+    <div class="wrap">${button("nodeLibrary", tr("Шаблоны блоков", "Block templates"))}<label>${tr("Масштаб подписей", "Label size")}<select id="labelZoom">${[100, 125, 150, 175].map((v) => `<option value="${v}" ${v === (engineeringData().labelZoom ?? 100) ? "selected" : ""}>${v}%</option>`).join("")}</select></label>
+    <label>${tr("Лист", "Sheet")}<select id="sheetView"><option value="0">${tr("Все", "All")}</option>${[...new Set(p.nodes.map((n) => n.sheet ?? 1))].map((i) => `<option value="${i}" ${i === sheet ? "selected" : ""}>${i}</option>`).join("")}</select></label></div>
     <p>${tr("Shift и рамка или выбор по номерам. Стрелки сдвигают блоки. Отключение действует только в симуляторе.", "Shift and drag a box or select IDs. Arrow keys move blocks. Muting applies to simulation only.")}</p>
     <div class="wrap">${p.nodes.map((n) => `<label><input type="checkbox" data-pick="${n.id}" ${selectedIds().has(n.id) ? "checked" : ""}>#${n.id} ${blockName(n.type)}</label>`).join("")}</div>
     <div class="wrap">${button("groupMove", tr("Выделить", "Select"))}${button("boxPick", tr("Рамка", "Box select"))}${button("copyPart", tr("Копировать", "Copy"))}${clip ? button("pastePart", tr("Вставить", "Paste")) : ""}${button("alignFlow", tr("Выровнять", "Align"))}${button("svgFlow", "SVG")}
@@ -527,6 +629,23 @@ function renderGraph(action) {
     <h3>${tr("Свободные входы, выходы и конфликты", "Open ports and conflicts")}</h3><div class="wrap">${issues.map(([id, msg]) => '<button data-jump="' + id + '">#' + id + " · " + esc(msg) + "</button>").join("") || "—"}</div>
     ${muted.size ? "⏸ #" + [...muted].join(", #") : ""}</div>`,
     );
+    bind("#nodeLibrary", () => nodeLibrary(find(selected), p, commit, fit));
+    qs("#labelZoom").onchange = (e) => {
+      saveEngineering({ labelZoom: +e.target.value });
+      qs("#world")?.style.setProperty("--flow-label", +e.target.value / 100);
+    };
+    qs("#sheetView").onchange = (e) => {
+      sheet = +e.target.value;
+      folded.clear();
+      dismiss();
+      const n = p.nodes.find((n) => (n.sheet ?? 1) === sheet);
+      if (n) focusNode(n.id);
+      else {
+        view = "canvas";
+        drawBench();
+        fit(true);
+      }
+    };
     function select() {
       picked = new Set(all("[data-pick]:checked").map((x) => +x.dataset.pick));
       selected = [...picked][0];
@@ -664,7 +783,8 @@ function renderGraph(action) {
               ids = {};
             for (const a of source.nodes) {
               const n = Graph.node(p, a.type, a.x, y + a.y - source.nodes[0].y);
-              n.value = a.value;
+              Engineering.copyParams(n, a);
+              if (sheet) n.sheet = sheet;
               if (a.note) n.note = a.note;
               if (a.group) n.group = a.group;
               ids[a.id] = n.id;
@@ -772,6 +892,23 @@ function renderGraph(action) {
         }
       : p;
     qs("#wires").innerHTML = E.signals(drawn, true);
+    if (sheet)
+      for (const n of p.nodes)
+        qs(`#world .brick[data-id="${n.id}"]`).hidden =
+          (n.sheet ?? 1) !== sheet;
+    for (const el of all("#wires [data-wire]")) {
+      const [a, b] = p.edges[+el.dataset.wire];
+      if (sheet && [a, b].some((id) => (find(id).sheet ?? 1) !== sheet)) {
+        el.style.display =
+          el.nextElementSibling.style.display =
+          el.nextElementSibling.nextElementSibling.style.display =
+            "none";
+      }
+      el.classList.toggle(
+        "cycleWire",
+        cycle.some((x, i) => x === a && cycle[i + 1] === b),
+      );
+    }
     if (!folded.size) return bindWires();
     all("#world .foldedPart").forEach((el) => el.remove());
     for (const [key, n] of representatives) {
@@ -827,6 +964,9 @@ function renderGraph(action) {
       .join(
         "",
       )}</div></div><div class="floating">${cmd("minus", "ZoomOut", "", "−")}<small id="scale"></small>${cmd("plus", "ZoomIn", "", "+")}${cmd("fit", "Scan", "", tr("Вписать", "Fit"))}</div><div class="hintline"></div><svg id="flowMap" role="img" aria-label="Map"></svg><i id="framePick" hidden></i>`;
+    const labelZoom = engineeringData().labelZoom;
+    if ([100, 125, 150, 175].includes(labelZoom))
+      qs("#world").style.setProperty("--flow-label", labelZoom / 100);
     links();
     move();
     bind("#fit", () => fit(true));
@@ -888,10 +1028,7 @@ function renderGraph(action) {
     all("[data-in]").forEach(
       (b) =>
         (b.onclick = () => {
-          if (wire !== null)
-            commit(() =>
-              Graph.connect(p, wire, +b.dataset.in, +b.dataset.slot),
-            );
+          if (wire !== null) connect(wire, +b.dataset.in, +b.dataset.slot);
           else
             toast(
               tr("Сначала выберите выход справа", "Select an output first"),
@@ -1021,17 +1158,38 @@ function renderGraph(action) {
         !!wire && (!b.dataset.out || +b.dataset.out === wire),
       ),
     );
-    qs(".hintline").textContent = marquee
-      ? tr("Протяните рамку", "Drag selection box")
-      : muted.size && !wire
-        ? tr("Отключено в симуляции · #", "Simulation muted · #") +
-          [...muted].join(", #")
-        : wire
-          ? "#" + wire + " → " + tr("выберите вход", "choose input")
-          : tr(
-              "Перетаскивайте блоки · Нажмите на связь для удаления",
-              "Drag blocks or canvas · Click wire to remove",
-            );
+    for (const el of all(".socket.in")) {
+      let problem = "";
+      const id = +el.dataset.in,
+        k = +el.dataset.slot;
+      if (wire)
+        try {
+          Graph.connect({ ...p }, wire, id, k);
+        } catch (e) {
+          problem = e.message;
+        }
+      el.classList.toggle("incompatible", !!problem);
+      el.title =
+        problem ||
+        "IN #" +
+          id +
+          " / " +
+          (k + 1) +
+          (find(id).type === "timed" && !k ? " · ms" : "");
+    }
+    qs(".hintline").textContent = sheet
+      ? tr("Лист ", "Sheet ") + sheet
+      : marquee
+        ? tr("Протяните рамку", "Drag selection box")
+        : muted.size && !wire
+          ? tr("Отключено в симуляции · #", "Simulation muted · #") +
+            [...muted].join(", #")
+          : wire
+            ? "#" + wire + " → " + tr("выберите вход", "choose input")
+            : tr(
+                "Перетаскивайте блоки · Нажмите на связь для удаления",
+                "Drag blocks or canvas · Click wire to remove",
+              );
   }
 
   const heldInputs = new Map();
@@ -1096,13 +1254,42 @@ function renderGraph(action) {
    ${
      n
        ? `<div class="wrap"><strong>#${n.id} · ${blockName(n.type)}</strong>${cmd("remove", "Trash2", "", tr("Удалить блок", "Remove block"))}</div>
-   ${n.pins.map((v, i) => `<label>${n.type === "motor" ? ["STEP", "DIR"][i] : n.type === "tft" ? ["CS", "DC", "RST"][i] : "GPIO"}${choices("Pin" + i, Object.fromEntries(Graph.options(b, n.type).map((k) => [k, k])), v)}</label>`).join("")}
+   ${n.pins.map((v, i) => `<label>${n.type === "motor" ? ["STEP", "DIR"][i] : n.type === "tft" ? ["CS", "DC", "RST"][i] : "GPIO"}${choices("Pin" + i, Object.fromEntries([...new Set([v, ...Graph.options(b, n.type)])].map((k) => [k, Graph.options(b, n.type).includes(k) ? pinName(p.board, k) : "⚠ " + k + " · " + tr("замените", "replace")])), v)}</label>`).join("")}
    ${d[4] ? `<label>${d[4]} · ${d[5]}–${d[6]}<input type="number" min="${d[5]}" max="${d[6]}" value="${n.value}" id="param"></label>` : ""}<p>${spec(n, p)}</p>`
        : tr("Выберите блок", "Select a block")
    }
    ${n ? `<label>${tr("Заметка", "Note")}<input maxlength="120" id="nodeNote" value="${esc(n.note || "")}"></label>${["threshold", "not", "both", "either", "pass"].includes(n.type) ? button("truth", tr("Таблица CSV", "Truth CSV")) : ""}` : ""}
+   ${n && studioShell ? Studio07.nodeLinks(n.note || "") : ""}
+   ${n ? flowNodeFields(n, p) : ""}
+   ${n && studioShell && ["analog", "ads", "pwm", "ramp", "debug"].includes(n.type) ? Studio07.glossary() : ""}
    <div class="cap">${sym("Activity")} ${tr("Симуляция", "Simulation")}</div>
+   ${p.nodes
+     .filter((a) => E.limits(p, a))
+     .map(
+       (a) =>
+         `<label><input type="checkbox" data-drop="${a.id}" ${mem[a.id]?.fault ? "checked" : ""}> ${tr("Нет ответа", "No response")} #${a.id}</label>`,
+     )
+     .join("")}
    ${p.nodes.map((a) => (["button", "touch", "expander"].includes(a.type) ? `<button class="trial" data-test="${a.id}">${sym("Play")} #${a.id} · ${tr("Нажать", "Press")}</button>` : E.limits(p, a) && a.type !== "hour" ? `<label>#${a.id} · ${blockName(a.type)} <input type="range" data-level="${a.id}" min="${E.limits(p, a)[0]}" max="${E.limits(p, a)[1]}" value="${mem[a.id]?.level ?? mem[a.id]?.y ?? 0}"></label>` : "")).join("")}<p id="readings"></p>`;
+    if (n) wireNodeFields(n, p, commit, focusNode, fit);
+    if (studioShell)
+      for (const jump of all("[data-ref07]", side))
+        jump.onclick = () => {
+          const id = +jump.dataset.ref07;
+          if (!find(id))
+            return toast(
+              tr(
+                "Блок удалён или отсутствует в этой схеме · #",
+                "Block missing from this circuit · #",
+              ) + id,
+            );
+          if (leaveSource()) focusNode(id);
+        };
+    for (const el of all("[data-drop]"))
+      el.onchange = () => {
+        (mem[el.dataset.drop] ??= {}).fault = el.checked;
+        tick();
+      };
     if (n)
       qs("#nodeNote").onchange = (e) =>
         commit(() => {
@@ -1189,7 +1376,7 @@ function renderGraph(action) {
     for (const n of p.nodes) {
       const el = qs("#value" + n.id);
       if (el) {
-        el.textContent = mem[n.id].y;
+        el.textContent = (mem[n.id].stale ? "⚠ " : "") + mem[n.id].y;
         el.classList.toggle("lit", !!mem[n.id].y);
       }
     }
@@ -1226,7 +1413,9 @@ function renderGraph(action) {
     else if (failed)
       viewport.innerHTML = '<p class="info">' + esc(failed) + "</p>";
     else if (view === "pins") wiring(viewport, p);
-    else if (view === "source")
+    else if (view === "source") {
+      const map = [];
+      Graph.compile(p, map);
       sourceEditor(viewport, liveCode, (code) => {
         try {
           const nextGraph = Graph.sync(p, code);
@@ -1237,7 +1426,27 @@ function renderGraph(action) {
           toast(e.message);
         }
       });
-    else
+      const edit = qs(".editor textarea", viewport);
+      function pointToBlock() {
+        const id =
+          map[edit.value.slice(0, edit.selectionStart).split("\n").length - 1];
+        if (find(id) && id !== selected) {
+          selected = id;
+          picked.clear();
+          inspect();
+        }
+      }
+      edit.onclick = edit.onkeyup = pointToBlock;
+      const line = map.indexOf(selected);
+      if (line >= 0) {
+        const rows = liveCode.split("\n"),
+          start = rows.slice(0, line).join("\n").length + 1;
+        edit.focus({ preventScroll: true });
+        edit.setSelectionRange(start, start + rows[line].length);
+        edit.scrollTop = Math.max(0, line * 21 - 70);
+        edit.onscroll();
+      }
+    } else
       usbPanel(viewport, p, (flag) =>
         commit(() => {
           p.reportVersion = flag;
@@ -1283,6 +1492,22 @@ function spec(n, p) {
   const b = Graph.boards[p.board];
   return (
     {
+      fresh: tr(
+        "После порога или кнопки. Укажите интервал больше периода опроса датчика. При сбое действует безопасный выход.",
+        "After a threshold or button. Choose a timeout longer than the sensor sampling period. A fault selects the safe output.",
+      ),
+      timed: tr(
+        "IN 1 — длительность в мс, IN 2 — запуск по фронту",
+        "IN 1 duration in ms, IN 2 rising trigger",
+      ),
+      machine: tr(
+        "Старт S0. Для трёх ламп подключите три блока «Состояние =» с ID 0, 1 и 2.",
+        "Starts at S0. For three lights add State equals blocks 0, 1 and 2.",
+      ),
+      ramp: "0 → 255 · PWM",
+      pwm: "GPIO → 330 Ω → LED → GND · 0…255",
+      milliseconds: "IN × K → 0…65535 ms",
+      median: tr("Последние пять шагов цикла", "Last five loop iterations"),
       encoder: "A / B · INPUT_PULLUP · −1, 0, +1",
       ds: "DS18B20 · OneWire · 4.7 kΩ → VCC · °C",
       ads: "ADS1115 · 0x48 · 0.125 mV / LSB · 0…VDD",

@@ -896,3 +896,21 @@
   border: none;
   padding: 9px;
 }
+
+/* Keep long labels inside their controls with text-only zoom. */
+.studio .bar nav button span,
+.studio .seg button,
+.studio #assist,
+.studio #prefs #profile {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.studio .bar nav button span {
+  text-align: start;
+}
+@media (min-width: 681px) {
+  .studio #prefs #profile {
+    max-width: min(26vw, 15em);
+  }
+}

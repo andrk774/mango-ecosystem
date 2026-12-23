@@ -27,7 +27,8 @@ function toast(s) {
   el.textContent = s;
   el.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (el.hidden = true), 4200);
+  const delay = studioShell ? Studio07.notice(s, el) : 4200;
+  if (delay) toastTimer = setTimeout(() => (el.hidden = true), delay);
 }
 function download(name, data) {
   const a = document.createElement("a"),
@@ -40,7 +41,9 @@ function download(name, data) {
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 function popup(title, html) {
-  qs("#modal div").innerHTML = "<h2>" + title + "</h2>" + html;
+  qs("#modal div").innerHTML =
+    '<h2 id="dialogHeading">' + title + "</h2>" + html;
+  qs("#modal").setAttribute("aria-labelledby", "dialogHeading");
   qs("#modal").showModal();
 }
 const hero = (name, description, buttons = "") =>
@@ -767,16 +770,40 @@ function leavePage() {
   finish = () => {};
   cleanup();
 }
-function navigate(name, action = "") {
+function navigate(name, action = "", changeRoute = false) {
   if (!Vault.canNavigate(name)) return;
+  if (
+    studioShell &&
+    Studio07.safe &&
+    ![
+      "Home",
+      "Library",
+      "Settings",
+      "Flow",
+      "Quick",
+      "Lab",
+      "Assistant",
+    ].includes(name)
+  ) {
+    name = "Library";
+    action = "";
+    toast(tr("3D отключено · облегчённый режим", "3D off · safe mode"));
+  }
+  if (changeRoute) {
+    if (qs("#modal").open) dismiss();
+    if (studioShell) layoutStudio();
+  }
   leavePage();
   current = name;
   document.body.classList.toggle("in-flight", name === "FPV");
   document.body.classList.remove("nav-open");
+  qs("#openMenu")?.setAttribute("aria-expanded", "false");
   all("nav button").forEach((b) => {
     const active = b.id === "tab" + name;
     b.classList.toggle("selected", active);
     b.setAttribute("aria-pressed", String(active));
+    if (active) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
   });
   if (studioShell) recordVisit(name);
   Vault.begin(name);
@@ -785,23 +812,29 @@ function navigate(name, action = "") {
   if (studioShell) {
     Catalog.enter(name);
     StudioAccess.enter(name);
+    Studio07.enter(name, action);
   }
   document.title = "Mango Studio · " + (studioShell ? navLabel(name) : name);
   window.scrollTo(0, 0);
+  if (studioShell) {
+    main.tabIndex = -1;
+    main.setAttribute("aria-label", navLabel(name));
+    if (!qs("#modal").open) main.focus({ preventScroll: true });
+  }
 }
 function route() {
-  if (qs("#modal").open) dismiss();
   const raw = location.hash.slice(1);
   const [name, action] = raw.split("/");
   if (studioShell) {
-    layoutStudio();
-    if (/^race=[A-F0-9]{6}$/.test(raw)) return navigate("FPV", "online");
+    if (/^race=[A-F0-9]{6}$/.test(raw)) return navigate("FPV", "online", true);
   }
   navigate(
     Object.hasOwn(pages, name) ? name : studioShell ? "Home" : "Flow",
     action,
+    true,
   );
 }
+if (studioShell) Studio07.boot();
 setupLab();
 if (!studioShell) {
   qs("nav").innerHTML = Object.keys(pages)

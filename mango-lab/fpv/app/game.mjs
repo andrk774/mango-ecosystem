@@ -1,4 +1,25 @@
-import { protocolCSV, splitDelta, phases } from "./arena-rules.mjs";
+import { tramCourse } from "./scene-tools.mjs";
+import { PerformanceLog } from "./recording.mjs";
+import {
+  engine,
+  drills,
+  cameraTime,
+  saturation,
+  missedSteps,
+} from "./training.mjs";
+import {
+  coach,
+  flightLab,
+  stability,
+  recordPractice,
+  startPractice,
+  sideView,
+  pilotViews,
+  handoff,
+  training,
+} from "./academy.mjs";
+import { english, flightLocale } from "./language.mjs";
+import { protocolCSV, splitDelta, phases, classes } from "./arena-rules.mjs";
 import {
   report,
   metrics,
@@ -68,14 +89,26 @@ import {
 import { telemetry, sendTelemetry } from "./telemetry.mjs";
 import { normalizeModel } from "./vehicle.mjs";
 import * as controls from "./controls.mjs";
-import { online, phoneInput, phonePanel } from "./online.mjs";
+import { online, phoneInput, phonePanel, judge } from "./online.mjs";
 
 const array = (key) => {
   const value = read(key, []);
   return Array.isArray(value) ? value : [];
 };
+let perf,
+  pendingInput = [],
+  activity = performance.now();
+function wake() {
+  activity = performance.now();
+  drawn = -Infinity;
+}
+for (const event of ["pointerdown", "keydown"])
+  window.addEventListener(event, wake, { passive: true });
 let assessment,
-  feed = [],
+  camera = {},
+  gaps = [],
+  limits = [],
+  checkpointAt,
   frameTime = -100,
   shot = false,
   info = null,
@@ -171,7 +204,11 @@ function choose(n) {
   write("selected", n);
   const c = tracks[n];
   art.setup(c, model);
-  $("#name").textContent = c.name;
+  const title = (track, i) =>
+    english && i < courses.length
+      ? ["Sunny Meadow", "Ice Arc", "Figure Eight"][i]
+      : track.name;
+  $("#name").textContent = title(c, n);
   $("#name").classList.toggle("long", c.name.length > 16);
   $("#location").innerHTML =
     icon("MapPin", 17) +
@@ -180,13 +217,13 @@ function choose(n) {
   $("#metrics").innerHTML =
     `<span>${icon("Route")}${length(c)} м</span><span>${icon("Flag")}${gatesText(c.points.length)}</span><span>${icon("Mountain")}${["Легко", "Средне", "Сложно"][n] || "Авторская"}</span>`;
   $("#machine").textContent =
-    `Mango ${model.name}   ·   ${Math.round(vehicle(model).kg * 1000)} г   ·   ${model.capacity} мА·ч`;
+    `Mango ${model.name}   ·   ${Math.round(vehicle(model).kg * 1000)} ${english ? "g" : "г"}   ·   ${model.capacity} ${english ? "mAh" : "мА·ч"}`;
   const scroll = $("#cards").scrollLeft;
   $("#cards").innerHTML =
     tracks
       .map(
         (track, i) =>
-          `<button class="routeCard ${n === i ? "picked" : ""}" data-track="${i}" aria-pressed="${i === n}">${preview(track, n === i)}<span><b>${String(i + 1).padStart(2, "0")} / ${i >= courses.length ? "МОЯ" : track.map ? "АЛЬПЫ" : "США"}</b><strong>${escape(track.name)}</strong><small>${length(track)} м · ${gatesText(track.points.length)}</small></span></button>`,
+          `<button class="routeCard ${n === i ? "picked" : ""}" data-track="${i}" aria-pressed="${i === n}">${preview(track, n === i)}<span><b>${String(i + 1).padStart(2, "0")} / ${i >= courses.length ? "МОЯ" : track.map ? "АЛЬПЫ" : "США"}</b><strong translate="no">${escape(title(track, i))}</strong><small>${length(track)} м · ${gatesText(track.points.length)}</small></span></button>`,
       )
       .join("") +
     `<button id="edit" data-act="edit">${icon("Plus", 24)}Редактор</button>`;
@@ -199,7 +236,8 @@ function choose(n) {
 function release() {
   stopMovie();
   shot = false;
-  feed = [];
+  $("#sideView")?.remove();
+  $("#pilotViews")?.remove();
   info = null;
   assessment = null;
   lastNotice = -2;
@@ -246,7 +284,21 @@ function init(s, play = false, net = null) {
   release();
   controls.beginControl();
   if (!play && !net)
-    s = { ...s, independent: !!(prefs.noHints || s.rubric?.independent) };
+    s = {
+      ...s,
+      independent: !!(
+        prefs.noHints ||
+        s.rubric?.independent ||
+        s.task === "compass"
+      ),
+    };
+  camera = { ...training(), delay: visual.delay, ...s.camera };
+  if (!play && !net) s = { ...s, camera, engine };
+  gaps = [];
+  limits = [];
+  checkpointAt = 2;
+  perf = new PerformanceLog();
+  pendingInput = [];
   remote.clear();
   session = s;
   network = net;
@@ -261,8 +313,38 @@ function init(s, play = false, net = null) {
   const special = $("#special");
   if (!play && !net) {
     assessment = new Assessment(s);
-    const hint = missions[s.task]?.[1] || lessons[s.lesson]?.[1];
+    const hint =
+      drills[s.task]?.[1] || missions[s.task]?.[1] || lessons[s.lesson]?.[1];
     if (!s.independent) speak(hint);
+    if (s.task === "compass") {
+      special.hidden = false;
+      special.textContent = "Подсказать";
+      special.onclick = () => {
+        const a = assessment.practice;
+        a.hints++;
+        note(
+          (a.direction === 0 ? "Прямо" : a.direction < 0 ? "Влево" : "Вправо") +
+            " · подсказок " +
+            a.hints,
+        );
+      };
+    }
+    if (s.task === "tutor") {
+      special.hidden = false;
+      special.textContent = "Передать управление";
+      special.onclick = () => {
+        paused = true;
+        const neutral = () =>
+          !controls.neutralIssue() &&
+          input("keyboard").every((v) => v === 0) &&
+          phoneInput(input("sticks")).every((v) => Math.abs(v) < 0.02);
+        handoff(assessment.practice, neutral, () => {
+          close();
+          previous = performance.now();
+          paused = false;
+        });
+      };
+    }
     if (s.task === "free" || s.task === "photo") {
       special.hidden = false;
       special.textContent = s.task === "free" ? "Завершить" : "Снимок";
@@ -286,7 +368,8 @@ function init(s, play = false, net = null) {
       : s.lesson != null
         ? "Школа"
         : modes[s.mode];
-  for (const el of all(".joy")) el.hidden = play || !prefs.touch;
+  for (const el of all(".joy"))
+    el.hidden = play || (!prefs.touch && s.task !== "tutor");
   radarVisibility();
   $("#telemetry").classList.toggle("raise", play);
   current = empty;
@@ -354,7 +437,7 @@ function launch(lesson) {
 function school() {
   panel(
     "Лётная школа",
-    `<div class="rack"><button class="orange" data-act="practice">Практикум и экзамен</button><button data-act="tips">Как летать</button></div><p>${program(progress)}</p><p>Семь заданий на Scout. У каждого свой режим и личный рекорд. Выберите урок для старта.</p>` +
+    `<div class="rack"><button data-act="coach">Персональные занятия</button><button data-act="flightLab">Лаборатория полёта</button></div><div class="rack"><button class="orange" data-act="practice">Практикум и экзамен</button><button data-act="tips">Как летать</button></div><p>${program(progress)}</p><p>Семь заданий на Scout. У каждого свой режим и личный рекорд. Выберите урок для старта.</p>` +
       progressChart() +
       `<details class="study"><summary>Задание преподавателя</summary>
       <p>Трасса «${escape(tracks[selected].name)}», от старта до выбранных ворот. Для своего маршрута сохраните его в редакторе.</p>
@@ -378,6 +461,10 @@ function school() {
         clamp(Math.round(+$("#lastGate").value), 1, track.points.length),
       ),
     };
+    if (course.bearings)
+      course.bearings = course.bearings.slice(0, course.points.length);
+    if (course.gateLayers)
+      course.gateLayers = course.gateLayers.slice(0, course.points.length);
     const rubric = {
       limit: clamp(+$("#timeRule").value, 1, 300),
       smooth: clamp(+$("#smoothRule").value, 0, 100),
@@ -403,8 +490,28 @@ function remember(result) {
     if (records.length >= 9 || records.includes(old)) continue;
     if (JSON.stringify([...records, old]).length <= 2100000) records.push(old);
   }
-  write("records", records);
+  if (write("records", records)) write("recovery07", null);
   return pb;
+}
+function saveSegment() {
+  // Overwrite a single atomic key only after a complete 2 s segment.
+  // LocalStorage preserves the last committed prefix on quota failure.
+  const r = {
+    ...session,
+    place: session.place ?? visual.place,
+    win: false,
+    time: flight.t,
+    perf: perf.summary(performance.now()),
+    frames: tape,
+    data,
+    contacts: flight.contacts,
+    splits: flight.splits,
+    gaps,
+    limits,
+    issue: "Незавершённый полёт",
+    stamp: Date.now(),
+  };
+  if (!write("recovery07", r)) checkpointAt = Infinity;
 }
 function finish(reason) {
   if (paused) return;
@@ -443,12 +550,21 @@ function finish(reason) {
     frames: tape,
     data,
     contacts: flight.contacts,
+    gaps,
+    limits,
+    perf: perf.summary(performance.now()),
     issue: win ? "" : reason === "finish" ? issue : reason,
     skill: missions[session.task]?.[0] || session.course.name,
     smooth: assessment.smooth,
     splits: flight.splits,
     stamp: Date.now(),
   };
+  const practiceReport = recordPractice(
+    r,
+    assessment.practice,
+    tracks[selected],
+  );
+  const pair = session.paired;
   log(session.config, {
     stamp: r.stamp,
     time: r.time,
@@ -459,7 +575,7 @@ function finish(reason) {
     damage: flight.rotors.some((v, i) => v.damage > session.config.damage[i]),
   });
   const pb = remember(r);
-  if (win && session.lesson != null) {
+  if (win && session.lesson != null && !session.task) {
     progress[session.lesson] = Math.min(
       progress[session.lesson] || Infinity,
       elapsed,
@@ -481,8 +597,9 @@ function finish(reason) {
         : reason,
     `<p>${escape(session.course.name)} · ${modes[session.mode]}</p><h2>${fmt(elapsed)}</h2>
  ${!session.course.points.length ? "" : `<p>Пройдено ворот — ${flight.index} из ${session.course.points.length}</p>`}
- ${assessment.report(reason)}
- ${report(r)}
+ ${practiceReport}
+ ${session.task === "analysis" ? '<label>Когда высота вышла за 3–4 м? Секунды<input min="0" max="' + elapsed + '" step="0.05" id="guessAt" type="number"></label><button id="guess">Сверить</button><p id="reveal"></p>' : "<div>" + assessment.report(reason) + report(r) + "</div>"}
+ ${pair ? "<p>Сравнение · с пропусками " + fmt(pair.time) + " (" + escape(pair.outcome) + "), без пропусков " + fmt(elapsed) + " (" + escape(win ? "финиш" : r.issue) + ")</p>" : camera.drop ? '<button id="noDrop">Та же попытка без пропусков</button>' : ""}
  ${!win ? `<div class="rack"><button id="mistake">Ошибка · ${fmt(elapsed)}</button><button data-lesson="${lessonFor(r.issue)}">Тренировать · ${lessons[lessonFor(r.issue)][0]}</button></div>` : ""}
  ${diploma ? '<button id="cert">Мой сертификат</button>' : ""}
  ${ghost ? `<p>Предыдущий рекорд · ${fmt(ghost.time)}</p>` : ""}
@@ -491,6 +608,32 @@ function finish(reason) {
     null,
     home,
   );
+  if ($("#guess"))
+    $("#guess").onclick = () => {
+      const value = $("#guessAt").valueAsNumber;
+      if (!(value >= 0 && value <= elapsed))
+        return ($("#reveal").textContent = "Укажите время в пределах полёта.");
+      $("#reveal").textContent =
+        r.firstError == null
+          ? "Вы удержали высоту в коридоре."
+          : "Первый выход " +
+            fmt(r.firstError) +
+            " · расхождение " +
+            Math.abs(value - r.firstError).toFixed(2) +
+            " с";
+      $("#reveal").insertAdjacentHTML(
+        "beforeend",
+        assessment.report(reason) + report(r),
+      );
+      $("#guess").disabled = true;
+    };
+  if ($("#noDrop"))
+    $("#noDrop").onclick = () =>
+      init({
+        ...session,
+        camera: { ...camera, drop: 0 },
+        paired: { time: elapsed, outcome: win ? "финиш" : r.issue },
+      });
   if ($("#mistake"))
     $("#mistake").onclick = () => {
       init(r, true);
@@ -518,6 +661,8 @@ function finish(reason) {
       ];
       const course = { ...session.course, points: [session.course.points[i]] };
       delete course.lapLength;
+      if (course.gateLayers) course.gateLayers = [course.gateLayers[i]];
+      delete course.bearings;
       // Use the original gate orientation on approach and during the replay.
       course.origin = checkpoint;
       init({
@@ -542,21 +687,43 @@ function nextClip() {
   note(clip.r.course.name + " · " + fmt(clip.start));
 }
 function journal() {
+  const interrupted = read("recovery07", null);
+  const restore = validRecord(interrupted) && !interrupted.win;
   panel(
     "Журнал полётов",
     `<p>Последний полёт и лучшие заезды на этом устройстве. Выберите запись для просмотра.</p>` +
       progressChart() +
+      stability(array("logbook").filter(Boolean)) +
+      (restore
+        ? '<div class="rack"><button id="recoverFlight">Незавершённый полёт · ' +
+          fmt(interrupted.time) +
+          '</button><button id="dropFlight">Забыть</button></div>'
+        : "") +
       (records.length
         ? `<div class="rack"><button id="highlights">Лучшие участки</button><button id="sessionReport">Отчёт занятий</button></div><label>Записи<select id="recordType"><option value="all">Все полёты</option><option value="practice">Тренировка</option><option value="exam">Экзамен и зачёт</option></select></label>` +
           records
             .map(
               (r, i) =>
-                `<button class="choice" data-record="${i}"><span>${icon("Play")}</span><span>${escape(r.course.name)} · ${fmt(r.time)}<small>${r === bestFor(r) ? "Рекорд" : r.win ? "Финиш" : "Сход"} · ${escape(r.config.name)} · ${modes[r.mode]} · ${new Date(r.stamp).toLocaleString("ru")}</small></span></button>`,
+                `<button class="choice" data-record="${i}"><span>${icon("Play")}</span><span>${escape(r.course.name)} · ${fmt(r.time)}<small>${r === bestFor(r) ? "Рекорд" : r.win ? "Финиш" : "Сход"} · ${escape(r.config.name)} · ${modes[r.mode]} · ${new Date(r.stamp).toLocaleString("ru")}</small></span></button>${window.studioHost?.openTelemetry ? `<button data-lab-flight="${i}">Графики в лаборатории</button>` : ""}`,
             )
             .join("") +
           '<div class="rack"><button id="erase">Очистить записи</button></div>'
         : "<p>Пока здесь пусто. Начните с прямой в лётной школе.</p>"),
   );
+  for (const b of all("[data-lab-flight]"))
+    b.onclick = () =>
+      window.studioHost?.openTelemetry?.(records[+b.dataset.labFlight]);
+  if (restore) {
+    $("#dropFlight").onclick = () => {
+      write("recovery07", null);
+      journal();
+    };
+    $("#recoverFlight").onclick = () => {
+      interrupted.config = normalizeModel(interrupted.config);
+      remember(interrupted);
+      init(interrupted, true);
+    };
+  }
   if ($("#recordType")) {
     $("#recordType").onchange = (e) =>
       all("#sheet [data-record]").forEach((b, i) => {
@@ -564,6 +731,8 @@ function journal() {
           exam = r.lesson === 6 || ["exam", "teacher"].includes(r.task);
         b.hidden =
           e.target.value !== "all" && exam !== (e.target.value === "exam");
+        const button = $('[data-lab-flight="' + i + '"]');
+        if (button) button.hidden = b.hidden;
       });
     $("#highlights").onclick = () => {
       playlist = topClips(records);
@@ -593,6 +762,7 @@ function journal() {
       if (confirm("Удалить все записи и лучшие полёты?")) {
         records = [];
         write("records", []);
+        write("recovery07", null);
         journal();
       }
     };
@@ -630,7 +800,7 @@ function pause(reason = "") {
   reset();
   panel(
     "Пауза",
-    `<p class="alert" id="lostReason">${escape(reason)}</p><p id="neutralState"></p><p>${escape(session.course.name)} · ${fmt(elapsed)}</p><p>${session.independent ? "Без подсказок" : missions[session.task]?.[1] || lessons[session.lesson]?.[1] || "W/S — высота, A/D — поворот. Стрелки управляют наклоном. C переключает камеру."}</p>
+    `<p class="alert" id="lostReason">${escape(reason)}</p><p id="neutralState"></p><p>${escape(session.course.name)} · ${fmt(elapsed)}</p><p>${session.independent ? "Без подсказок" : drills[session.task]?.[1] || missions[session.task]?.[1] || lessons[session.lesson]?.[1] || "W/S — высота, A/D — поворот. Стрелки управляют наклоном. C переключает камеру."}</p>
  <div class="rack"><button class="orange" data-act="resume">Продолжить</button><button data-act="retry">Заново</button><button data-act="exit">Выйти</button></div>`,
     null,
     resume,
@@ -663,6 +833,15 @@ function tips() {
   );
 }
 function display(p, time) {
+  const delayed =
+    flight && view === "fpv" && !flight.end && (camera.delay || camera.drop);
+  const videoTime = delayed
+    ? cameraTime(time, camera.delay, camera.drop)
+    : time;
+  const video = videoTime < time ? sample(tape, videoTime, flight.splits) : p;
+  if (flight && camera.side) sideView(p, time, tape);
+  if (replay?.follow != null && session.group)
+    pilotViews(session.group, session.course, time, replay.follow);
   const rival = ghost
     ? sample(ghost.frames, time, ghost.splits)
     : raceGhost(session, time, replay?.other);
@@ -702,7 +881,7 @@ function display(p, time) {
     extra.textContent = [
       info.warning,
       visual.details
-        ? `Запас ${Number.isFinite(info.margin) ? info.margin.toFixed(1) + " м" : "нет"} · опоры ${Math.round(info.deformation * 1000)} мм ${info.contact || ""}`
+        ? `Земля ${info.groundSpeed.toFixed(1)} · воздух ${info.airSpeed.toFixed(1)} м/с\nЗапас ${Number.isFinite(info.margin) ? info.margin.toFixed(1) + " м" : "нет"} · опоры ${Math.round(info.deformation * 1000)} мм ${info.contact || ""}`
         : null,
       visual.details
         ? `${info.voltage.toFixed(1)} В · ${info.current.toFixed(1)} А · Мотор ${Math.round(info.motorTemp)}° · ESC ${Math.round(info.escTemp)}° · ≈ ${fmt(info.seconds)}\nАКБ ${Math.round(info.batteryTemp)}° · ${info.cellVoltages.map((v) => v.toFixed(2)).join(" / ")} В`
@@ -713,9 +892,9 @@ function display(p, time) {
   }
   sendTelemetry(p, time, course.points.length);
   const g = art.pilot(
-    p,
+    video,
     view,
-    time,
+    videoTime,
     config,
     rival,
     remote,
@@ -727,7 +906,7 @@ function display(p, time) {
   if (shot) {
     photo();
     shot = false;
-    assessment?.capture(p, time, config.tilt);
+    assessment?.capture(video, videoTime, config.tilt);
   }
   const marker = $("#target");
   marker.hidden = !g || g.meters < 2;
@@ -788,10 +967,17 @@ function display(p, time) {
     );
 }
 function tick(now) {
-  const dt = Math.min(0.1, Math.max(0, (now - previous) / 1000));
+  const wall = Math.max(0, (now - previous) / 1000);
+  const dt = Math.min(0.1, wall);
   previous = now;
   if (!session) {
-    if (now - drawn >= Math.max(40, 1000 / visual.fps - 1) && !sheet.open) {
+    if (
+      now - drawn >=
+        (visual.savePower && now - activity > 12000
+          ? 500
+          : Math.max(40, 1000 / visual.fps - 1)) &&
+      !sheet.open
+    ) {
       art.pilot(empty, "home", now / 1000, model, null, remote);
       drawn = now;
     }
@@ -836,10 +1022,22 @@ function tick(now) {
       network.send(phoneInput(input()));
     } else {
       acc += dt;
-      const sticks = phoneInput(input()),
+      missedSteps(gaps, wall, flight.t, stepSize);
+      const tutor = session.task === "tutor";
+      const sticks =
+          tutor && assessment.practice.owner === "Инструктор"
+            ? input("keyboard")
+            : phoneInput(input(tutor ? "sticks" : "all")),
         index = flight.index;
       while (acc >= stepSize && !flight.end) {
+        if (pendingInput.length) {
+          const tickAt = performance.now();
+          for (const at of pendingInput)
+            perf.add("events", tickAt, tickAt - at);
+          pendingInput = [];
+        }
         flight.step(sticks);
+        saturation(limits, flight.t, stepSize, flight.saturation);
         assessment.fpv = view === "fpv";
         assessment.step(flight, sticks, stepSize);
         if (flight.impact > 1.5) controls.buzz?.();
@@ -847,6 +1045,10 @@ function tick(now) {
         if (Math.round(flight.t / stepSize) % 6 === 0 || flight.end) {
           tape.push([+flight.t.toFixed(5), ...pack(flight.pose())]);
           data.push(metrics(flight, sticks));
+          if (!flight.end && flight.t + 1e-8 >= checkpointAt) {
+            checkpointAt += 2;
+            saveSegment();
+          }
         }
       }
       if (flight.index > index) {
@@ -872,15 +1074,9 @@ function tick(now) {
       now < frameTime
     ) {
       frameTime = now;
-      if (visual.delay && view === "fpv" && !replay && !flight?.end) {
-        feed.push({ now, p: current, time: elapsed });
-        while (feed.length > 1 && feed[1].now <= now - visual.delay)
-          feed.shift();
-        display(feed[0].p, feed[0].time);
-      } else {
-        feed.length = 0;
-        display(current, elapsed);
-      }
+      const renderAt = performance.now();
+      display(current, elapsed);
+      if (flight) perf.add("draws", renderAt, performance.now() - renderAt);
     }
     if (flight?.end) finish(flight.end);
   }
@@ -891,7 +1087,12 @@ function openRoom() {
     exit: home,
     launch(course, room) {
       init(
-        { course, mode: "assist", config: presets[0], wind: 0 },
+        {
+          course,
+          mode: "assist",
+          config: presets[classes[room.category]],
+          wind: 0,
+        },
         false,
         room,
       );
@@ -932,14 +1133,17 @@ function openRoom() {
           players
             .map(
               (p, i) =>
-                `<div class="row line"><b>${i + 1}. ${escape(p.name)}</b><span>${p.end === "finish" ? fmt(p.time) : escape(p.end)}</span></div>`,
+                `<div class="row line"><b>${p.rank ?? i + 1}. ${escape(p.name)}</b><span>${p.end === "finish" ? fmt(p.time) : escape(p.end)}</span></div>`,
             )
             .join("") +
-          `<div class="rack">${summary.host ? '<button id="resultsCSV">Протокол CSV</button>' : ""}${summary.replays.map((r, i) => `<button data-referee="${i}">Повтор · ${phases[r.phase]}</button>`).join("")}</div>
-          <details class="study"><summary>События</summary>${summary.events.map((e) => `<p>${new Date(e.stamp).toLocaleTimeString("ru")} · ${escape(e.name)} · ${escape(e.note)}</p>`).join("")}</details><div class="rack"><button data-act="exit" class="orange">На главную</button></div>`,
+          `<div class="rack">${summary.host ? '<button id="resultsCSV">Протокол CSV</button><button id="judge">Решение судьи</button>' : ""}${summary.replays.map((r, i) => `<button data-referee="${i}">Повтор · ${phases[r.phase]}</button>`).join("")}</div>
+          <details class="study"><summary>События</summary>${summary.events.map((e) => `<p>${new Date(e.stamp).toLocaleTimeString(flightLocale)} · ${escape(e.name)} · ${escape(e.note)}</p>`).join("")}</details><div class="rack"><button data-act="exit" class="orange">На главную</button></div>`,
         null,
         home,
       );
+      if ($("#judge"))
+        $("#judge").onclick = () =>
+          judge(players, summary, () => this.results(players, summary));
       if ($("#resultsCSV"))
         $("#resultsCSV").onclick = () =>
           download("Mango-race.csv", protocolCSV(players, summary.events));
@@ -952,8 +1156,9 @@ function openRoom() {
               ...leader,
               course: summary.course,
               mode: "assist",
-              config: presets[0],
+              config: presets[classes[summary.category || "Scout"]],
               wind: 0,
+              engine,
               group,
             },
             true,
@@ -971,6 +1176,24 @@ function changeView() {
   note(names[cameras.indexOf(view)]);
 }
 const actions = {
+  tramShort: () =>
+    init({
+      course: tramCourse(false),
+      mode: "assist",
+      wind: 0,
+      config: presets[0],
+      place: 17,
+      task: "tram",
+    }),
+  tramLong: () =>
+    init({
+      course: tramCourse(true),
+      mode: "assist",
+      wind: 0,
+      config: presets[0],
+      place: 17,
+      task: "tram",
+    }),
   tools: toolsMenu,
   telemetry,
   phone: phonePanel,
@@ -991,6 +1214,9 @@ const actions = {
   settings,
   tips,
   school,
+  coach: () =>
+    coach(tracks[selected], (id) => init(startPractice(id, tracks[selected]))),
+  flightLab: () => flightLab(model, visual, (s) => init(s)),
   timing,
   journal,
   online: openRoom,
@@ -1030,11 +1256,13 @@ const actions = {
   resume,
   exit: home,
   retry: () =>
-    init(
-      session.lesson == null && !session.task
-        ? { ...session, config: model }
-        : session,
-    ),
+    session.task === "adaptive"
+      ? init(startPractice("adaptive", tracks[selected]))
+      : init(
+          session.lesson == null && !session.task
+            ? { ...session, config: model }
+            : session,
+        ),
   replayPause: playPause,
   speed: () => {
     replay.speed = replay.speed === 2 ? 0.25 : replay.speed * 2;
@@ -1060,20 +1288,25 @@ const actions = {
 window.addEventListener("phoneLost", () => {
   if (flight && !sheet.open) pause("Нет связи с телефоном");
 });
-bind((code, reason) => {
-  if (!session || sheet.open) return;
-  if (code === "KeyC") changeView();
-  if (code === "KeyR" && !replay && !network) actions.retry();
-  if (code === "lost") {
-    if (!replay || replay.playing) pause(reason);
-    return;
-  }
-  if (code === "Escape" || code === "Space") {
-    if (network) {
-      if (code === "Escape") home();
-    } else pause();
-  }
-});
+bind(
+  (code, reason) => {
+    if (!session || sheet.open) return;
+    if (code === "KeyC") changeView();
+    if (code === "KeyR" && !replay && !network) actions.retry();
+    if (code === "lost") {
+      if (!replay || replay.playing) pause(reason);
+      return;
+    }
+    if (code === "Escape" || code === "Space") {
+      if (network) {
+        if (code === "Escape") home();
+      } else pause();
+    }
+  },
+  (at) => {
+    if (flight && !paused && pendingInput.length < 256) pendingInput.push(at);
+  },
+);
 async function initGame() {
   all("[data-icon]").forEach((b) =>
     b.insertAdjacentHTML("afterbegin", icon(b.dataset.icon)),
@@ -1148,6 +1381,8 @@ async function initGame() {
       [
         "hangar",
         "school",
+        "coach",
+        "flightLab",
         "settings",
         "journal",
         "library",
@@ -1162,6 +1397,19 @@ async function initGame() {
     return;
   }
   setupPortable();
+  const languageButton = document.createElement("button");
+  languageButton.textContent = english ? "RU" : "EN";
+  languageButton.id = "fpvLocale";
+  languageButton.setAttribute("aria-label", english ? "Русский" : "English");
+  languageButton.onclick = () => {
+    try {
+      localStorage.setItem("fpv1.language", english ? "ru" : "en");
+      location.reload();
+    } catch {
+      note(english ? "Storage unavailable" : "Хранилище недоступно");
+    }
+  };
+  $("#home header .icons").prepend(languageButton);
   if (window.mangoRace && /^#race=[A-F0-9]{6}$/.test(location.hash)) openRoom();
 }
 initGame().catch((e) => {

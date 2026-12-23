@@ -38,7 +38,7 @@ with sync_playwright() as pw:
     for k, v in (("temp", 31.2), ("rh", 50.5), ("hp", 1012)):
         p.fill("#" + k, str(v))
     click("#measure")
-    expect(q("#last")).to_contain_text("31.2")
+    expect(q("#last")).to_contain_text("31,2")
     expect(q("#alarm06")).to_contain_text("Перегрев")
     for n, alarm in ((29, True), (28, False)):
         p.fill("#temp", str(n))
@@ -76,7 +76,7 @@ with sync_playwright() as pw:
     q("#feed06").select_option("usb")
     click("#start06")
     run(r"""usbTest.push('25.7,4');usbTest.push('8,1020\r\n')""")
-    expect(q("#last")).to_contain_text("25.7")
+    expect(q("#last")).to_contain_text("25,7")
     expect(q("#seriesCount")).to_contain_text("пропуски 1")
     click("#start06")
     p.wait_for_function("usbTest.closed")
@@ -95,7 +95,7 @@ with sync_playwright() as pw:
     p.fill("#mkW", "40")
     expect(q("#baseSTL")).to_be_disabled()
     p.fill("#mkW", "90")
-    click("#fabricator summary")
+    click("#fabricator details:has(#mkVents) > summary")
     q("#mkVents").check()
     q("#enableUSB").check()
     q("#mkDisplay").select_option("2")
@@ -104,6 +104,7 @@ with sync_playwright() as pw:
         with p.expect_download() as f:
             click(selector)
         assert f.value.path().stat().st_size > 100
+    p.once("dialog", lambda d: d.accept())
     close()
     click("#tabRobot")
     click("aside .experiment summary")

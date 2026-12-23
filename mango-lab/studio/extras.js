@@ -313,10 +313,13 @@ function renderLab() {
     const dist =
       speed * num("reaction") + (speed * speed) / (19.62 * num("mu"));
     qs("#sum").textContent = Number.isFinite(energy * num("cost"))
-      ? energy.toFixed(2) + " kWh · " + (energy * num("cost")).toFixed(2) + " ₽"
+      ? StudioAccess.unit(energy, "kWh", 2) +
+        " · " +
+        StudioAccess.number(energy * num("cost"), 2) +
+        " ₽"
       : "—";
     qs("#distance").textContent = Number.isFinite(dist)
-      ? dist.toFixed(1) + " m"
+      ? StudioAccess.unit(dist, "m", 1)
       : "—";
   }
   for (const k of ["watts", "hours", "cost", "reaction", "kmh", "mu"])

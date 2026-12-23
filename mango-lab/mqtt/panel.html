@@ -151,7 +151,96 @@
       <option>ping</option>
     </select>
     <button id="automate">Включить правило</button><small id="rule"></small>
+    <label
+      >Другие связи на стенде, через запятую
+      <input id="edges07" maxlength="512" placeholder="lamp>desk, desk>pump" />
+    </label>
+    <label
+      >Пауза между действиями, с
+      <input type="number" id="hold07" min="0" max="3600" value="5"
+    /></label>
+    <label
+      >Расписание по времени панели. Активные часы
+      <input type="number" id="hourStart" value="0" min="0" max="23" /> –
+      <input type="number" id="hourEnd" value="24" min="1" max="24" />
+    </label>
+    <label
+      >Дни без команд
+      <input id="days07" maxlength="500" placeholder="2026-12-31, 2027-01-01"
+    /></label>
+    <small id="schedule07"></small>
+    <button id="simulate07">Проверить на архиве за 24 ч</button>
+    <small
+      >Только новые отсчёты, полученные открытой вкладкой. Учитывается до 50 000
+      записей. Пропуски между опросами возможны.</small
+    >
+    <pre id="dry07"></pre>
+    <pre id="events07"></pre>
+    <h3>Комнаты и история тем</h3>
+    <label
+      >Комната <input id="room07" maxlength="40" value="Мастерская"
+    /></label>
+    <button id="roomSave07">Запомнить отмеченную группу</button>
+    <select aria-label="Обзор" id="rooms07"></select>
+    <label
+      >Интервал, с <input id="window07" type="number" min="1" value="120"
+    /></label>
+    <pre id="missing07"></pre>
+    <p>
+      Связать историю графиков telemetry в этой вкладке. Имя числового поля
+      должно совпадать.
+    </p>
+    <select id="oldTopic"></select>
+    →
+    <select id="newTopic"></select>
+    <button id="link07">Объединить график</button>
+    <label
+      ><input type="checkbox" id="keepRenames07" />Запоминать историю имён в
+      этом браузере без показаний устройств</label
+    >
+    <button id="clearRenames07">Очистить историю имён</button>
+    <pre id="renames07"></pre>
+    <h3>Виртуальные нагрузки</h3>
+    <p>
+      По приоритету от A к C. Снимите отметку, чтобы освободить мощность.
+      Команды на стенд не отправляются.
+    </p>
+    <label
+      >Лимит, Вт <input id="watts07" type="number" value="1200" min="1"
+    /></label>
+    <div id="demands07"></div>
+    <pre id="waiting07"></pre>
+    <label
+      >Начало записи, UTC <input id="start07" type="time" value="22:30"
+    /></label>
+    <label
+      >Длительность, мин
+      <input id="minutes07" type="number" min="1" max="1440" value="60"
+    /></label>
+    <label
+      >Постоянная мощность, Вт
+      <input id="usage07" type="number" min="0" value="1000"
+    /></label>
+    <label
+      >Тариф с 07 ч, ₽/кВт·ч
+      <input id="day07" type="number" min="0" step=".01" value="6"
+    /></label>
+    <label
+      >Тариф с 23 ч, ₽/кВт·ч
+      <input id="night07" type="number" min="0" step=".01" value="3"
+    /></label>
+    <button id="bill07">Разделить по зонам</button>
+    <pre id="tariffs07"></pre>
   </details>
+  <label
+    >Срок команды, с
+    <select id="ttl">
+      <option>2</option>
+      <option selected>5</option>
+      <option>15</option>
+      <option>30</option>
+    </select></label
+  >
   <small id="certificate"></small>
   <button id="inspect">Темы и форматы</button>
   <section id="inspector" hidden>
@@ -222,6 +311,7 @@
       if (rule) rule.below = false;
       for (const h of hist.values()) {
         h.points = [];
+        h.boundary = 0;
         h.field = null;
         h.stamp = null;
       }
@@ -359,6 +449,280 @@
       setTimeout(observe, 2000);
     }
     observe();
+    const archive07 = [],
+      rooms07 = new Map();
+    function cycle07(source, target, config) {
+      const next = new Map();
+      for (const raw of config.split(",")) {
+        if (!raw.trim()) continue;
+        const pair = raw.trim().split(/\s*>\s*/);
+        if (
+          pair.length !== 2 ||
+          !pair.every((v) => /^[a-z][a-z0-9_-]{0,30}$/.test(v))
+        )
+          throw Error("Пример связи lamp>desk");
+        const [a, b] = pair;
+        next.set(a, [...(next.get(a) || []), b]);
+      }
+      const queue = [[source, target]],
+        seen = new Set();
+      for (const path of queue) {
+        const v = path.at(-1);
+        if (v === source) return path.join(" → ");
+        if (seen.has(v)) continue;
+        seen.add(v);
+        for (const k of next.get(v) || []) queue.push([...path, k]);
+      }
+      return "";
+    }
+    function settings07() {
+      const source = byId("from").value,
+        target = byId("to").value;
+      const cycle = cycle07(source, target, byId("edges07").value);
+      const hold = byId("hold07").valueAsNumber;
+      const from = byId("hourStart").valueAsNumber,
+        to = byId("hourEnd").valueAsNumber;
+      const days = byId("days07")
+        .value.split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (
+        !(
+          Number.isInteger(from) &&
+          Number.isInteger(to) &&
+          from >= 0 &&
+          to <= 24 &&
+          to > from
+        ) ||
+        days.some(
+          (d) =>
+            !/^\d{4}-\d\d-\d\d$/.test(d) ||
+            !Number.isFinite(Date.parse(d)) ||
+            new Date(d).toISOString().slice(0, 10) !== d,
+        )
+      )
+        throw Error("Проверьте часы и даты");
+      if (!(hold >= 0 && hold <= 3600) || (cycle && hold < 1))
+        throw Error((cycle ? cycle + " · " : "") + "Задайте паузу от 1 с");
+      return { cycle, hold, from, to, days, last: -Infinity };
+    }
+    function allowed07(cfg, at) {
+      const d = new Date(at);
+      const day = [
+        d.getFullYear(),
+        String(d.getMonth() + 1).padStart(2, "0"),
+        String(d.getDate()).padStart(2, "0"),
+      ].join("-");
+      return (
+        d.getHours() >= cfg.from &&
+        d.getHours() < cfg.to &&
+        !cfg.days.includes(day)
+      );
+    }
+    function trigger07(r, obj, time) {
+      if (!valid(obj, r.flow?.fields ?? [r.field]) || !allowed07(r, time)) {
+        r.below = false;
+        return false;
+      }
+      const low = r.flow ? !r.flow.read(obj) : obj[r.field] < r.level;
+      const signal = r.below && !low && time - r.last >= 1000 * r.hold;
+      r.below = low;
+      if (signal) r.last = time;
+      return signal;
+    }
+    byId("simulate07").onclick = () => {
+      const out = byId("dry07");
+      try {
+        const r = {
+          ...settings07(),
+          flow: useFlow.checked ? imported : null,
+          field: byId("field").value,
+          level: byId("threshold").valueAsNumber,
+        };
+        if (!r.flow && (!r.field || !Number.isFinite(r.level)))
+          throw Error("Укажите поле и порог");
+        const data = archive07.filter(
+          (v) => v.id === byId("from").value && v.time > Date.now() - 86400000,
+        );
+        const hits = data.filter((v) => trigger07(r, v.obj, v.time));
+        out.textContent =
+          (r.cycle ? r.cycle + "\n" : "") +
+          data.length +
+          " отсчётов · виртуальная команда " +
+          byId("op").value +
+          " × " +
+          hits.length +
+          "\n" +
+          hits
+            .slice(-8)
+            .map((v) => new Date(v.time).toLocaleString())
+            .join("\n");
+      } catch (e) {
+        out.textContent = e.message;
+      }
+    };
+    function overview07() {
+      const room = rooms07.get(byId("rooms07").value);
+      if (!room) return;
+      const interval = byId("window07").valueAsNumber;
+      const quiet = room.filter(
+        (id) => !(Date.now() - hist.get(id).lastSample < 1000 * interval),
+      );
+      byId("missing07").textContent =
+        interval >= 1
+          ? "Без новых данных · " + (quiet.join(", ") || "—")
+          : "Задайте интервал";
+    }
+    byId("roomSave07").onclick = () => {
+      const name = byId("room07").value.trim(),
+        ids = [...cards]
+          .filter(([, el]) => el.querySelector("input").checked)
+          .map(([id]) => id);
+      if (!name || !ids.length) {
+        byId("missing07").textContent = "Выберите группу и имя";
+        return;
+      }
+      if (!rooms07.has(name)) byId("rooms07").add(new Option(name, name));
+      rooms07.set(name, ids);
+      byId("rooms07").value = name;
+      overview07();
+    };
+    byId("window07").oninput = byId("rooms07").onchange = overview07;
+    const renameKey = "mango.mqtt.renames07";
+    const keepRenames = byId("keepRenames07");
+    // Persist only explicitly selected topic names. Telemetry remains volatile.
+    try {
+      const saved = localStorage.getItem(renameKey);
+      if (saved !== null) {
+        keepRenames.checked = true;
+        byId("renames07").textContent = saved.slice(0, 3000);
+      }
+    } catch {
+      keepRenames.disabled = true;
+    }
+    function saveRenames() {
+      try {
+        if (keepRenames.checked)
+          localStorage.setItem(renameKey, byId("renames07").textContent);
+        else localStorage.removeItem(renameKey);
+      } catch {
+        keepRenames.checked = false;
+        byId("renames07").textContent =
+          "Хранилище недоступно\n" + byId("renames07").textContent;
+      }
+    }
+    keepRenames.onchange = saveRenames;
+    byId("clearRenames07").onclick = () => {
+      byId("renames07").textContent = "";
+      keepRenames.checked = false;
+      saveRenames();
+    };
+    byId("link07").onclick = () => {
+      const a = byId("oldTopic").value,
+        b = byId("newTopic").value;
+      const old = hist.get(a),
+        next = hist.get(b),
+        out = byId("renames07");
+      if (
+        a === b ||
+        !old?.points.length ||
+        !next ||
+        (next.field && next.field !== old.field)
+      ) {
+        byId("link07").textContent =
+          "Выберите разные темы и общее поле с данными";
+        return;
+      }
+      byId("link07").textContent = "Объединить график";
+      const prior = old.points.slice(-60);
+      next.points = [...prior, ...next.points.slice(-60)];
+      next.boundary = prior.length;
+      next.field = old.field;
+      plot07(cards.get(b), next);
+      out.textContent = (
+        new Date().toLocaleString() +
+        " · " +
+        a +
+        " → " +
+        b +
+        " · " +
+        old.field +
+        "\n" +
+        out.textContent
+      ).slice(0, 3000);
+      if (keepRenames.checked) saveRenames();
+    };
+    function loads07() {
+      let watts = byId("watts07").valueAsNumber;
+      const rows = [...byId("demands07").querySelectorAll("label")].map(
+        (label) => {
+          const [on, input] = label.querySelectorAll("input");
+          const need = input.valueAsNumber;
+          if (!(watts > 0 || watts === 0) || !(need >= 1))
+            return "Проверьте Вт";
+          const ok = on.checked && need <= watts;
+          if (ok) watts -= need;
+          return (
+            label.textContent +
+            " · " +
+            (!on.checked ? "выкл" : ok ? "вкл" : "ожидание")
+          );
+        },
+      );
+      byId("waiting07").textContent = rows.join("\n");
+    }
+    byId("demands07").innerHTML = [900, 500, 200]
+      .map(
+        (v, i) =>
+          `<label><input type="checkbox" checked> ${"ABC"[i]} · Вт <input type="number" min="1" value="${v}"></label>`,
+      )
+      .join("");
+    byId("watts07").oninput = byId("demands07").oninput = loads07;
+    loads07();
+    function tariff07(begin, minutes, watts, day, night) {
+      if (
+        ![begin, minutes, watts, day, night].every(Number.isFinite) ||
+        Math.min(begin, watts, day, night) < 0 ||
+        !Number.isInteger(minutes) ||
+        minutes < 1 ||
+        minutes > 1440
+      )
+        throw Error("Проверьте тарифы и время");
+      let peak = 0;
+      for (let i = 0; i < minutes; i++) {
+        const hour = ((begin + i) % 1440) / 60;
+        if (hour >= 7 && hour < 23) peak++;
+      }
+      return [peak, minutes - peak].map((n, i) => ({
+        n,
+        sum: ((n * watts) / 60000) * (i ? night : day),
+      }));
+    }
+    byId("bill07").onclick = () => {
+      const out = byId("tariffs07");
+      try {
+        const [d, n] = tariff07(
+          byId("start07").valueAsNumber / 60000,
+          ...["minutes07", "usage07", "day07", "night07"].map(
+            (k) => byId(k).valueAsNumber,
+          ),
+        );
+        out.textContent =
+          "День " +
+          d.n +
+          " мин · " +
+          d.sum.toFixed(2) +
+          " ₽\nНочь " +
+          n.n +
+          " мин · " +
+          n.sum.toFixed(2) +
+          " ₽\nВсего " +
+          (d.sum + n.sum).toFixed(2) +
+          " ₽";
+      } catch (e) {
+        out.textContent = e.message;
+      }
+    };
     byId("automate").onclick = () => {
       if (rule) rule = null;
       else {
@@ -368,7 +732,15 @@
           level = byId("threshold").valueAsNumber,
           value = byId("op").value;
         if (!source || !target || !field || !Number.isFinite(level)) return;
+        let settings;
+        try {
+          settings = settings07();
+        } catch (e) {
+          byId("rule").textContent = e.message;
+          return;
+        }
         rule = {
+          ...settings,
           source,
           target,
           field,
@@ -388,6 +760,11 @@
         "schema",
         "template",
         "flowRule",
+        "hold07",
+        "edges07",
+        "hourStart",
+        "hourEnd",
+        "days07",
       ])
         byId(id).disabled = !!rule;
       useFlow.onchange();
@@ -461,6 +838,12 @@
           values: entries.map(([, v]) => v),
         });
       }
+      if (!d.TelemetryUsage.Cached && h.seen !== d.Sample) {
+        h.seen = d.Sample;
+        h.lastSample = Date.parse(d.Sample) || Date.now();
+        archive07.push({ id: d.ID, time: h.lastSample, obj });
+        if (archive07.length > 50000) archive07.splice(0, 500);
+      }
       if (!d.TelemetryUsage.Cached && rule?.source === d.ID) {
         if (!valid(obj, rule.flow?.fields ?? [rule.field])) {
           rule.below = false;
@@ -469,21 +852,49 @@
         const low = rule.flow
           ? !rule.flow.read(obj)
           : obj[rule.field] < rule.level;
-        if (rule.below && !low) {
-          action(rule.target, rule.value);
+        if (trigger07(rule, obj, Date.now())) {
+          const r = rule,
+            row = document.createElement("div"),
+            log = byId("events07");
+          const fields = r.flow?.fields ?? [r.field];
+          row.textContent =
+            new Date().toLocaleTimeString() +
+            " · " +
+            d.ID +
+            " · " +
+            fields.map((k) => k + "=" + obj[k]).join(", ") +
+            " · " +
+            (r.flow?.name ?? r.field + " ≥ " + r.level) +
+            " → " +
+            r.target +
+            " " +
+            r.value;
+          log.prepend(row);
+          if (log.childElementCount > 20) log.lastChild.remove();
+          action(r.target, r.value).then(
+            (ok) =>
+              (row.textContent += ok ? " · принято брокером" : " · отказ"),
+          );
           byId("rule").textContent =
             (rule.flow ? "Событие Flow · " : "Порог пересечён · ") +
             new Date().toLocaleTimeString();
         } else if (low) byId("rule").textContent = "Готово к срабатыванию";
-        rule.below = low;
       }
       if (!entries.length) return;
       if (!h.field || !entries.some(([k]) => k === h.field)) {
         h.field = keys[0] || entries[0][0];
         h.points = [];
+        h.boundary = 0;
       }
       h.points.push(obj[h.field]);
-      if (h.points.length > 120) h.points.shift();
+      if (h.points.length > 120) {
+        h.points.shift();
+        if (h.boundary) h.boundary--;
+      }
+      plot07(el, h);
+    }
+    function plot07(el, h) {
+      const plot = el.querySelector("canvas");
       const ctx = plot.getContext("2d"),
         lo = Math.min(...h.points),
         hi = Math.max(...h.points);
@@ -502,6 +913,15 @@
         ),
       );
       ctx.stroke();
+      if (h.boundary > 0) {
+        ctx.fillStyle = "#f0947e";
+        ctx.fillRect(
+          5 + (390 * (h.boundary - 0.5)) / Math.max(h.points.length - 1, 1),
+          0,
+          3,
+          96,
+        );
+      }
       ctx.fillStyle = "#ffb842";
       ctx.fillRect(
         (h.points.length > 1 ? 395 : 5) - 3,
@@ -516,7 +936,11 @@
       try {
         const r = await fetch("/command", {
           method: "POST",
-          headers: { "X-Mango": "panel", "Content-Type": "application/json" },
+          headers: {
+            "X-Mango": "panel",
+            "X-Mango-TTL": byId("ttl").value,
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({ ID, Value }),
         });
         statusBar.textContent = r.ok
@@ -545,7 +969,8 @@
           b.onclick = () => action(d.ID, v);
           el.append(b);
         }
-        for (const key of ["from", "to"]) byId(key).add(new Option(d.ID, d.ID));
+        for (const key of ["from", "to", "oldTopic", "newTopic"])
+          byId(key).add(new Option(d.ID, d.ID));
         for (const k of ["state", "telemetry"]) {
           const t = "mango/" + d.ID + "/" + k;
           byId("topics").add(new Option(t, t));
@@ -590,7 +1015,14 @@
             ? "ожидание"
             : d.Confirmed
               ? d.DelayMS + " мс"
-              : "нет ответа") +
+              : {
+                  expired: "отклонена, срок истёк",
+                  clock: "проверьте время",
+                  busy: "очередь заполнена",
+                  conflict: "конфликт ID",
+                  timeout: "срок ответа истёк",
+                }[d.Result] || "нет ответа") +
+          (d.CommandID ? " · #" + d.CommandID.slice(0, 8) : "") +
           " · пропущено " +
           d.Missed
         : "";
@@ -628,6 +1060,13 @@
               : "TLS · ") + expires
           : "";
         rows.forEach(draw);
+        overview07();
+        byId("schedule07").textContent = rule
+          ? (rule.cycle ? rule.cycle + " · " : "") +
+            (allowed07(rule, Date.now())
+              ? "Расписание активно"
+              : "Пауза по календарю")
+          : "";
       } catch {
         document.getElementById("count").textContent = "Сервер недоступен";
         if (rule) rule.below = false;

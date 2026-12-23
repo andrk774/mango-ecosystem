@@ -6,10 +6,17 @@ from playwright.sync_api import sync_playwright, expect
 BASE = "http://127.0.0.1:" + os.getenv("MANGO_PORT", "8790") + "/"
 
 with sync_playwright() as pw:
-    br = pw.chromium.launch(
-        executable_path=shutil.which("chromium"),
-        args=["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
-    )
+    engine = os.environ.get("STUDIO_BROWSER", "chromium")
+    if engine == "chromium":
+        br = pw.chromium.launch(
+            executable_path=shutil.which("chromium"),
+            args=["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
+        )
+    else:
+        br = {"firefox": pw.firefox, "webkit": pw.webkit}[engine].launch(
+            headless=os.getenv("STUDIO_HEADLESS", "1") != "0"
+        )
+    print(engine, br.version)
     p = br.new_context(viewport={"width": 1380, "height": 840}).new_page()
     errors = []
     p.on("pageerror", lambda e: errors.append(str(e)))

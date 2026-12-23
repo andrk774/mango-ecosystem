@@ -142,8 +142,28 @@ with sync_playwright() as pw:
                 q("#stick").click(position=dict(x=90, y=12))
                 assert not commands
                 expect(q("#note")).to_contain_text("центра")
+
+                def hold_forward():
+                    q('[data-op="F"]').hover()
+                    page.mouse.down()
+                    expect(q('[data-op="F"]')).to_have_class("on")
+                    for _ in range(30):
+                        if "F" in commands:
+                            break
+                        page.wait_for_timeout(50)
+                    assert commands[:2] == ["A", "F"], commands
+
+                hold_forward()
+                page.mouse.up()
+                page.wait_for_timeout(350)
+                assert commands[-1] == "S"
+                commands.clear()
+                hold_forward()
                 flags["stream"] = False
                 expect(q("#status")).to_contain_text("потеряна")
+                page.wait_for_timeout(450)
+                assert commands[-1] == "S" and commands.count("S") == 1
+                page.mouse.up()
             else:
                 expect(q("#signal")).to_contain_text("замкнут")
                 click("#switchWindow")
@@ -151,6 +171,12 @@ with sync_playwright() as pw:
                 click("#release")
                 expect(q("#ack")).to_contain_text("ACK")
                 assert commands == ["release"]
+                flags["stream"] = False
+                expect(q("#status")).to_contain_text("Проверьте")
+                click('[data-c="left"]')
+                assert commands == ["release"]
+                flags["stream"] = True
+                expect(q("#status")).to_contain_text("подключена")
                 flags["permit"] = False
                 expect(q("#signal")).to_contain_text("разомкнут")
                 click('[data-c="left"]')

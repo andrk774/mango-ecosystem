@@ -1,3 +1,4 @@
+import { drills, Practice } from "./training.mjs";
 import { Vector3 } from "three";
 import {
   start,
@@ -167,6 +168,12 @@ export function taskSession(
       ...course,
       lapLength: course.points.length,
       points: [...course.points, ...course.points],
+      ...(course.bearings
+        ? { bearings: [...course.bearings, ...course.bearings] }
+        : {}),
+      ...(course.gateLayers
+        ? { gateLayers: [...course.gateLayers, ...course.gateLayers] }
+        : {}),
     };
   }
   if (id === "eco") config = { ...model, charge: 15 };
@@ -263,11 +270,12 @@ const deckAmplitude = 5;
 const deckFrequency = 0.45;
 export function markers(id, t) {
   switch (id) {
+    case "circle":
     case "land":
     case "deck":
       return [
         [
-          id === "land" ? 0 : Math.sin(t * deckFrequency) * deckAmplitude,
+          id !== "deck" ? 0 : Math.sin(t * deckFrequency) * deckAmplitude,
           0.11,
           19,
         ],
@@ -297,6 +305,7 @@ export function markers(id, t) {
 export class Assessment {
   constructor(session) {
     this.id = session.task;
+    if (Object.hasOwn(drills, this.id)) this.practice = new Practice(session);
     this.rubric = session.rubric;
     if (this.id === "duel")
       this.rivalFinish = routeLength(session.course) / rivalSpeed;
@@ -345,6 +354,10 @@ export class Assessment {
       p = f.pose(),
       m = markers(id, t);
     this.airTime = t;
+    if (this.practice) {
+      this.practice.step(f, u, dt, this.fpv);
+      this.goal = this.practice.goal;
+    }
     this.changes += u.reduce((v, x, i) => v + Math.abs(x - this.input[i]), 0);
     this.input = u;
     this.maxSpeed = Math.max(this.maxSpeed, p[7]);
@@ -489,6 +502,7 @@ export class Assessment {
     }
   }
   success(t, lesson) {
+    if (this.practice) return this.practice.issue(t, this.smooth);
     if (
       this.rubric &&
       (t > this.rubric.limit || this.smooth < this.rubric.smooth)

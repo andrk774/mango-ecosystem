@@ -81,6 +81,7 @@ with sync_playwright() as playwright:
     click("#world")
     p.select_option("#brush", "pine")
     p.locator("#builder").click(position={"x": 145, "y": 115})
+    p.once("dialog", lambda d: d.accept())
     p.reload()
     p.wait_for_selector("#fly:enabled")
     click("#edit")

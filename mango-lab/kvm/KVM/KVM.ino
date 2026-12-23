@@ -68,6 +68,7 @@ void loop() {
         newSession();
     }
     wasEnabled = on;
+    sessionTick();
     http.handleClient();
     delay(2);
 }

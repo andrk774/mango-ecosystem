@@ -26,6 +26,7 @@ export function library(tracks, selected, choose, save) {
     "Карты",
     `<p>Выбрана «${escape(chosen.name)}»</p>
  <div class="rack"><button data-act="edit">Редактор</button><button id="copyMap">Скачать JSON</button></div>
+ <h3>Старый трамвайный парк</h3><small>Занятия в депо · облегчённая графика · отдельные рекорды</small><div class="rack"><button data-act="tramShort">Короткий · 4 ворота</button><button data-act="tramLong">Длинный · 11 ворот</button></div>
  <div class="tiny">На устройстве · ворота</div>${tracks.map((t, i) => `<button class="choice" data-pick="${i}"><span>${i === selected ? "✓" : i + 1}</span><span>${label(t)}</span></button>`).join("")}
  <div class="tiny">На сервере</div>
  ${server ? '<p>Доступны всем на этом сервере до перезапуска. Хранятся последние 16 карт. Сетевая гонка использует только штатные трассы.</p><button id="publishMap">Поделиться выбранной картой</button><p id="feedback"></p><div id="shared"></div>' : "<p>Для обмена в локальной сети откройте игру через сервер гонок. В автономной версии можно передать файл JSON.</p>"}`,

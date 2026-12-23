@@ -1,3 +1,4 @@
+import { reportTrace, limited, subtitles } from "./recording.mjs";
 import { Vector3, CatmullRomCurve3 } from "three";
 import { start, clamp, fmt, lessons, sample } from "./course.mjs";
 import { $, all, download, escape, write, panel, close, note } from "./ui.mjs";
@@ -160,7 +161,9 @@ export function report(r) {
     )
     .slice(0, 10);
   const middle = median(recent.map((v) => v.time));
-  return `<details class="study"><summary>Разбор · траектория и тяга</summary>
+  return (
+    reportTrace(r) +
+    `<details class="study"><summary>Разбор · траектория и тяга</summary>
   ${middle == null ? "" : `<p>Медиана последних ${recent.length} попыток · ${fmt(middle)}. Разница ${(r.time - middle).toFixed(2)} с, включая сходы.</p>`}
   <p>${["Разгон", "Разворот", "Торможение", "Ровный ход"].map((name, i) => name + " " + seconds[i].toFixed(1) + " с").join(" · ")}</p>
   ${errors.length ? "<p>Среднее отклонение от пунктира, м</p>" + errors.map((v, i) => (v == null ? "" : `<div class="row">№${i + 1}<meter min="0" max="8" value="${v}"></meter>${v.toFixed(2)}</div>`)).join("") : ""}
@@ -184,7 +187,8 @@ export function report(r) {
   <p>Пик просадки ${r.data[voltageDrop][6]} В при ${r.data[voltageDrop][5]} А. После пика напряжение выросло максимум на ${(Math.max(...r.data.slice(voltageDrop).map((d) => d[4])) - r.data[voltageDrop][4]).toFixed(2)} В.</p>`
       : ""
   }
-  </details>`;
+  </details>`
+  );
 }
 export function progressChart() {
   const data = rows("logbook").filter(
@@ -230,7 +234,11 @@ export function timeline(r, t, other) {
   const i = Math.min(r.frames.length - 1, Math.max(0, Math.round(t * 20)));
   const values = r.data?.[i]?.slice(0, 4);
   const txt = r.marks?.find((m) => m.at <= t && m.at > t - 1.4);
-  $("#axesOverlay").hidden = !values && !txt && !other;
+  const mask = r.limits?.find(([a, b]) => a <= t && t < b)?.[2];
+  const bad = r.gaps?.some(([a, b]) => a <= t && t < b);
+  const jerk = r.jerks?.some((at) => at <= t && at > t - 0.18);
+  $("#axesOverlay").hidden =
+    !values && !txt && !other && !mask && !bad && !jerk;
   $("#axesOverlay").textContent = [
     values
       ?.map(
@@ -239,6 +247,9 @@ export function timeline(r, t, other) {
       )
       .join(" · "),
     txt?.text,
+    mask ? "Насыщение · " + limited(mask) : null,
+    bad ? "Пропущены шаги · результат недостоверен" : null,
+    jerk ? "Рывок камеры" : null,
     other ? "Соперник · " + other.course.name : null,
   ]
     .filter(Boolean)
@@ -290,13 +301,15 @@ export function replayTools(r, replay, t, records, jump) {
     "Разбор повтора",
     `
     <p>${escape(r.course.name)} · ${fmt(t)} / ${fmt(r.time)}</p>
+    <small>По записанным положениям · ${escape(r.engine || "архив до 0.7 · точная версия неизвестна")}</small>
+    ${r.score ? "<p>" + escape(r.score) + "</p>" : ""}
     ${r.issue ? `<p class="alert">${escape(r.issue)} · ${fmt(r.time)}</p><button data-lesson="${lessonFor(r.issue)}">Отработать · ${lessons[lessonFor(r.issue)][0]}</button>` : ""}
     ${report(r)}
     <label>Остановки при касании<input id="contactStop" type="checkbox" ${replay.contacts ? "checked" : ""}></label>
     ${candidates.length ? `<label>Синхронно от первых ворот<select id="second"><option value="-1">Без соперника</option>${candidates.map((v, i) => `<option value="${i}" ${v === replay.other ? "selected" : ""}>${fmt(v.time)} · ${escape(v.config.name)}</option>`).join("")}</select></label>` : ""}
     <label>С начала, с<input type="number" id="fromSec" min="0" step="0.05" value="${t.toFixed(2)}"></label>
     <label>До, с<input type="number" id="toSec" max="${r.time}" step="0.05" value="${r.time}"></label>
-    <div class="rack"><button id="clip">Фрагмент WebM</button><button id="csv">Телеметрия CSV</button></div>
+    <div class="rack"><button id="clip">Фрагмент WebM</button><button id="csv">Телеметрия CSV</button><button id="vtt">Субтитры WebVTT</button></div>
     <h3>Пометки инструктора</h3>
     <div class="rack"><input id="tagTitle" maxlength="100" placeholder="Что повторить"><button id="bookmark">Закладка</button><button id="voice">Голос · 6 с</button></div>
     <p id="recState"></p>
@@ -313,6 +326,16 @@ export function replayTools(r, replay, t, records, jump) {
   if ($("#second"))
     $("#second").onchange = (e) => (replay.other = candidates[+e.target.value]);
   $("#csv").onclick = () => download("Mango-flight.csv", csv(r));
+  $("#vtt").onclick = () => {
+    try {
+      download(
+        "Mango-flight.vtt",
+        subtitles(r, +$("#fromSec").value, +$("#toSec").value),
+      );
+    } catch (e) {
+      $("#recState").textContent = e.message;
+    }
+  };
   $("#clip").onclick = () => {
     const a = +$("#fromSec").value,
       b = +$("#toSec").value;

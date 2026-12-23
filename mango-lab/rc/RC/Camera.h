@@ -1,12 +1,54 @@
 #pragma once
+#include <stdint.h>
+
+// Single-threaded WebServer dispatcher. An owner must transfer through STOP.
+// Delivery of a video frame never renews the chosen permission period.
+struct InputLease {
+    int owner = -1;
+    uint32_t since = 0, duration = 0, stopped = 0, serial = 0;
+    bool neutralizing = false;
+    bool active(uint32_t now) const { return owner >= 0 && now - since < duration; }
+    void revoke(uint32_t now) {
+        owner = -1;
+        stopped = now;
+        neutralizing = true;
+    }
+    bool available(uint32_t now) const {
+        return owner < 0 && (!neutralizing || now - stopped >= 450);
+    }
+    bool claim(int id, uint32_t now, uint32_t seconds) {
+        if (id < 0 || !available(now) || (seconds != 15 && seconds != 60 && seconds != 300))
+            return false;
+        owner = id;
+        since = now;
+        duration = seconds * 1000;
+        serial = 0;
+        return true;
+    }
+    bool accept(int id, uint32_t now, uint32_t seq) {
+        if (!active(now) || id != owner || seq <= serial || seq > 999999999)
+            return false;
+        serial = seq;
+        return true;
+    }
+};
+
+#ifndef MANGO_LEASE_TEST
 #include "Screen.h"
 #include <WebServer.h>
 #include <WiFi.h>
 #include <esp_camera.h>
 
 static WebServer http(80);
-static String token;
-static uint32_t serialNumber, lastInput;
+struct Viewer {
+    String token;
+    uint32_t lastFrame = 0;
+    bool hasFrame = false;
+};
+static Viewer viewers[4];
+static InputLease lease;
+static String permission;
+static void (*stopInput)();
 static bool initCamera() {
     camera_config_t c = {};
     c.ledc_channel = LEDC_CHANNEL_0;
@@ -62,9 +104,39 @@ static String randomWord() {
     return String(buf);
 }
 static bool hostOk() { return http.hostHeader() == "192.168.4.1"; }
-static bool allowed() {
-    return millis() - lastInput < 300000UL && hostOk() && http.header("X-Mango") == token &&
-           (!http.hasHeader("Origin") || http.header("Origin") == "http://192.168.4.1");
+static int viewer() {
+    if (!hostOk() || (http.hasHeader("Origin") && http.header("Origin") != "http://192.168.4.1"))
+        return -1;
+    String key = http.header("X-Mango");
+    if (key.length() != 24)
+        return -1;
+    for (int i = 0; i < 4; ++i)
+        if (key == viewers[i].token && millis() - viewers[i].lastFrame < 300000UL)
+            return i;
+    return -1;
+}
+static void revokeInput() {
+    stopInput();
+    lease.revoke(millis());
+    permission = "";
+    Serial.println("Input disabled · STOP");
+}
+static void sessionTick() {
+    const uint32_t now = millis();
+    if (lease.owner >= 0 && (!lease.active(now) || now - viewers[lease.owner].lastFrame >= 950))
+        revokeInput();
+    static int previous = -1;
+    int state = lease.owner >= 0 ? 2 : 0;
+    for (auto &v : viewers) {
+        if (now - v.lastFrame >= 300000UL)
+            v.token = "";
+        if (!state && v.hasFrame && now - v.lastFrame < 1500)
+            state = 1;
+    }
+    if (previous != state) {
+        Serial.println(state == 2 ? "INPUT" : state ? "VIEW" : "DISCONNECTED");
+        previous = state;
+    }
 }
 static void noCache() {
     http.sendHeader("Cache-Control", "no-store");
@@ -73,12 +145,13 @@ static void noCache() {
     http.sendHeader("Cross-Origin-Resource-Policy", "same-origin");
 }
 static void newSession() {
-    token = randomWord();
-    serialNumber = 0;
-    lastInput = millis();
-    Serial.println("Session changed");
+    if (stopInput)
+        revokeInput();
+    for (auto &v : viewers)
+        v = Viewer{};
 }
 static void serve(const char *name, bool (*enabled)(), void (*reset)(), bool (*act)(String)) {
+    stopInput = reset;
     WiFi.mode(WIFI_AP);
     String pw = randomWord().substring(0, 16);
     if (!WiFi.softAP(name, pw.c_str(), 6, false, 1)) {
@@ -86,21 +159,54 @@ static void serve(const char *name, bool (*enabled)(), void (*reset)(), bool (*a
         return;
     }
     Serial.printf("\nWi-Fi: %s\nWPA2: %s\nhttp://192.168.4.1/\n", name, pw.c_str());
-    static const char *headers[] = {"X-Mango", "Origin"};
-    http.collectHeaders(headers, 2);
+    static const char *headers[] = {"X-Mango", "Origin", "X-Mango-Input"};
+    http.collectHeaders(headers, 3);
     newSession();
-    http.on("/", HTTP_GET, [reset]() {
+    http.on("/", HTTP_GET, []() {
         if (!hostOk())
             return http.send(403);
-        reset();
-        newSession();
-        String html = SCREEN;
-        html.replace("__SESSION__", token);
+        sessionTick();
+        for (int i = 0; i < 4; ++i) {
+            Viewer &v = viewers[i];
+            // Opening a second page must never interrupt the current operator.
+            if (i == lease.owner || (v.token.length() && millis() - v.lastFrame < 5000))
+                continue;
+            v.token = randomWord();
+            v.lastFrame = millis();
+            v.hasFrame = false;
+            String html = SCREEN;
+            html.replace("__SESSION__", v.token);
+            noCache();
+            return http.send(200, "text/html; charset=utf-8", html);
+        }
+        http.send(429, "text/plain", "Four views active. Close one and retry after 5 seconds.");
+    });
+    http.on("/claim", HTTP_POST, [enabled]() {
+        sessionTick();
+        int id = viewer();
+        if (id < 0 || !enabled() || !viewers[id].hasFrame ||
+            millis() - viewers[id].lastFrame >= 950)
+            return http.send(403);
+        String raw = http.arg("plain");
+        if (raw != "15" && raw != "60" && raw != "300")
+            return http.send(400);
+        if (!lease.claim(id, millis(), raw.toInt()))
+            return http.send(409);
+        stopInput();
+        permission = randomWord();
         noCache();
-        http.send(200, "text/html; charset=utf-8", html);
+        http.send(200, "text/plain", permission);
+    });
+    http.on("/release", HTTP_POST, []() {
+        if (lease.owner < 0 || viewer() != lease.owner || permission != http.header("X-Mango-Input"))
+            return http.send(403);
+        revokeInput();
+        http.send(204);
     });
     http.on("/frame", HTTP_GET, [enabled]() {
-        if (!allowed())
+        sessionTick();
+        int id = viewer();
+        if (id < 0)
             return http.send(403);
         if (!enabled())
             return http.send(423);
@@ -108,7 +214,12 @@ static void serve(const char *name, bool (*enabled)(), void (*reset)(), bool (*a
         if (!frame)
             return http.send(503);
         if (enabled()) {
+            sessionTick();
+            viewers[id].hasFrame = true;
+            viewers[id].lastFrame = millis();
             noCache();
+            http.sendHeader("X-Mango-Role", lease.owner == id ? "owner" :
+                            lease.available(millis()) ? "ready" : "observer");
             http.sendHeader("X-Mango-Frame", String((unsigned long)frame->timestamp.tv_sec) + "." +
                                               String((unsigned long)frame->timestamp.tv_usec));
             http.setContentLength(frame->len);
@@ -119,7 +230,9 @@ static void serve(const char *name, bool (*enabled)(), void (*reset)(), bool (*a
         esp_camera_fb_return(frame);
     });
     http.on("/input", HTTP_POST, [enabled, act, reset]() {
-        if (!allowed())
+        sessionTick();
+        int id = viewer();
+        if (id < 0 || lease.owner != id || permission != http.header("X-Mango-Input"))
             return http.send(403);
         if (!enabled()) {
             reset();
@@ -131,9 +244,8 @@ static void serve(const char *name, bool (*enabled)(), void (*reset)(), bool (*a
             return http.send(400);
         String number = body.substring(0, colon);
         uint32_t seq = number.toInt();
-        if (!seq || seq > 999999999 || String(seq) != number || seq <= serialNumber)
+        if (String(seq) != number || !lease.accept(id, millis(), seq))
             return http.send(409);
-        serialNumber = seq;
         String op = body.substring(colon + 1);
         bool ok;
         if (op == "quality1" || op == "quality2" || op == "quality3") {
@@ -147,11 +259,11 @@ static void serve(const char *name, bool (*enabled)(), void (*reset)(), bool (*a
             reset();
             return http.send(422);
         }
-        lastInput = millis();
         // No keystrokes or pointer coordinates in the log.
         Serial.printf("Input accepted #%lu at %lu ms\n", (unsigned long)seq,
-                      (unsigned long)lastInput);
+                      (unsigned long)millis());
         http.send(200, "text/plain", "ok");
     });
     http.begin();
 }
+#endif

@@ -1,6 +1,8 @@
+import { invitationStatus } from "./app/reachability.mjs";
 import { sharedTracks } from "./shared.mjs";
 const share = sharedTracks();
 import http from "node:http";
+import https from "node:https";
 import { isIPv4 } from "node:net";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -12,6 +14,8 @@ import { scoreboard } from "./app/arena-scores.mjs";
 import { controllerHTML } from "./app/arena-pad.mjs";
 import {
   formats,
+  classes,
+  ranks,
   validName,
   validSticks,
   canStart,
@@ -50,10 +54,36 @@ for (const [file, mime] of Object.entries({
   if (existsSync(path)) assets.set("/" + file, [mime, readFileSync(path)]);
 }
 let studio;
+const standalone = typeof module === "undefined" || require.main === module;
+const secure =
+  standalone &&
+  !!(
+    process.env.FPV_TLS_CERT ||
+    process.env.FPV_TLS_KEY ||
+    process.env.FPV_TLS_NAME
+  );
+const domain = (secure && process.env.FPV_TLS_NAME) || host;
+if (
+  secure &&
+  (!process.env.FPV_TLS_CERT ||
+    !process.env.FPV_TLS_KEY ||
+    !/^[a-z0-9.-]{1,253}$/i.test(domain))
+)
+  throw Error("Set FPV_TLS_CERT, FPV_TLS_KEY and optional FPV_TLS_NAME");
+const protocol = secure ? "https://" : "http://";
+const authority = () =>
+  secure ? domain + (port === 443 ? "" : ":" + port) : host + ":" + port;
 const allowed = (req) =>
-  req.headers.host === host + ":" + port ||
+  req.headers.host === authority() ||
   (studio && req.headers.host === "localhost:" + port);
-const server = http.createServer((req, res) => {
+const server = secure
+  ? https.createServer({
+      cert: readFileSync(process.env.FPV_TLS_CERT),
+      key: readFileSync(process.env.FPV_TLS_KEY),
+      minVersion: "TLSv1.2",
+    })
+  : http.createServer();
+server.on("request", (req, res) => {
   function serve(mime, data) {
     res.writeHead(200, {
       "Content-Type": mime,
@@ -73,6 +103,11 @@ const server = http.createServer((req, res) => {
     if (req.url === "/pad")
       return serve("text/html; charset=utf-8", controllerHTML);
     if (!studio && assets.has(req.url)) return serve(...assets.get(req.url));
+    if (req.url === "/invite-check.json")
+      return serve(
+        "application/json",
+        JSON.stringify({ status: invitationStatus(host, wss.clients) }),
+      );
     if (req.url === "/rooms.json") {
       const list = [...rooms.values()]
         .filter((r) => !r.done)
@@ -81,6 +116,7 @@ const server = http.createServer((req, res) => {
           track: r.track,
           courseName: r.course.name,
           format: r.format,
+          category: r.category,
           phase: r.phase,
           locked: !!r.password,
           pilots: pilots(r).length,
@@ -105,7 +141,7 @@ const wss = new WebSocketServer({
   maxPayload: 512,
   perMessageDeflate: false,
   verifyClient: ({ req, origin }) =>
-    allowed(req) && origin === "http://" + req.headers.host,
+    allowed(req) && origin === protocol + req.headers.host,
 });
 
 const zero = [0, 0, 0, 0],
@@ -162,6 +198,7 @@ function lobby(room, only) {
       track: room.track,
       course: typeof room.track === "string" ? room.course : undefined,
       format: room.format,
+      category: room.category,
       locked: !!room.password,
       phase: room.phase,
       players,
@@ -197,7 +234,7 @@ function start(room, racers, phase) {
     id: crew[0].id,
     name: relay ? teams[i] : crew[0].name,
     team: room.format === "squads" ? i % 2 : undefined,
-    flight: new Flight(room.course, presets[0]),
+    flight: new Flight(room.course, presets[classes[room.category]]),
     frames: [],
   }));
   for (const e of room.entries) {
@@ -246,6 +283,7 @@ function snapshot(e) {
     names: e.crew.map((p) => p.name),
     ids: e.crew.map((p) => p.id),
     driver: driver(e).id,
+    model: driver(e).id,
     pose: e.flight.pose(),
     time: e.flight.t,
     splits: e.flight.splits,
@@ -255,6 +293,8 @@ function snapshot(e) {
 }
 function complete(room, players, now) {
   players.sort(place);
+  const positions = ranks(players, stepSize);
+  players.forEach((p, i) => (p.rank = positions[i]));
   scores.record(
     room.track,
     players,
@@ -262,6 +302,7 @@ function complete(room, players, now) {
     room.format === "tournament"
       ? { event: room.event, phase: room.phase, course: room.course.name }
       : null,
+    room.category,
   );
   room.replays.push({
     phase: room.phase,
@@ -289,12 +330,15 @@ function complete(room, players, now) {
       if (!players.some((p) => p.id === q.id)) {
         players.push({
           ...q,
+          rank: players.length + 1,
           end: "Квалификация · " + (q.end === "finish" ? fmt(q.time) : q.end),
         });
       }
   }
   room.done = {
     type: "results",
+    category: room.category,
+    event: room.event,
     players,
     events: room.events,
     replays: room.replays,
@@ -305,6 +349,26 @@ function complete(room, players, now) {
   };
   room.expiry = now + grace;
   for (const p of room.group) send(p, room.done);
+}
+function nextRelayModel(room, e) {
+  const previous = e.flight;
+  const f = new Flight(room.course, presets[classes[room.category]]);
+  f.addObstacles(room.course.objects);
+  // Keep timing and spatial continuity at the gate. Each pilot flies
+  // a fresh model, with its own battery, motors, controller and damage.
+  for (const k of ["t", "index", "splits", "heading"]) f[k] = previous[k];
+  f.pos.copy(previous.pos);
+  f.rot.copy(previous.rot);
+  f.vel.copy(previous.vel);
+  f.body.setTranslation(f.pos, true);
+  f.body.setRotation(f.rot, true);
+  f.body.setLinvel(f.vel, true);
+  f.body.setAngvel(previous.body.angvel(), true);
+  previous.dispose();
+  e.flight = f;
+  const p = driver(e);
+  p.sticks = zero;
+  event(room, p, "Новый этап · передача на воротах №" + f.index);
 }
 function simulate(room, now) {
   if (room.done) {
@@ -341,6 +405,7 @@ function simulate(room, now) {
       else e.flight.step(p.until || now - p.seen > 500 ? zero : p.sticks);
       if (e.flight.index !== index)
         event(room, p, "Ворота №" + e.flight.index + " · " + fmt(e.flight.t));
+      if (!e.flight.end && driver(e) !== p) nextRelayModel(room, e);
       if (e.flight.end)
         event(
           room,
@@ -370,7 +435,9 @@ function simulate(room, now) {
   if (players.every((p) => p.end)) complete(room, players, now);
 }
 
-wss.on("connection", (ws) => {
+wss.on("connection", (ws, req) => {
+  const peer = req.socket.remoteAddress;
+  ws.external = isIPv4(peer) && peer !== host && !peer.startsWith("127.");
   ws.on("error", () => ws.terminate());
   if (wss.clients.size > 48) return ws.close();
   let p = { ws, id: random(6), sticks: zero, seen: 0 };
@@ -485,6 +552,10 @@ wss.on("connection", (ws) => {
             ? share.get(m.track)
             : null;
         if (!course) return fail("Нет такой трассы");
+        const category = m.category ?? "Scout";
+        if (typeof category !== "string" || !Object.hasOwn(classes, category))
+          return fail("Неизвестный класс");
+        p.category = category;
         const format = m.format ?? "race";
         if (typeof format !== "string" || !Object.hasOwn(formats, format))
           return fail("Нет такого формата");
@@ -492,6 +563,7 @@ wss.on("connection", (ws) => {
         p.room = {
           track: m.track,
           course,
+          category,
           events: [],
           event: random(12),
           replays: [],
@@ -522,6 +594,9 @@ wss.on("connection", (ws) => {
           )
         )
           return fail("Выберите другое имя. Этот пилот уже в комнате.");
+        p.category = m.category ?? "Scout";
+        if (!p.viewer && p.category !== room.category)
+          return fail("Выберите класс " + room.category);
         p.room = room;
       }
       p.token = random(16);
@@ -551,7 +626,8 @@ wss.on("connection", (ws) => {
       if (
         list[0] === p &&
         canStart(r.format, list.length) &&
-        list.every((q) => !q.until)
+        (r.format !== "relay" || r.course.points.length >= list.length / 2) &&
+        list.every((q) => !q.until && q.category === r.category)
       )
         start(r, list, r.format === "tournament" ? "qualification" : r.format);
     }
@@ -574,7 +650,7 @@ export function startStudio(localPort, handle) {
   studio = handle;
   return startServer();
 }
-if (typeof module === "undefined" || require.main === module) startServer();
+if (standalone) startServer();
 async function startServer() {
   await loadPhysics();
   setInterval(() => {
@@ -591,6 +667,8 @@ async function startServer() {
     }
   }, 5000);
   server.listen(port, host, () =>
-    console.log(`Mango ${studio ? "Studio" : "FPV"} http://${host}:${port}/`),
+    console.log(
+      `Mango ${studio ? "Studio" : "FPV"} ${protocol}${authority()}/`,
+    ),
   );
 }

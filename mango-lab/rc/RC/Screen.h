@@ -130,16 +130,30 @@ static const char SCREEN[] = R"page(<!doctype html>
       display: none;
     }
     #frameBox {
-      position:relative;
+      position: relative;
       overflow: auto;
     }
     #frameBox.guides:after {
-      position:absolute;inset:0;pointer-events:none;content:"";
-      background:linear-gradient(to right, #fdb8 1px,transparent 1px),linear-gradient(#fdb8 1px,transparent 1px);background-size:12.5% 12.5%;
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      content: "";
+      background:
+        linear-gradient(to right, #fdb8 1px, transparent 1px),
+        linear-gradient(#fdb8 1px, transparent 1px);
+      background-size: 12.5% 12.5%;
     }
-    details {margin-top:15px}
-    output{display:block; margin-block:6px; font-size:14px}
-    #sessions {white-space:pre-wrap}
+    details {
+      margin-top: 15px;
+    }
+    output {
+      display: block;
+      margin-block: 6px;
+      font-size: 14px;
+    }
+    #sessions {
+      white-space: pre-wrap;
+    }
     select {
       padding: 6px;
       border-radius: 6px;
@@ -158,7 +172,20 @@ static const char SCREEN[] = R"page(<!doctype html>
       <option value="3">Чётче</option></select
     ><button id="zoom">1×</button>
   </footer>
-  <output id="signal"></output><output id="ack"></output>
+  <output id="signal"></output
+  ><output id="ack"></output>
+  <section id="lease" hidden>
+    <output id="role"></output>
+    <footer>
+      <select id="lifetime" aria-label="Срок ввода">
+        <option value="15">15 с</option>
+        <option value="60" selected>1 мин</option>
+        <option value="300">5 мин</option>
+      </select>
+      <button id="claim">Разрешить ввод</button>
+      <button id="yield" hidden>Стоп и передать</button>
+    </footer>
+  </section>
   <p id="note"></p>
   <div id="drive" hidden>
     <i></i><button data-op="F">↑</button><i></i><button data-op="L">←</button
@@ -168,11 +195,31 @@ static const char SCREEN[] = R"page(<!doctype html>
   <button id="stick" hidden>Джойстик</button>
   <section id="keyboard" hidden>
     <output id="heldKeys">На панели · —</output>
-    <footer><button id="release">Отпустить все</button>
-    <button id="switchWindow">Alt + Tab…</button></footer>
-    <details><summary>Скорость и ускорение</summary>
-    <label>Множитель<input type="range" id="speed" min="0.5" step=".25" max="3" value="2"></label>
-    <label>Ускорение<input type="range" id="accel" min="0" max="2" step=".1" value="0"></label></details>
+    <footer>
+      <button id="release">Отпустить все</button>
+      <button id="switchWindow">Alt + Tab…</button>
+    </footer>
+    <details>
+      <summary>Скорость и ускорение</summary>
+      <label
+        >Множитель<input
+          type="range"
+          id="speed"
+          min="0.5"
+          step=".25"
+          max="3"
+          value="2"
+      /></label>
+      <label
+        >Ускорение<input
+          type="range"
+          id="accel"
+          min="0"
+          max="2"
+          step=".1"
+          value="0"
+      /></label>
+    </details>
     <div id="pad">Сенсорная панель</div>
     <footer>
       <button data-c="left">Левая</button><button data-c="right">Правая</button
@@ -193,36 +240,71 @@ static const char SCREEN[] = R"page(<!doctype html>
     <div id="letters"></div>
   </section>
   <small
-    >Сеанс истекает через 5 минут без команд · Локальная сеть ·
+    >Просмотр истекает через 5 минут без кадров · Локальная сеть ·
     <a href="/">Обновить сеанс</a></small
   >
-  <details><summary>Калибровка по таблице 8 × 8</summary>
-  <p>Откройте таблицу Studio на другом экране. При 1× совместите центр и границы, затем подберите наклон изображения.</p>
-  <button id="guides">Сетка</button>
-  <label>Наклон, ° <input id="roll" type="range" value="0" min="-15" max="15" step=".5"></label>
-  <label>Питание 5 В · показание мультиметра, В <input type="number" step=".01" id="voltage" min="0" max="10"></label><output id="supply"></output></details>
-  <details><summary>Локальные сеансы</summary><small id="sessions"></small></details>
+  <details>
+    <summary>Калибровка по таблице 8 × 8</summary>
+    <p>
+      Откройте таблицу Studio на другом экране. При 1× совместите центр и
+      границы, затем подберите наклон изображения.
+    </p>
+    <button id="guides">Сетка</button>
+    <label
+      >Наклон, °
+      <input id="roll" type="range" value="0" min="-15" max="15" step=".5"
+    /></label>
+    <label
+      >Питание 5 В · показание мультиметра, В
+      <input type="number" step=".01" id="voltage" min="0" max="10" /></label
+    ><output id="supply"></output>
+  </details>
+  <details>
+    <summary>Качество видеосвязи</summary>
+    <output id="diagnostics"></output>
+    <small
+      >Отброшены повторы JPEG, ошибки декодирования и пропуски запросов.
+      Пропуски между снимками на камере неизвестны.</small
+    >
+  </details>
+  <details id="trial">
+    <summary>Проверка раскладки без отправки</summary>
+    <input id="testKey" placeholder="Нажмите клавишу" /><output
+      id="position"
+    ></output>
+  </details>
+  <details>
+    <summary>Локальные сеансы</summary>
+    <small id="sessions"></small>
+  </details>
   <script>
     const el = (x) => document.getElementById(x),
       rc = "RC" === "RC",
       headers = { "X-Mango": "__SESSION__" };
-    const sessionKey="mango-camera-v1";
-    function logSession(event){
-      try{
-        const items=JSON.parse(localStorage.getItem(sessionKey)||"[]");
-        items.unshift(new Date().toISOString()+" RC "+event);
+    const sessionKey = "mango-camera-v1";
+    function logSession(event) {
+      try {
+        const items = JSON.parse(localStorage.getItem(sessionKey) || "[]");
+        items.unshift(new Date().toISOString() + " RC " + event);
         items.splice(30);
-        localStorage.setItem(sessionKey,JSON.stringify(items));
-        el("sessions").textContent=items.join("\n");
-      }catch{el("sessions").textContent="Память недоступна"}
+        localStorage.setItem(sessionKey, JSON.stringify(items));
+        el("sessions").textContent = items.join("\n");
+      } catch {
+        el("sessions").textContent = "Память недоступна";
+      }
     }
     logSession("открыта панель");
-    window.addEventListener("pagehide",()=>logSession("выход"));
-    el("guides").onclick=()=>el("frameBox").classList.toggle("guides");
-    el("roll").oninput=e=>el("view").style.transform="rotate("+e.target.value+"deg)";
-    el("voltage").oninput=e=>{
-      const v=e.target.valueAsNumber;
-      el("supply").textContent=Number.isFinite(v)?v+" V "+(v<4.75?"⚠ Просадка":v>5.25?"⚠ Выше 5.25 В":""):"—";
+    window.addEventListener("pagehide", () => logSession("выход"));
+    el("guides").onclick = () => el("frameBox").classList.toggle("guides");
+    el("roll").oninput = (e) =>
+      (el("view").style.transform = "rotate(" + e.target.value + "deg)");
+    el("voltage").oninput = (e) => {
+      const v = e.target.valueAsNumber;
+      el("supply").textContent = Number.isFinite(v)
+        ? v +
+          " V " +
+          (v < 4.75 ? "⚠ Просадка" : v > 5.25 ? "⚠ Выше 5.25 В" : "")
+        : "—";
     };
     el("drive").style.display = rc ? "grid" : "none";
     el("keyboard").hidden = rc;
@@ -239,14 +321,112 @@ static const char SCREEN[] = R"page(<!doctype html>
       active = false,
       busy = false;
     const fresh = () => performance.now() - frame < 950 && !document.hidden;
+    let managed = false,
+      permission = "",
+      deadline = 0,
+      generation = 0,
+      received = "—",
+      decodeMS = 0,
+      dropped = 0;
+    const frames = [];
+    const operator = () =>
+      !managed || (!!permission && performance.now() < deadline);
+    const auth = () =>
+      permission ? { ...headers, "X-Mango-Input": permission } : headers;
+    function controls(on) {
+      el("drive").style.display = on && rc ? "grid" : "none";
+      el("keyboard").hidden = !on || rc;
+      el("stick").hidden = !on || !rc;
+      el("quality").disabled = !on;
+      el("claim").hidden = el("lifetime").hidden = on;
+      el("yield").hidden = !on;
+    }
+    function clearControl() {
+      generation++;
+      halt();
+      if (permission)
+        fetch("/release", {
+          method: "POST",
+          headers: auth(),
+          keepalive: true,
+        }).catch(() => {});
+      permission = "";
+      keysDown.clear();
+      showKeys();
+      touches.clear();
+      el("type").value = "";
+      if (managed) {
+        controls(false);
+        el("claim").disabled = true;
+        el("role").textContent = "Наблюдатель · ввод закрыт";
+      }
+    }
+    function updateRole(role) {
+      if (!role && !managed) return; // panel connected to older firmware
+      managed = true;
+      el("lease").hidden = false;
+      if (permission && (role !== "owner" || !operator())) clearControl();
+      const on = operator();
+      controls(on);
+      el("claim").disabled = role !== "ready";
+      el("role").textContent = on
+        ? "Управление · " +
+          Math.ceil((deadline - performance.now()) / 1000) +
+          " с"
+        : "Наблюдатель · " +
+          (role === "ready" ? "ввод свободен" : "ввод занят");
+    }
+    el("claim").onclick = async () => {
+      if (!fresh() || !managed || permission) return;
+      const seconds = el("lifetime").value,
+        begin = performance.now(),
+        attempt = ++generation;
+      el("claim").disabled = true;
+      try {
+        const r = await fetch("/claim", {
+          method: "POST",
+          headers,
+          body: seconds,
+        });
+        const value = await r.text();
+        if (!r.ok || !/^[0-9a-f]{24}$/.test(value)) throw Error();
+        if (generation !== attempt || !fresh()) {
+          await fetch("/release", {
+            method: "POST",
+            headers: { ...headers, "X-Mango-Input": value },
+          });
+          return;
+        }
+        permission = value;
+        deadline = begin + Number(seconds) * 1000;
+        logSession("ввод " + seconds + " с");
+        updateRole("owner");
+      } catch {
+        el("role").textContent = "Ввод недоступен. Проверьте сеанс.";
+      }
+    };
+    el("yield").onclick = clearControl;
+    el("trial").hidden = rc;
+    el("testKey").onkeydown = (e) => {
+      e.preventDefault();
+      const k = e.key.toLowerCase();
+      const index =
+        k.length === 1 ? Math.max(en.indexOf(k), ru.indexOf(k)) : -1;
+      el("position").textContent =
+        e.code +
+        " · " +
+        e.key +
+        (index < 0 ? "" : " · " + en[index] + " / " + ru[index]);
+    };
     async function send(code) {
+      if (!operator()) return false;
       const abort = new AbortController(),
         timer = setTimeout(() => abort.abort(), 340);
       try {
         return (
           await fetch("/input", {
             method: "POST",
-            headers,
+            headers: auth(),
             signal: abort.signal,
             body: ++seq + ":" + code,
           })
@@ -266,33 +446,50 @@ static const char SCREEN[] = R"page(<!doctype html>
       document.querySelectorAll(".on").forEach((b) => b.classList.remove("on"));
       send("S");
     }
-    let delay=65, stamp="",permit="—";
+    let delay = 65,
+      stamp = "",
+      permit = "—";
     async function camera() {
       const ac = new AbortController(),
         timer = setTimeout(() => ac.abort(), 1400);
       try {
         if (document.hidden) throw Error();
         const begin = performance.now();
+        const attempt = generation;
         const r = await fetch("/frame", { headers, signal: ac.signal });
-        permit=r.ok?"GPIO2 замкнут":r.status===423?"GPIO2 разомкнут":"Сеанс недействителен";
+        permit = r.ok
+          ? "GPIO2 замкнут"
+          : r.status === 423
+            ? "GPIO2 разомкнут"
+            : "Сеанс недействителен";
         if (!r.ok) throw Error();
-        const ts=r.headers.get("X-Mango-Frame");
-        if(ts&&ts===stamp)throw Error();
-        stamp=ts;
+        const ts = r.headers.get("X-Mango-Frame");
+        if (ts && ts === stamp) throw Error();
+        stamp = ts;
         const data = await r.blob();
         if (!data.size || data.type !== "image/jpeg") throw Error();
         const next = URL.createObjectURL(data);
         el("view").src = next;
         if (url) URL.revokeObjectURL(url);
         url = next;
+        const decodeStart = performance.now();
+        received = new Date().toLocaleTimeString();
         await el("view").decode();
+        decodeMS = performance.now() - decodeStart;
+        frames.push(performance.now());
+        if (generation === attempt) updateRole(r.headers.get("X-Mango-Role"));
         frame = performance.now();
-        delay=frame-begin>220?Math.min(320,delay+50):Math.max(65,delay-20);
-        el("delay").textContent = "JPEG " + Math.round(frame - begin) + " мс · Δ "+delay+" мс";
+        delay =
+          frame - begin > 220
+            ? Math.min(320, delay + 50)
+            : Math.max(65, delay - 20);
+        el("delay").textContent =
+          "JPEG " + Math.round(frame - begin) + " мс · Δ " + delay + " мс";
         el("status").textContent = "Камера подключена";
       } catch {
+        if (!document.hidden) dropped++;
         frame = -1e6;
-        halt();
+        clearControl();
         el("view").removeAttribute("src");
         el("status").textContent = rc
           ? "Связь потеряна"
@@ -303,10 +500,27 @@ static const char SCREEN[] = R"page(<!doctype html>
       }
     }
     camera();
-    setInterval(()=>{
-      const age=performance.now()-frame;
-      el("signal").textContent=(rc?"":(age<950||permit==="GPIO2 разомкнут"?permit:"GPIO2 ?")+" · ")+(age<950?"Кадр "+Math.round(age)+" мс":"Нет свежего кадра");
-    },200);
+    setInterval(() => {
+      const age = performance.now() - frame;
+      if (permission && (!fresh() || !operator())) clearControl();
+      while (frames.length && performance.now() - frames[0] > 5000)
+        frames.shift();
+      el("diagnostics").textContent =
+        "Последний JPEG " +
+        received +
+        " · декодирование " +
+        decodeMS.toFixed(1) +
+        " мс · " +
+        (frames.length / 5).toFixed(1) +
+        " кадр/с за 5 с · отброшено " +
+        dropped;
+      el("signal").textContent =
+        (rc
+          ? ""
+          : (age < 950 || permit === "GPIO2 разомкнут" ? permit : "GPIO2 ?") +
+            " · ") +
+        (age < 950 ? "Кадр " + Math.round(age) + " мс" : "Нет свежего кадра");
+    }, 200);
     for (const b of document.querySelectorAll("[data-op]")) {
       b.oncontextmenu = (e) => e.preventDefault();
       b.onpointerdown = async (e) => {
@@ -327,9 +541,10 @@ static const char SCREEN[] = R"page(<!doctype html>
       halt();
       send("S");
     };
-    window.addEventListener("blur", halt);
-    window.addEventListener("pagehide", halt);
-    document.addEventListener("visibilitychange", halt);
+    window.addEventListener("blur", clearControl);
+    window.addEventListener("pagehide", clearControl);
+    document.addEventListener("freeze", clearControl);
+    document.addEventListener("visibilitychange", clearControl);
     setInterval(async () => {
       if (!fresh()) halt();
       if (!active || busy) return;
@@ -343,8 +558,11 @@ static const char SCREEN[] = R"page(<!doctype html>
     async function key(code) {
       if (!fresh() || busy || rc) return;
       busy = true;
-      const start=performance.now(),ok=await send(code);
-      el("ack").textContent=ok?"ACK "+Math.round(performance.now()-start)+" мс":"Нет ACK";
+      const start = performance.now(),
+        ok = await send(code);
+      el("ack").textContent = ok
+        ? "ACK " + Math.round(performance.now() - start) + " мс"
+        : "Нет ACK";
       busy = false;
       el("note").textContent = ok
         ? help
@@ -353,13 +571,30 @@ static const char SCREEN[] = R"page(<!doctype html>
     for (const b of document.querySelectorAll("[data-c]"))
       b.onclick = () => key(b.dataset.c);
     // No persistent key-down commands are supported by the board.
-    const keysDown=new Set();
-    function showKeys(){el("heldKeys").textContent="На панели · "+([...keysDown].join(" + ")||"—")}
-    el("type").onkeyup=e=>{keysDown.delete(e.code);showKeys()};
-    el("type").onblur=()=>{keysDown.clear();showKeys()};
-    el("release").onclick=()=>{keysDown.clear();showKeys();key("release")};
-    el("switchWindow").onclick=()=>{
-      if(fresh()&&confirm("Переключить окно на подключённом ПК (Alt + Tab)?"))key("switch-window")
+    const keysDown = new Set();
+    function showKeys() {
+      el("heldKeys").textContent =
+        "На панели · " + ([...keysDown].join(" + ") || "—");
+    }
+    el("type").onkeyup = (e) => {
+      keysDown.delete(e.code);
+      showKeys();
+    };
+    el("type").onblur = () => {
+      keysDown.clear();
+      showKeys();
+    };
+    el("release").onclick = () => {
+      keysDown.clear();
+      showKeys();
+      key("release");
+    };
+    el("switchWindow").onclick = () => {
+      if (
+        fresh() &&
+        confirm("Переключить окно на подключённом ПК (Alt + Tab)?")
+      )
+        key("switch-window");
     };
     const touches = new Map();
     const pad = el("pad");
@@ -376,7 +611,18 @@ static const char SCREEN[] = R"page(<!doctype html>
         return;
       const [x, y] = touches.get(e.pointerId),
         dy = e.clientY - y;
-      const delta = (n) => Math.max(-75, Math.min(75, Math.round(+el("speed").value*n*(1+el("accel").value*Math.min(1,Math.abs(n)/24)))));
+      const delta = (n) =>
+        Math.max(
+          -75,
+          Math.min(
+            75,
+            Math.round(
+              +el("speed").value *
+                n *
+                (1 + el("accel").value * Math.min(1, Math.abs(n) / 24)),
+            ),
+          ),
+        );
       if (touches.size === 1)
         key("m," + delta(e.clientX - x) + "," + delta(dy));
       else if (Math.abs(dy) > 8) key(dy > 0 ? "scrolldown" : "scrollup");
@@ -441,8 +687,11 @@ static const char SCREEN[] = R"page(<!doctype html>
 
     stick.onpointerdown = (e) => {
       if (!e.isPrimary || op || !fresh() || !rc) return;
-      if(direction(e)){el("note").textContent="Начните с центра джойстика";return}
-      el("note").textContent=help;
+      if (direction(e)) {
+        el("note").textContent = "Начните с центра джойстика";
+        return;
+      }
+      el("note").textContent = help;
       stickId = e.pointerId;
       stick.setPointerCapture(stickId);
       stick.onpointermove(e);
@@ -474,7 +723,12 @@ static const char SCREEN[] = R"page(<!doctype html>
           halt();
         };
     el("type").onkeydown = (e) => {
-      keysDown.add(e.code);showKeys();
+      if (e.repeat && !keysDown.has(e.code)) {
+        e.preventDefault();
+        return;
+      }
+      keysDown.add(e.code);
+      showKeys();
       if (e.key === "Enter" || e.key === "Backspace") {
         e.preventDefault();
         key(e.key === "Enter" ? "k,13" : "k,8");

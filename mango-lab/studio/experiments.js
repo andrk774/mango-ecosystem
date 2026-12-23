@@ -133,8 +133,8 @@ function weatherStation() {
   prefs.forEach((k) => {
     if (pref[k] != null) qs("#" + k).value = pref[k];
   });
-  const units = ["°C", "%", "hPa"],
-    fmt = (n) => (Number.isFinite(n) ? +n.toFixed(2) : "—");
+  const units = ["°C", "%", tr("гПа", "hPa")],
+    fmt = (n) => StudioAccess.number(n);
   function age() {
     const last = qs("#last");
     last.style.whiteSpace = "pre-line";
@@ -143,7 +143,7 @@ function weatherStation() {
         .map((ch) => {
           const r = rows.findLast((r) => r[6] === ch);
           return r
-            ? `${labels[r[4]]} · ${r[6]} · ${new Date(r[0]).toLocaleString()} (${Math.floor((Date.now() - Date.parse(r[0])) / 1000)} s) · ${r[1]}°C · ${r[2]}% · ${r[3]} hPa · Td ${fmt(dewPoint(r[1], r[2]))}°C`
+            ? `${labels[r[4]]} · ${r[6]} · ${StudioAccess.date(Date.parse(r[0]))} (${Math.floor((Date.now() - Date.parse(r[0])) / 1000)} ${tr("с", "s")}) · ${fmt(r[1])}°C · ${fmt(r[2])}% · ${StudioAccess.unit(r[3], "hPa")} · Td ${fmt(dewPoint(r[1], r[2]))}°C`
             : "";
         })
         .filter(Boolean)
@@ -224,7 +224,7 @@ function weatherStation() {
         if (!group.length) return;
         const arr = group.map((a) => a[j + 1]);
         stats.push(
-          `${k ? "B" : "A"} ${unit} · ${Math.min(...arr)} / ${fmt(arr.reduce((a, b) => a + b) / arr.length)} / ${Math.max(...arr)}`,
+          `${k ? "B" : "A"} ${unit} · ${fmt(Math.min(...arr))} / ${fmt(arr.reduce((a, b) => a + b) / arr.length)} / ${fmt(Math.max(...arr))}`,
         );
         ctx.beginPath();
         let prev = -Infinity;
@@ -262,7 +262,7 @@ function weatherStation() {
           20 + Math.random() * 12,
           40 + Math.random() * 12,
           1010 + Math.random() * 8,
-        ].map(fmt)
+        ].map((value) => Number(value.toFixed(2)))
       : ["temp", "rh", "hp"].map(read);
     append([
       [
@@ -790,11 +790,44 @@ function mqttIndicator() {
 }
 
 function enhanceExperiments(name) {
+  if (name === "Robot") {
+    qs("#world3d").insertAdjacentHTML(
+      "afterend",
+      button("mechanics07", tr("Линия и механика", "Line and mechanics")),
+    );
+    bind("#mechanics07", Practicum07.robot);
+    qs("#mechanics07").insertAdjacentHTML(
+      "afterend",
+      button("mazeBot07", tr("Карта Retro", "Retro map")),
+    );
+    bind("#mazeBot07", () => {
+      const walls = get("walls", [3, 9, 10, 16, 23, 24, 25, 32, 38, 39, 40]);
+      if (!validMaze(walls))
+        return toast(
+          tr(
+            "Откройте проходимую карту в Retro",
+            "Select a playable map in Retro",
+          ),
+        );
+      robotWorld("", walls);
+    });
+  }
   if (name === "Home") mqttIndicator();
   if (name === "MQTT") mqttProject();
   if (name === "RC" || name === "KVM") {
     drivingLessons(name === "RC");
     voltmeter();
+    qs("#cameraGrid").parentElement.insertAdjacentHTML(
+      "beforebegin",
+      button(
+        "trainingCamera07",
+        tr(
+          "Учебная камера · кнопки и маска",
+          "Practice camera · switches and mask",
+        ),
+      ),
+    );
+    bind("#trainingCamera07", trainingCamera07);
   }
   if (name === "Design" || name === "Lab") fabrication(name);
 }
@@ -901,7 +934,7 @@ function enclosure(o) {
     board === "pico" ? [51, 21, 47, 11.4] : [65, 30, 58, 23];
   const cx = w / 2,
     cy = d / 2,
-    z = t + 5;
+    z = t + (o.postHeight ?? 5);
   const view = [
     cx - bw / 2,
     cy - bd / 2,
@@ -1108,14 +1141,34 @@ function casePreview(canvas, model, o) {
       shapes.push({ pts, color, z: pts.reduce((n, p) => n + p[2], 0) });
     }
   }
-  model.base.add.forEach((b, i) => box(b, i < 5 ? "#6995b94a" : "#f7b145ca"));
-  box(model.view, "#36b99779");
+  model.base.add.forEach((b, i) =>
+    box(
+      b,
+      i < 5 ? "#6995b94a" : model.blocked?.[i - 5] ? "#ff4242" : "#f7b145ca",
+    ),
+  );
+  if (o.stage >= 1) box(model.view, "#36b99779");
+  if (o.stage >= 2)
+    for (const [x, y, , , , z] of model.posts.slice(0, 4))
+      box([x + 1, y + 1, z + o.pcb, x + 4, y + 4, z + o.pcb + 1], "#ceecf9");
+  if (o.stage >= 3 && o.windowW)
+    box(
+      [
+        (o.w - o.windowW) / 2,
+        (o.d - o.windowD) / 2,
+        o.h - 1,
+        (o.w + o.windowW) / 2,
+        (o.d + o.windowD) / 2,
+        o.h,
+      ],
+      "#34e3ff",
+    );
   [...model.faces, ...model.vents].forEach((b) => box(b, "#0d243dcc"));
   function raise(b) {
     return b.map((k, i) => (i % 3 === 2 ? k + o.h + o.lift : k));
   }
-  model.cover.add.forEach((b) => box(raise(b), "#daf9ff21"));
-  model.cover.cut.forEach((b) => box(raise(b), "#10192753"));
+  if (o.stage === 4) model.cover.add.forEach((b) => box(raise(b), "#daf9ff21"));
+  if (o.stage === 4) model.cover.cut.forEach((b) => box(raise(b), "#10192753"));
   shapes
     .sort((a, b) => b.z - a.z)
     .forEach(({ pts, color }) => {
@@ -1159,12 +1212,36 @@ function caseDesigner(name) {
   ${ports.map(([k, x, w, h]) => `<div class="dual"><label><input id="enable${k}" type="checkbox">${k} · ${w}×${h}</label>${field("X", k, x)}</div>`).join("")}
   <div class="dual"><label><input id="mkVents" type="checkbox">${tr("Вентиляция", "Vents")}</label>${field("X", "Vent", 0)}</div>
   </details>
+  ${Print07.html(field)}
   <p>${tr("Проверяйте шаблон по плате. Квадратные пилотные отверстия. Уточните посадку и упругость тестовой печатью.", "Verify template against your PCB. Square pilot holes. Test fit and clip flexibility with a trial print.")}</p>
   <div class="wrap">${button("baseSTL", tr("Лоток", "Tray") + " STL")}${button("lidSTL", tr("Крышка", "Lid") + " STL")}${button("panelSVG", tr("Фасад", "Front") + " SVG")}</div></div>`,
   );
   const value = (k) => qs("#mk" + k).valueAsNumber;
   const message = qs("#caseFit");
   const exports = ["baseSTL", "lidSTL", "panelSVG"];
+  const printOutput = Print07.init(refresh);
+  if (studioShell) {
+    const flow = currentDraft().p,
+      board = Graph.boards[flow.board];
+    const screen = flow.nodes.some((n) => n.type === "oled")
+      ? 1
+      : flow.nodes.some((n) => n.type === "tft")
+        ? 2
+        : 0;
+    const canFit = flow.board === "pico";
+    message.insertAdjacentHTML(
+      "afterend",
+      `<details><summary>Flow · ${esc(board.label)}</summary>
+    <p>${canFit ? "Pico 51 × 21 мм · стойки по прямоугольнику 47 × 11,4 мм. Проверьте USB и вырез дисплея." : "У платы нет проверенного шаблона стоек. Снимите размеры перед проектированием."} ${["", "SSD1306", "ST7789"][screen]}</p>
+    ${canFit ? button("matchPCB07", "Применить Pico и выбор дисплея") : ""}</details>`,
+    );
+    bind("#matchPCB07", () => {
+      qs("#mkBoard").value = "pico";
+      qs("#mkDisplay").value = screen;
+      qs("#mkDisplay").dispatchEvent(new Event("change", { bubbles: true }));
+      refresh();
+    });
+  }
   function refresh() {
     const o = {
       w: value("W"),
@@ -1174,6 +1251,17 @@ function caseDesigner(name) {
       nozzle: value("Nozzle"),
       gap: value("Gap"),
       height: value("Height"),
+      postHeight: value("Post"),
+      pcb: value("PCB"),
+      tool: value("Tool"),
+      cable: value("Cable"),
+      radius: value("Radius"),
+      labels: qs("#mark07").checked,
+      stroke: value("Stroke"),
+      stage: qs("#stage07").selectedIndex,
+      portNames: ports
+        .filter(([k]) => qs("#enable" + k).checked)
+        .map(([k]) => k),
       board: qs("#mkBoard").value,
       lid: qs("#mkLid").value,
       yaw: value("Yaw"),
@@ -1185,16 +1273,21 @@ function caseDesigner(name) {
         .filter(([k]) => qs("#enable" + k).checked)
         .map(([k, , w, h]) => [value(k), w, h]),
     };
-    const minimum = " · T ≥ " + (2 * o.nozzle).toFixed(2) + " mm";
+    const minimum = " · T ≥ " + StudioAccess.unit(2 * o.nozzle, "mm", 2);
     try {
-      const model = enclosure(o);
+      if (!Number.isFinite(o.cable)) throw Error("Ø");
+      if (o.cable) o.ports.push([value("Entry"), o.cable, o.cable]);
+      const model = Print07.features(o, enclosure(o));
+      Print07.section(o, model);
+      qs("#mass07").disabled = false;
+      qs("#mass07").onclick = printOutput(model.base);
       casePreview(qs("#caseView"), model, o);
       message.textContent =
         "✓ " +
         tr("Внутри", "Interior") +
         " · " +
         [o.w - 2 * o.t, o.d - 2 * o.t, o.h - o.t]
-          .map((x) => +x.toFixed(2))
+          .map((x) => StudioAccess.number(x))
           .join(" × ") +
         minimum;
       message.dataset.fault = false;
@@ -1204,14 +1297,15 @@ function caseDesigner(name) {
         el.onclick = () =>
           i === 2
             ? download("panel.svg", frontPanelSVG(o, model))
-            : download(
+            : printOutput(
+                i ? model.cover : model.base,
                 i ? "cover.stl" : "tray.stl",
-                meshSTL(cutMesh(i ? model.cover : model.base)),
-              );
+              )();
       });
     } catch (err) {
       message.dataset.fault = true;
       message.textContent = "× " + err.message + minimum;
+      qs("#mass07").disabled = true;
       exports.forEach((id) => (qs("#" + id).disabled = true));
     }
   }
@@ -1225,7 +1319,10 @@ function caseDesigner(name) {
     qs("#mkScreenD").value = d;
     refresh();
   };
-  qs("#fabricator").oninput = refresh;
+  qs("#fabricator").oninput = () => {
+    message.dataset.unsaved = "true";
+    refresh();
+  };
   refresh();
 }
 // Serialize only pure predicates, without project code, actions or device credentials.

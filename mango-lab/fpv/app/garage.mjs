@@ -291,13 +291,19 @@ export function hangar(current, commit) {
       (s.hoverSeconds / 60).toFixed(1) +
       ")";
     updateBench();
+    const en = document.documentElement.lang === "en";
+    const number = (v, d) =>
+      v.toLocaleString(en ? "en-GB" : "ru-RU", {
+        minimumFractionDigits: d,
+        maximumFractionDigits: d,
+      });
     $("#ratio").innerHTML =
       schematic(s) +
       `<div>
-      <strong>${c.name} · ${Math.round(s.kg * 1000)} г</strong>
+      <strong>${c.name} · ${Math.round(s.kg * 1000)} ${en ? "g" : "г"}</strong>
       <small>${c.rotors} × ${c.motor} · ${c.diameter} × ${c.pitch}″ · ${c.cells}S</small>
-      <small>Тяга ${s.thrust.toFixed(1)} Н · Тяга / вес ${s.ratio.toFixed(2)}</small>
-      <small>Висение ${Math.round(s.hover * 100)}% · ≈ ${(s.hoverSeconds / 60).toFixed(1)} мин</small>
+      <small>${en ? "Thrust" : "Тяга"} ${number(s.thrust, 1)} ${en ? "N · Thrust / weight" : "Н · Тяга / вес"} ${number(s.ratio, 2)}</small>
+      <small>${en ? "Hover" : "Висение"} ${Math.round(s.hover * 100)}% · ≈ ${number(s.hoverSeconds / 60, 1)} ${en ? "min" : "мин"}</small>
     </div>`;
     const motor = motors[c.motor];
     $("#motorSpec").textContent =

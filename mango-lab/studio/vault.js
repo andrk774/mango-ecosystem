@@ -145,8 +145,13 @@ const Vault = (() => {
   }
   function save(n, x) {
     beforeSave(n, json(x) ?? "");
+    if (studioShell && ["draft", "weather", "cases", "program"].includes(n))
+      Connect07.event(n);
     if (n !== "draft") {
-      const ok = write(localKey(n), x);
+      const ok = write(
+        localKey(n),
+        n === "journal06" ? Recovery07.compact(x) : x,
+      );
       if (
         ok &&
         studioShell &&
@@ -198,7 +203,7 @@ const Vault = (() => {
     return (
       !!pending ||
       !!qs("#flightFrame")?.contentWindow?.studioDirty?.() ||
-      !!qs('[data-unsaved="true"]')
+      !!qs('main [data-unsaved="true"],#modal[open] [data-unsaved="true"]')
     );
   }
   function canNavigate() {
@@ -216,6 +221,18 @@ const Vault = (() => {
     return false;
   }
   function boot(route) {
+    const modal = qs("#modal");
+    const guard = (event) => {
+      if (
+        qs('[data-unsaved="true"]', modal) &&
+        !confirm(
+          tr("Закрыть без сохранения изменений?", "Discard unsaved edits?"),
+        )
+      )
+        event.preventDefault();
+    };
+    modal.addEventListener("cancel", guard);
+    modal.addEventListener("submit", guard);
     window.addEventListener("beforeunload", (e) => {
       if (guestStore || memoryStore.size || dirtyEditor()) {
         e.preventDefault();
@@ -528,12 +545,17 @@ const Vault = (() => {
     bind("#applyRestore", () => run(true));
   }
   // ZIP32, method STORE. Numeric names keep arbitrary project titles out of paths.
-  async function zip() {
+  async function zip(stage = () => {}) {
+    stage(tr("Снимок профиля", "Snapshot"));
     const b = backupData(),
       files = new Map([["workspace.json", json(b)]]);
     docs(b).forEach(([k, d], i) =>
       files.set(k + "/" + (i + 1) + ".json", json(d)),
     );
+    return pack("Mango-Studio.zip", files, stage);
+  }
+  async function pack(filename, files, stage = () => {}) {
+    stage("SHA-256");
     const encoder = new TextEncoder(),
       sums = {};
     for (const [path, text] of files) {
@@ -542,6 +564,7 @@ const Vault = (() => {
         n.toString(16).padStart(2, "0"),
       ).join("");
     }
+    stage(tr("Создание архива", "Creating archive"));
     files.set("SHA256.json", json(sums));
     const u16 = (n) => [n & 255, (n >> 8) & 255],
       u32 = (n) => [...u16(n), ...u16(n >>> 16)];
@@ -593,7 +616,7 @@ const Vault = (() => {
       ...u32(offset),
       ...u16(0),
     ]);
-    download("Mango-Studio.zip", new Blob([...data, ...directory, end]));
+    download(filename, new Blob([...data, ...directory, end]));
   }
   function settings() {
     let sizes = "";
@@ -627,7 +650,9 @@ const Vault = (() => {
     qs("#zipProfile").disabled = !crypto?.subtle;
     bind("#schedule", schedule);
     bind(guestStore ? "#leaveGuest" : "#guestProfile", guest);
-    bind("#zipProfile", () => zip().catch((e) => toast(e.message)));
+    bind("#zipProfile", () =>
+      Studio07.job("ZIP · SHA-256", zip).catch((e) => toast(e.message)),
+    );
     bind("#revisionHistory", () => {
       const list = get("revisions", []);
       popup(
@@ -665,6 +690,8 @@ const Vault = (() => {
   }
   return {
     checkExtra,
+    docs,
+    pack,
     save,
     begin,
     boot,

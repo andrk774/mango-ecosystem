@@ -43,7 +43,9 @@ Mango ID объединяет вход в приложения. Портал п�
 
 ## Mango Studio
 
-**[Mango Studio 0.6.0 Preview](mango-lab/README.md)** объединяет мастерскую электроники и симулятор Mango FPV. [Скачайте автономный HTML](mango-lab/Mango-Studio.html) через **Download raw file**. Соберите схему, настройте виртуальный дрон и пройдите [лётную школу](mango-lab/docs/FPV.md). Учётная запись не нужна.
+**[Mango Studio 0.7.0 Preview](mango-lab/README.md)** объединяет мастерскую электроники и симулятор Mango FPV. [Скачайте автономный HTML](mango-lab/Mango-Studio.html) через **Download raw file**. Соберите виртуальную лампу, пройдите [лётную школу](mango-lab/docs/FPV.md) и изучите графики полёта в лаборатории. Учётная запись не нужна.
+
+Перед обновлением сохраните копию профиля в JSON или ZIP. [Инструкция по запуску и восстановлению](mango-lab/docs/studio07.md) · [Что реализовано и что осталось проверить](mango-lab/docs/STATUS-070.md)
 
 ### Лаборатория Android
 

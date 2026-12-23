@@ -21,6 +21,10 @@ const Engineering = ((G) => {
   const color = (n) => ["#117f78", "#9654ce", "#bd631f"][G.def[n.type][1]];
   const unit = (n) =>
     ({
+      milliseconds: "ms",
+      ramp: "PWM",
+      machine: "ID",
+      median: "N",
       dht: "°C",
       ds: "°C",
       humidity: "%",
@@ -62,6 +66,20 @@ const Engineering = ((G) => {
       edges = p.edges.filter(([a, b]) => ids.has(a) && ids.has(b));
     return structuredClone({ ...G.bare(p.board), nodes, edges });
   }
+  function copyParams(n, a) {
+    for (const k of [
+      "value",
+      "note",
+      "group",
+      "states",
+      "sheet",
+      "safe",
+      "start",
+      "keep",
+      "template",
+    ])
+      if (Object.hasOwn(a, k)) n[k] = structuredClone(a[k]);
+  }
   function paste(p, source) {
     G.validate(source, false);
     const y =
@@ -70,7 +88,7 @@ const Engineering = ((G) => {
       ids = new Map();
     for (const a of source.nodes) {
       const n = G.node(p, a.type, a.x, a.y + y);
-      n.value = a.value;
+      copyParams(n, a);
       if (a.note) n.note = a.note;
       if (a.group) n.group = a.group;
       ids.set(a.id, n.id);
@@ -388,7 +406,7 @@ const Engineering = ((G) => {
       .map((a) => a.join(","))
       .join("\n");
   }
-  function simulate(p, csv, muted = new Set()) {
+  function simulate(p, csv, muted = new Set(), capture = false) {
     if (typeof csv !== "string" || csv.length > 64000)
       throw Error("CSV ≤ 64 KB");
     const [header, ...data] = csv
@@ -411,10 +429,12 @@ const Engineering = ((G) => {
       out = p.nodes.filter((n) => G.def[n.type][1] === 2).map((n) => n.id);
     let last = -1,
       epoch = 0,
-      wasOff = false;
+      wasOff = false,
+      retained = {};
     const samples = data.map((row, i) => {
       const t = Number(row[0]),
-        faults = [];
+        faults = [],
+        late = [];
       if (
         row.length !== header.length ||
         !row[0] ||
@@ -425,23 +445,50 @@ const Engineering = ((G) => {
       last = t;
       if (power && !["0", "1"].includes(row[1])) throw Error("VCC · 0/1");
       const off = power && row[1] === "0";
+      if (off && !wasOff) {
+        retained = {};
+        for (const n of p.nodes)
+          if (n.keep && ["toggle", "counter"].includes(n.type))
+            retained[n.id] = { on: mem[n.id]?.on, count: mem[n.id]?.count };
+      }
       if (wasOff && !off) {
         epoch = t;
         for (const n of p.nodes) delete mem[n.id];
+        Object.assign(mem, retained);
       }
       wasOff = off;
       inputs.forEach((n, j) => {
-        const raw = row[j + (power ? 2 : 1)],
+        const parts = row[j + (power ? 2 : 1)].split("@");
+        const raw = parts[0],
+          produced = parts.length === 2 ? Number(parts[1]) : t,
           val = Number(raw),
           m = (mem[n.id] ??= {}),
           [lo, hi] = limits(p, n);
-        if (["OPEN", "NaN"].includes(raw)) {
+        if (
+          parts.length > 2 ||
+          parts[1] === "" ||
+          !Number.isSafeInteger(produced) ||
+          produced < 0 ||
+          produced > t
+        )
+          throw Error("CSV · " + (i + 2) + " · timestamp");
+        m.fault = ["OPEN", "NaN"].includes(raw);
+        if (m.fault) {
           faults.push(n.id);
           if (raw === "NaN") return;
         } else if (!raw || !Number.isInteger(val) || val < lo || val > hi)
           throw Error(
             "CSV · " + (i + 2) + " · #" + n.id + " · " + lo + "…" + hi,
           );
+        if (!m.fault) {
+          if (produced < (m.produced ?? epoch)) {
+            m.fault = true;
+            late.push(n.id);
+            return;
+          }
+          m.produced = produced;
+          m.delay = t - produced;
+        }
         if (digital.includes(n.type)) m.pressed = raw !== "OPEN" && !!val;
         else m.level = raw === "OPEN" ? 0 : val;
       });
@@ -450,10 +497,182 @@ const Engineering = ((G) => {
       return {
         t,
         faults,
+        late,
+        stale: p.nodes.filter((n) => mem[n.id].stale).map((n) => n.id),
+        ...(capture ? { memory: structuredClone(mem) } : {}),
         values: Object.fromEntries(p.nodes.map((n) => [n.id, mem[n.id].y])),
       };
     });
     return { samples, out };
+  }
+  function violation(trace, a, b) {
+    const both = (s) => s.values[a] && s.values[b];
+    const i = trace.samples.findIndex(both);
+    if (i < 0) return null;
+    const start = trace.samples[i].t;
+    const end = trace.samples.slice(i).find((s) => !both(s));
+    return {
+      start,
+      duration: (end ?? trace.samples.at(-1)).t - start,
+      open: !end,
+    };
+  }
+  function coverage(trace) {
+    return trace.out.filter((id) => !trace.samples.some((s) => s.values[id]));
+  }
+  function virtualBus(p, sample) {
+    const rows = [];
+    const hex = (n) =>
+      "0x" + (n & 255).toString(16).toUpperCase().padStart(2, "0");
+    const word = (n) => [n >> 8, n & 255];
+    for (const n of p.nodes) {
+      const addr = {
+        ads: 0x48,
+        expander: 0x20,
+        expOut: 0x20,
+        hour: 0x68,
+        pressure: 0x76,
+        lux: n.value ? 0x5c : 0x23,
+        touch: 0x38,
+        oled: 0x3c,
+      }[n.type];
+      if (addr === undefined) continue;
+      const nack = sample.faults.includes(n.id);
+      const add = (rw, data) =>
+        rows.push(
+          [
+            sample.t,
+            "#" + n.id,
+            hex(addr),
+            rw,
+            ...data.map(hex),
+            nack ? "NACK" : "ACK",
+          ].join(" "),
+        );
+      const v = sample.values[n.id];
+      if (n.type === "lux") {
+        add("W", [0x10]);
+        if (!nack) add("R", word(Math.round(v * 1.2)));
+      } else if (n.type === "ads") {
+        add("W", [1, 0xc3 | (n.value << 4), 0x83]);
+        if (!nack) {
+          add("W", [0]);
+          add("R", word(v));
+        }
+      } else if (n.type === "hour") {
+        add("W", [2]);
+        if (!nack) add("R", [Math.floor(v / 10) * 16 + (v % 10)]);
+      } else if (n.type === "expander") {
+        add("W", [0x12 + (n.value >> 3)]);
+        if (!nack) add("R", [v ? 255 ^ (1 << n.value % 8) : 255]);
+      } else if (n.type === "expOut") {
+        const mask = p.nodes
+          .filter((n) => n.type === "expOut" && sample.values[n.id])
+          .reduce((m, n) => m | (1 << n.value), 0);
+        add("W", [0x14, mask, mask >> 8]);
+      } else add("W", [{ pressure: 0xf7, touch: 2, oled: 0x40 }[n.type]]);
+    }
+    return rows;
+  }
+  function sweep(p, csv, id, from, step, muted = new Set()) {
+    const copy = structuredClone(p),
+      n = copy.nodes.find((x) => x.type === "threshold" && x.id === id);
+    if (!n) throw Error("Threshold");
+    return Array.from({ length: 10 }, (_, i) => {
+      n.value = from + i * step;
+      const trace = simulate(copy, csv, muted);
+      return {
+        threshold: n.value,
+        active: Object.fromEntries(
+          trace.out.map((k) => [
+            k,
+            trace.samples.filter((s) => s.values[k]).length,
+          ]),
+        ),
+      };
+    });
+  }
+  async function reduceFailure(
+    p,
+    csv,
+    a,
+    b,
+    muted = new Set(),
+    cancel = () => false,
+  ) {
+    if (!violation(simulate(p, csv, muted), a, b)) throw Error("No violation");
+    const [head, ...data] = csv.trim().split(/\r?\n/);
+    let rows = data,
+      attempts = 0;
+    // Greedily remove chunks while retaining the same failing predicate.
+    for (
+      let size = Math.ceil(data.length / 2);
+      size >= 1;
+      size = Math.floor(size / 2)
+    ) {
+      for (let i = 0; i < rows.length && ++attempts < 80; ) {
+        if (cancel()) throw Error("Cancelled");
+        if (attempts % 4 === 0)
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        const reduced = rows.slice(0, i).concat(rows.slice(i + size));
+        if (
+          reduced.length &&
+          violation(simulate(p, [head, ...reduced].join("\n"), muted), a, b)
+        )
+          rows = reduced;
+        else i += size;
+      }
+    }
+    return [head, ...rows].join("\n");
+  }
+  function failureProject(p, csv, a, b) {
+    const keep = new Set([a, b]);
+    for (const id of keep)
+      for (const [from, to] of p.edges) if (to === id) keep.add(from);
+    const copy = G.bare(p.board);
+    copy.nodes = p.nodes
+      .filter((n) => keep.has(n.id))
+      .map((n) =>
+        Object.fromEntries(
+          [
+            "id",
+            "type",
+            "pins",
+            "value",
+            ...(n.type === "machine" ? ["states"] : []),
+            "safe",
+            "start",
+            "keep",
+          ]
+            .filter((k) => Object.hasOwn(n, k))
+            .map((k) => [k, n[k]]),
+        ),
+      );
+    copy.edges = p.edges.filter(([a, b]) => keep.has(a) && keep.has(b));
+    copy.nodes.forEach((n) => {
+      n.x = n.y = 0;
+    });
+    layout(copy);
+    const matrix = csv
+      .trim()
+      .split(/\r?\n/)
+      .map((row) => row.split(/[,;]/).map((s) => s.trim()));
+    const cols = matrix[0].map(
+      (key, i) => i === 0 || key === "VCC" || keep.has(+key.replace(/^#/, "")),
+    );
+    const trimmed = matrix
+      .map((row) => row.filter((_, i) => cols[i]).join(","))
+      .join("\n");
+    const trace = simulate(copy, trimmed);
+    if (!violation(trace, a, b)) throw Error("No violation");
+    copy.testRun = {
+      csv: trimmed,
+      out: trace.out,
+      ref: reference(trace),
+      exclusive: [a, b],
+    };
+    if (new Blob([JSON.stringify(copy)]).size > 96000) throw Error("96 KB");
+    return copy;
   }
   function reference({ samples, out }) {
     return samples.map((s) => [s.t, ...out.map((id) => s.values[id])]);
@@ -518,6 +737,7 @@ const Engineering = ((G) => {
     layout,
     fragment,
     paste,
+    copyParams,
     reassign,
     issues,
     bounds,
@@ -527,6 +747,12 @@ const Engineering = ((G) => {
     stimuli,
     simulate,
     reference,
+    violation,
+    coverage,
+    virtualBus,
+    sweep,
+    reduceFailure,
+    failureProject,
     mismatch,
     widths,
     vcd,
@@ -538,6 +764,16 @@ if (typeof module !== "undefined") module.exports = Engineering;
 function simulationBench(p, muted, commit) {
   const E = Engineering,
     old = p.testRun;
+  const outputs = p.nodes.filter((n) => Graph.def[n.type][1] === 2);
+  const options = (list, i) =>
+    list
+      .map(
+        (n, j) =>
+          `<option value="${n.id}" ${i === j ? "selected" : ""}>#${n.id} ${blockName(n.type)}</option>`,
+      )
+      .join("");
+  const pair = old?.exclusive;
+  const thresholds = p.nodes.filter((n) => n.type === "threshold");
   popup(
     tr("Тест сигналов", "Signal test"),
     `<section class="eng">
@@ -569,17 +805,108 @@ function simulationBench(p, muted, commit) {
   <input aria-label="CSV" type="file" id="loadCsv" accept=".csv">
   <textarea id="signalCsv" aria-label="CSV" rows="4"></textarea>
   <div class="wrap">${button("stepSignal", tr("Шаг", "Step"))}${button("breakSignal", tr("До изменения", "Until change"))}${button("runSignal", tr("Прогон", "Run"), "primary")}${button("saveSignal", tr("Запомнить эталон", "Set reference"))}${button("saveVCD", "VCD")}${button("saveCSV", "CSV")}</div>
-  <div role="status" id="signalStatus"></div><div id="oscillo"></div></section>`,
+  <div class="wrap">${button("rewindSignal", "← 20")}</div>
+  <div role="status" id="signalStatus"></div>
+  <details><summary>${tr("События, покрытие и шина I²C", "Events, coverage and I²C")}</summary>
+  <p>${tr("Столбец ms задаёт доставку. Для запаздывания пишите значение@время, например 8@20 в строке 50. Старый пакет пропускается. Шина показывает модель обмена за выбранный шаг.", "ms is arrival time. Enter value@time, e.g. 8@20 at row 50. Older packets are skipped. The bus models transactions for this step.")}</p><pre id="busSignal"></pre></details>
+  ${
+    outputs.length >= 2
+      ? `<details ${pair ? "open" : ""}><summary>${tr("Два выхода не включаются одновременно", "Outputs must not overlap")}</summary>
+    <div class="wrap"><select aria-label="A" id="ruleA">${options(outputs, 0)}</select><select aria-label="B" id="ruleB">${options(outputs, 1)}</select>
+    ${button("reduceSignal", tr("Сократить", "Reduce"))}${button("failureZip", tr("Пример ZIP", "Reproducer ZIP"))}</div>
+    <p id="ruleStatus" role="status"></p></details>`
+      : ""
+  }
+  ${
+    thresholds.length
+      ? `<details><summary>${tr("Десять порогов", "Threshold sweep")}</summary><div class="wrap">
+  <select id="sweepTarget" aria-label="Threshold">${options(thresholds, 0)}</select>
+  <label>${tr("С", "From")}<input type="number" id="sweepStart" min="0" max="4095" value="0"></label>
+  <label>Δ<input type="number" id="sweepStep" min="1" max="455" value="100"></label>
+  ${button("sweepFlow", tr("Сравнить и скачать", "Compare and download"))}</div><pre id="sweepResult"></pre></details>`
+      : ""
+  }
+  <div id="oscillo"></div></section>`,
   );
   const csv = qs("#signalCsv"),
     status = qs("#signalStatus"),
     chart = qs("#oscillo");
   csv.value = old?.csv ?? E.stimuli(p);
   let cursor = -1;
+  const first = qs("#ruleA"),
+    second = qs("#ruleB");
+  if (first) {
+    if (Array.isArray(pair) && pair.length === 2) {
+      first.value = pair[0];
+      second.value = pair[1];
+    }
+    first.onchange = second.onchange = () => run("runSignal");
+    for (const key of ["reduceSignal", "failureZip"])
+      bind("#" + key, async () => {
+        const a = +first.value,
+          b = +second.value,
+          raw = csv.value;
+        const cancel = () =>
+          !csv.isConnected || !qs("#modal").open || csv.value !== raw;
+        if (a === b) return;
+        try {
+          if (key === "failureZip" && muted.size)
+            throw Error(tr("Включите все ветви", "Unmute all branches"));
+          const reduced = await E.reduceFailure(p, raw, a, b, muted, cancel);
+          if (cancel()) return;
+          if (key === "failureZip") {
+            const graph = E.failureProject(p, reduced, a, b);
+            await Vault.pack(
+              "FlowRepro.zip",
+              new Map([
+                ["Flow.json", JSON.stringify(graph)],
+                ["signals.csv", graph.testRun.csv],
+              ]),
+            );
+          } else {
+            csv.value = reduced;
+            csv.oninput();
+            run("runSignal");
+          }
+        } catch (e) {
+          if (!cancel()) status.textContent = e.message;
+        }
+      });
+  }
+  bind("#sweepFlow", () => {
+    try {
+      const id = +qs("#sweepTarget").value;
+      const series = E.sweep(
+        p,
+        csv.value,
+        id,
+        +qs("#sweepStart").value,
+        +qs("#sweepStep").value,
+        muted,
+      );
+      qs("#sweepResult").textContent = series
+        .map((x) => x.threshold + " → " + JSON.stringify(x.active))
+        .join("\n");
+      download(
+        "Thresholds.json",
+        JSON.stringify(
+          { project: p, csv: csv.value, id, muted: [...muted], series },
+          null,
+          2,
+        ),
+      );
+    } catch (e) {
+      status.textContent = e.message;
+    }
+  });
+  const savedCsv = csv.value;
   csv.oninput = () => {
+    csv.dataset.unsaved = String(csv.value !== savedCsv);
     cursor = -1;
     chart.replaceChildren();
     status.textContent = "";
+    qs("#busSignal").textContent = "";
+    if (first) qs("#ruleStatus").textContent = "";
   };
   bind("#generateCsv", () => {
     if (!all(".eng [type=number]").every((x) => x.reportValidity())) return;
@@ -632,7 +959,9 @@ function simulationBench(p, muted, commit) {
           ? E.mismatch(ref, old.ref)
           : 0
         : -1;
-      if (action === "stepSignal") cursor = (cursor + 1) % samples.length;
+      if (action === "rewindSignal")
+        cursor = Math.max(0, (cursor < 0 ? samples.length - 1 : cursor) - 20);
+      else if (action === "stepSignal") cursor = (cursor + 1) % samples.length;
       else if (action === "breakSignal") {
         const start = cursor < 0 || cursor === samples.length - 1 ? 0 : cursor;
         cursor = samples.findIndex(
@@ -662,6 +991,34 @@ function simulationBench(p, muted, commit) {
         sample.t +
         " ms" +
         (sample.faults.length ? " ⚠ #" + sample.faults.join(", #") : "");
+      const late = samples
+        .filter((x) => x.late.length)
+        .map((x) => x.t + " ms · #" + x.late.join(", #"));
+      const missed = E.coverage(trace);
+      qs("#busSignal").textContent = [
+        tr("Не активировались", "Never active") +
+          " · " +
+          (missed.join(", ") || "—"),
+        tr("Поздние пакеты пропущены", "Late packets skipped") +
+          " · " +
+          (late.join(", ") || "—"),
+        tr("Устарело", "Stale") + " · " + (sample.stale.join(", ") || "—"),
+        ...E.virtualBus(p, sample),
+      ].join("\n");
+      if (first) {
+        const v = E.violation(trace, +first.value, +second.value);
+        qs("#ruleStatus").textContent =
+          first.value === second.value
+            ? tr("Выберите разные выходы", "Choose distinct outputs")
+            : v
+              ? "⚠ " +
+                v.start +
+                " ms · Δ " +
+                (v.open ? "≥ " : "") +
+                v.duration +
+                " ms"
+              : "✓";
+      }
       chart.innerHTML =
         '<svg viewBox="0 0 500 ' +
         (p.nodes.length * 43 + 24) +
@@ -715,6 +1072,7 @@ function simulationBench(p, muted, commit) {
   }
   for (const id of [
     "stepSignal",
+    "rewindSignal",
     "breakSignal",
     "runSignal",
     "saveSignal",
@@ -732,6 +1090,354 @@ function engineeringData() {
 }
 function saveEngineering(patch) {
   return save("engineering", { ...engineeringData(), ...patch });
+}
+
+// Front view, ordered from top to bottom. Numeric entries are Flow pin IDs.
+// The D1 mini is viewed from its labelled reverse side. P4 has double rows.
+const pinHeaders = {
+  dev: [
+    "↓",
+    ["EN", "VP", "VN", 34, 35, 32, 33, 25, 26, 27, 14, 12, 13, "GND", "VIN"],
+    [23, 22, "TX", "RX", 21, 19, 18, 5, 17, 16, 4, 2, 15, "GND", "3V3"],
+  ],
+  s3: [
+    "↑",
+    [
+      "VBUS",
+      "VSYS",
+      "GND",
+      "3V3_EN",
+      "3V3",
+      21,
+      17,
+      "GND",
+      16,
+      18,
+      "RUN",
+      15,
+      "GND",
+      3,
+      2,
+      1,
+      0,
+      "GND",
+      44,
+      43,
+    ],
+    [
+      20,
+      19,
+      "GND",
+      48,
+      47,
+      46,
+      45,
+      "GND",
+      42,
+      41,
+      40,
+      39,
+      "GND",
+      38,
+      37,
+      36,
+      35,
+      "GND",
+      34,
+      33,
+    ],
+  ],
+  c3: [
+    "↓",
+    [
+      "GND",
+      "3V3",
+      "3V3",
+      2,
+      3,
+      "GND",
+      "RST",
+      "GND",
+      0,
+      1,
+      10,
+      "GND",
+      "5V",
+      "5V",
+      "GND",
+    ],
+    ["GND", 21, 20, "GND", 9, 8, "GND", 7, 6, 5, 4, "GND", 18, 19, "GND"],
+  ],
+  c6: [
+    "↓",
+    ["3V3", "RST", 4, 5, 6, 7, 0, 1, 8, 10, 11, 2, 3, "5V", "GND", "NC"],
+    ["GND", 16, 17, 15, 23, 22, 21, 20, 19, 18, 9, "GND", 13, 12, "GND", "NC"],
+  ],
+  c5: [
+    "↓",
+    ["3V3", "RST", 2, 3, 0, 1, 6, 7, 8, 9, 10, 26, 25, "5V", "GND", "NC"],
+    [
+      "GND",
+      11,
+      12,
+      24,
+      23,
+      "NC/15",
+      27,
+      4,
+      5,
+      "NC",
+      28,
+      "GND",
+      14,
+      13,
+      "GND",
+      "NC",
+    ],
+  ],
+  s2: [
+    "↓",
+    [
+      "3V3",
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      "5V",
+      "GND",
+    ],
+    [
+      "GND",
+      "RST",
+      46,
+      45,
+      44,
+      43,
+      42,
+      41,
+      40,
+      39,
+      38,
+      37,
+      36,
+      35,
+      34,
+      33,
+      26,
+      21,
+      20,
+      19,
+      18,
+    ],
+  ],
+  p4: [
+    "↑",
+    ["3V3", 7, 8, 23, "GND", 5, 20, 21, "3V3", 25, 26, 32, "GND"],
+    ["5V", "5V", "GND", 37, 38, 4, "GND", 22, 24, "GND", 27, 33, 36],
+    ["5V", "GND", "3V3", "GND", 3, 2, 54, 47, 46, 45, "C6:12", "C6:13", "GND"],
+    [
+      "LDO4",
+      "GND",
+      0,
+      1,
+      "GND",
+      6,
+      53,
+      48,
+      "GND",
+      "C6:RX",
+      "C6:TX",
+      "C6:9",
+      "GND",
+    ],
+  ],
+  d1: [
+    "↓",
+    ["TX", "RX", 5, 4, 0, 2, "GND", "VBUS"],
+    ["RST", 17, 16, 14, 12, 13, 15, "3V3"],
+  ],
+  nano: [
+    "↑",
+    [
+      13,
+      "3V3",
+      "AREF",
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      "A6",
+      "A7",
+      "5V",
+      "RST",
+      "GND",
+      "VIN",
+    ],
+    [12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, "GND", "RST", "RX", "TX"],
+  ],
+  pico: [
+    "↑",
+    [
+      0,
+      1,
+      "GND",
+      2,
+      3,
+      4,
+      5,
+      "GND",
+      6,
+      7,
+      8,
+      9,
+      "GND",
+      10,
+      11,
+      12,
+      13,
+      "GND",
+      14,
+      15,
+    ],
+    [
+      "VBUS",
+      "VSYS",
+      "GND",
+      "3V3_EN",
+      "3V3",
+      "VREF",
+      28,
+      "AGND",
+      27,
+      26,
+      "RUN",
+      22,
+      "GND",
+      21,
+      20,
+      19,
+      18,
+      "GND",
+      17,
+      16,
+    ],
+  ],
+  stm: [
+    "↑",
+    [
+      "NC",
+      "IOREF",
+      "RST",
+      "3V3",
+      "5V",
+      "GND",
+      "GND",
+      "VIN",
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+    ],
+    [
+      "D15",
+      "D14",
+      "AREF",
+      "GND",
+      13,
+      12,
+      11,
+      10,
+      9,
+      8,
+      7,
+      6,
+      5,
+      4,
+      3,
+      2,
+      "D1",
+      "D0",
+    ],
+  ],
+};
+function pinName(id, pin) {
+  if (typeof pin !== "number") return pin;
+  if (["stm", "nano"].includes(id))
+    return pin >= 14 ? "A" + (pin - 14) : "D" + pin;
+  if (id === "d1" && pin === 17) return "A0";
+  return (id === "pico" ? "GP" : "GPIO") + pin;
+}
+function pinDiagram(id, plan) {
+  const [direction, ...columns] = pinHeaders[id],
+    b = Graph.boards[id];
+  const label =
+    {
+      dev: "DOIT 30 pin",
+      d1: tr(
+        "Пример · LOLIN D1 mini v4, вид сзади",
+        "Example · LOLIN D1 mini v4, rear view",
+      ),
+      stm: "MB1136 · CN6/CN8 · CN5/CN9",
+      p4: "USB & Power",
+    }[id] || b.label;
+  const caption =
+    '<div class="pinOrientation">USB ' + direction + " · " + label + "</div>";
+  const rows = Array.from(
+    { length: Math.max(...columns.map((c) => c.length)) },
+    (_, i) =>
+      columns
+        .map((c) => {
+          const pin = c[i],
+            used = plan.has(pin),
+            locked =
+              typeof pin === "number" &&
+              !b.pins.includes(pin) &&
+              !b.adc.includes(pin);
+          return (
+            '<div class="' +
+            (used ? "used" : locked ? "restricted" : "") +
+            '">' +
+            esc(pinName(id, pin) ?? "") +
+            (locked ? " ×" : "") +
+            (used ? " ✓ " + esc(plan.get(pin)) : "") +
+            "</div>"
+          );
+        })
+        .join(""),
+  ).join("");
+  return (
+    (direction === "↑" ? caption : "") +
+    '<div class="boardMap" style="--columns:' +
+    columns.length +
+    '">' +
+    rows +
+    "</div>" +
+    (direction === "↓" ? caption : "") +
+    "<small>" +
+    tr(
+      "✓ занято · × вне профиля · ряды условны, шаг не в масштабе",
+      "✓ used · × excluded · schematic rows, not to scale",
+    ) +
+    "</small>"
+  );
 }
 
 // Calculations use user-entered ratings. Never infer a safe current rating
@@ -765,52 +1471,7 @@ function wiringExtras(place, p) {
   }
   const entries = [...parts],
     volts = board.adcV || board.volts;
-  const pins =
-    p.board === "dev"
-      ? [
-          [
-            "EN",
-            "VP",
-            "VN",
-            34,
-            35,
-            32,
-            33,
-            25,
-            26,
-            27,
-            14,
-            12,
-            13,
-            "GND",
-            "VIN",
-          ],
-          [23, 22, "TX", "RX", 21, 19, 18, 5, 17, 16, 4, 2, 15, "GND", "3V3"],
-        ]
-      : [];
-  const map = pins.length
-    ? '<div class="boardMap">' +
-      pins
-        .map(
-          (column) =>
-            "<div>" +
-            column
-              .map(
-                (pin) =>
-                  '<div class="' +
-                  (plan.has(pin) ? "used" : "") +
-                  '">' +
-                  pin +
-                  " " +
-                  esc(plan.get(pin) || "") +
-                  "</div>",
-              )
-              .join("") +
-            "</div>",
-        )
-        .join("") +
-      "</div><center>USB ↓ · DOIT 30 pin</center>"
-    : "";
+  const map = pinDiagram(p.board, plan);
   const number = (id, l, v, min = 0) =>
     `<label>${l}<input id="${id}" type="number" min="${min}" max="1000000" step="any" required value="${v}"></label>`;
   const exp = p.nodes.filter((n) => ["expander", "expOut"].includes(n.type));
@@ -821,11 +1482,11 @@ function wiringExtras(place, p) {
   place.insertAdjacentHTML(
     "afterbegin",
     `<section class="eng">
-    <div class="wrap"><span style="color:#cc6537">━ VCC · ${board.volts} V</span><span style="color:#15947c">━ DATA</span><span style="color:#915ddb">━ CTRL</span></div>
-    <p>⚠ ${tr("Подтяжки и нагрузки на загрузочных контактах меняют режим запуска. Проверьте ревизию и отключите нагрузку до прошивки.", "Loads and pull resistors on strapping pins may change boot mode. Verify revision and disconnect loads before flashing.")} ${p.board === "dev" ? "ESP32 · GPIO 0, 2, 5, 12, 15 · Flash 6–11" : p.board === "s3" ? "S3 · Boot 0, 3, 45, 46 · USB 19, 20 · RGB 21" : board.reserved || ""}</p>
+    <div class="wrap"><span style="color:#cc6537">━ VCC · ${StudioAccess.unit(board.volts, "V")}</span><span style="color:#15947c">━ DATA</span><span style="color:#915ddb">━ CTRL</span></div>
+    <p>⚠ ${tr("Подтяжки и нагрузки на загрузочных контактах меняют режим запуска. Проверьте ревизию и отключите нагрузку до прошивки.", "Loads and pull resistors on strapping pins may change boot mode. Verify revision and disconnect loads before flashing.")} ${board.reserved} ${p.board === "p4" ? tr("На EC01 АЦП не откалиброван. Не используйте для измерений.", "ADC is uncalibrated on EC01. Do not use for measurements.") : ""}</p>
     <details><summary>${tr("Подключение по шагам", "Wiring steps")}</summary>${map}
     <ol><li>${tr("Отключите питание. Сверьте уровни и общую землю.", "Disconnect power. Verify levels and common ground.")}</li>
-    ${[...plan].map(([pin, l]) => "<li>GPIO " + pin + " → " + esc(l) + "</li>").join("")}
+    ${[...plan].map(([pin, l]) => "<li>" + pinName(p.board, pin) + " → " + esc(l) + "</li>").join("")}
     <li>${tr("Сверьте полярность, сопротивления, лимиты тока и адреса до подачи питания.", "Check polarity, resistors, current budgets and addresses before applying power.")}</li></ol>
     ${exp.length ? "MCP23017 · 0x20<table>" + Array.from({ length: 16 }, (_, i) => "<tr><td>GP" + (i < 8 ? "A" : "B") + (i % 8) + "</td><td>" + expPin(i) + "</td></tr>").join("") + "</table>" : ""}</details>
     <details><summary>${tr("Фото ревизий платы", "Revision photos")}</summary>
@@ -933,20 +1594,33 @@ function wiringExtras(place, p) {
     qs("#life").textContent =
       d <= 1 && Number.isFinite(mw) && mw > 0
         ? Object.entries(rails)
-            .map(([r, c]) => r + " V · " + c.toFixed(2) + " mA")
+            .map(
+              ([r, c]) =>
+                StudioAccess.unit(+r, "V") +
+                " · " +
+                StudioAccess.unit(c, "mA", 2),
+            )
             .join(" + ") +
           " ≈ " +
-          ((value("batteryV") * value("capacity")) / mw).toFixed(1) +
-          " h"
+          StudioAccess.unit(
+            (value("batteryV") * value("capacity")) / mw,
+            "h",
+            1,
+          )
         : "—";
     const [r1, r2] = qs("#divider").value.split("/").map(Number),
       u = (value("inputV") * r2) / (r1 + r2);
     qs("#vout").textContent =
-      u.toFixed(3) + " V · " + (u > volts ? "⚠ > " : "≤ ") + volts + " V";
+      StudioAccess.unit(u, "V", 3) +
+      " · " +
+      (u > volts ? "⚠ > " : "≤ ") +
+      StudioAccess.unit(volts, "V");
     const val =
       value("voltA") +
       ((value("rawNow") - a) * (value("voltB") - value("voltA"))) / (b - a);
-    qs("#cal").textContent = Number.isFinite(val) ? val.toFixed(3) + " V" : "—";
+    qs("#cal").textContent = Number.isFinite(val)
+      ? StudioAccess.unit(val, "V", 3)
+      : "—";
   }
   qs(".eng", place).oninput = update;
   update();

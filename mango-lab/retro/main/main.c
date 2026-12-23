@@ -12,7 +12,13 @@
 #define LEFT 23
 #define RIGHT 32
 #define ACTION 46
+#ifdef MANGO_BENCH_ROWS
+#include "esp_heap_caps.h"
+#include <stdio.h>
+#define STRIP MANGO_BENCH_ROWS
+#else
 #define STRIP 16
+#endif
 static DMA_ATTR uint16_t strip[320 * STRIP];
 static SemaphoreHandle_t done;
 static bool sent(esp_lcd_panel_io_handle_t h, esp_lcd_panel_io_event_data_t *ev, void *ctx) {
@@ -65,6 +71,9 @@ void app_main(void) {
             tick(held);
             next += 33333;
         }
+#ifdef MANGO_BENCH_ROWS
+        int64_t began = esp_timer_get_time();
+#endif
         uint16_t *frame = pixels();
         for (int y = 0; y < 240; y += STRIP) {
             for (int i = 0; i < STRIP; i++)
@@ -77,6 +86,18 @@ void app_main(void) {
             if (xSemaphoreTake(done, pdMS_TO_TICKS(200)) != pdTRUE)
                 ESP_ERROR_CHECK(ESP_ERR_TIMEOUT);
         }
+#ifdef MANGO_BENCH_ROWS
+        static unsigned samples;
+        static int64_t total;
+        total += esp_timer_get_time() - began;
+        if (++samples == 60) {
+            printf("RETRO rows=%u free=%u frame_us=%lld\n", (unsigned)STRIP,
+                   (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                   (long long)(total / samples));
+            samples = 0;
+            total = 0;
+        }
+#endif
         vTaskDelay(1);
     }
 }

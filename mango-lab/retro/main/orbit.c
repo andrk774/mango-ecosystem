@@ -9,7 +9,7 @@ typedef struct {
     int x, y, speed, bad;
 } Drop;
 static Drop drops[7];
-static int best;
+static int best, gentle;
 int mode(void) { return state; }
 int points(void) { return score; }
 int health(void) { return lives; }
@@ -71,6 +71,8 @@ static void reset(void) {
         spawn(&drops[i], -10 - i * 93);
 }
 void tick(int keys) {
+    gentle = keys & 8;
+    keys &= 7;
     if (!lives && !state) {
         reset();
         state = 0;
@@ -170,9 +172,9 @@ uint16_t *pixels(void) {
         }
     }
     // Anti-gravity skiff
-    if (!(shield % 4 >= 2)) {
-        box(x - 6, 108, 3, 3 + timecode % 3, 0xfc08);
-        box(x + 4, 108, 3, 3 + timecode % 3, 0xfc08);
+    if (gentle || !(shield % 4 >= 2)) {
+        box(x - 6, 108, 3, 3 + (gentle ? 1 : timecode % 3), 0xfc08);
+        box(x + 4, 108, 3, 3 + (gentle ? 1 : timecode % 3), 0xfc08);
         box(x - 4, 99, 9, 6, 0xcfff);
         box(x - 3, 100, 7, 4, 0x08ac);
         box(x - 10, 102, 21, 4, 0x4f7b);

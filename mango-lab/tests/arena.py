@@ -51,6 +51,7 @@ with sync_playwright() as playwright:
     click("#phone")
     host.wait_for_selector("#pairCode")
     code = host.inner_text("#pairCode")
+    expect(host.locator("#pair [role=status]")).to_contain_text("Только этот компьютер")
     expect(host.locator("#pair svg[role=img]")).to_be_visible()
     controller = page_at("pad#" + code, (735, 375))
     expect(controller.locator("#status")).to_contain_text("Подключено")

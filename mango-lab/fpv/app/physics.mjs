@@ -1,4 +1,11 @@
-import { response, windAt, landing, margin } from "./dynamics.mjs";
+import {
+  response,
+  windAt,
+  landing,
+  margin,
+  dragFactor,
+  speeds,
+} from "./dynamics.mjs";
 import R from "@dimforge/rapier3d-compat";
 import { Euler, Quaternion, Vector3 } from "three";
 import { clamp, start, crosses, gates } from "./course.mjs";
@@ -166,14 +173,14 @@ export class Flight {
       );
   }
   addObstacles(props = []) {
-    for (const [kind, x, z, w, d, h, y] of props) {
+    for (const [kind, x, z, w, d, h, y, , angle = 0] of props) {
       if (kind !== "road")
         this.world.createCollider(
-          R.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setTranslation(
-            x,
-            y + h / 2,
-            z,
-          ),
+          R.ColliderDesc.cuboid(w / 2, h / 2, d / 2)
+            .setRotation(
+              new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), angle),
+            )
+            .setTranslation(x, y + h / 2, z),
         );
     }
   }
@@ -207,6 +214,11 @@ export class Flight {
     if (this.wash > 0.5) alerts.push("Вихревой след");
     return {
       ...service,
+      ...speeds(
+        this.vel,
+        windAt(this.config, this.wind, this.t, this.pos, this.obstacles),
+      ),
+      saturation: this.saturation || 0,
       motorTemp,
       escTemp,
       batteryTemp: this.batteryTemp,
@@ -289,6 +301,7 @@ export class Flight {
         c.pidP * controllers[c.fc].response * error +
         c.pidI * this.integral[axis] -
         c.pidD * this.derivative[axis];
+      if (Math.abs(accel) > 180) this.saturation |= { x: 1, y: 2, z: 4 }[axis];
       this.torque[axis] = this.spec.inertia[axis] * clamp(accel, -180, 180);
     }
     this.w.copy(rate);
@@ -325,6 +338,11 @@ export class Flight {
         this.batteryTemp - 56,
       );
       const limit = (this.cell / 4.2) * Math.max(0.5, 1 - thermal * 0.012);
+      if (
+        demand < 0 ||
+        demand > s.thrust * response(c.curve, limit) * (1 - r.damage / 100)
+      )
+        this.saturation |= 16 << i;
       const target = Math.min(
         limit,
         response(c.curve, Math.max(0, demand / s.thrust), true),
@@ -413,6 +431,7 @@ export class Flight {
         target.z - y * Math.sin(nose),
       );
     }
+    this.saturation = 0;
     this.control(target);
     const up = this.up.set(0, 1, 0).applyQuaternion(q);
     // Centered virtual throttle keeps the nominal hover point while the
@@ -424,6 +443,7 @@ export class Flight {
       ? response(this.config.curve, command) * s.thrust
       : (s.kg * (9.81 + (throttle * (assisted ? 4 : 7) - v.y) * 4.2)) /
         Math.max(0.35, up.y);
+    if (collective < 0 || collective > s.thrust) this.saturation |= 8;
     const lift = this.motors(clamp(collective, 0, s.thrust));
     const force = this.f.copy(up).multiplyScalar(lift);
     const [wx, wz] = windAt(
@@ -440,12 +460,13 @@ export class Flight {
     force.y += support * s.kg;
     force.x -= damping * v.x * s.kg;
     force.z -= damping * v.z * s.kg;
-    const area = (s.arm * 2) ** 2 * (this.config.guard ? 1.03 : 0.76);
-    const drag = 0.5 * s.density * area;
+
     const brake = assisted ? 1.05 : 0.18;
-    force.x -= s.kg * brake * v.x + drag * windX * Math.abs(windX);
-    force.z -= s.kg * brake * v.z + drag * windZ * Math.abs(windZ);
-    force.y -= 1.35 * drag * v.y * Math.abs(v.y);
+    force.x -=
+      s.kg * brake * v.x + dragFactor(s, up.x) * windX * Math.abs(windX);
+    force.z -=
+      s.kg * brake * v.z + dragFactor(s, up.z) * windZ * Math.abs(windZ);
+    force.y -= dragFactor(s, up.y) * v.y * Math.abs(v.y);
     body.resetForces(true);
     body.resetTorques(true);
     body.addForce(force, true);

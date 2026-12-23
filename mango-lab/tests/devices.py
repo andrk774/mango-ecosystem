@@ -215,11 +215,9 @@ def packaged_flight(browser, out):
     print("Packaged game in Chromium, first simulated OLED frames", frames)
 
 
-def linux_app(browser, out):
-    if sys.platform != "linux" or platform.machine() != "x86_64":
-        return
+def linux_app(browser, out, arch, prefix=()):
     app = subprocess.Popen(
-        [out / "Mango-Studio-linux-x64", "-open=false", "-port=0"],
+        [*prefix, out / ("Mango-Studio-linux-" + arch), "-open=false", "-port=0"],
         stdout=subprocess.PIPE,
         text=True,
     )
@@ -235,7 +233,7 @@ def linux_app(browser, out):
         assert page.request.get(base + "not-served").status == 404
         assert page.request.post(base + "compile").status == 403
         page.close()
-        print("Linux x64 launcher, browser and static-only routes OK")
+        print("Linux", arch, *prefix, "launcher, browser and static-only routes OK")
     finally:
         app.terminate()
         app.wait(timeout=5)
@@ -277,6 +275,14 @@ with tempfile.TemporaryDirectory() as temporary:
         assert not errors, errors
         page.close()
         if len(sys.argv) > 1:
-            linux_app(browser, Path(sys.argv[1]))
+            if sys.platform == "linux":
+                if platform.machine() == "x86_64":
+                    linux_app(browser, Path(sys.argv[1]), "x64")
+                    if shutil.which("qemu-aarch64"):
+                        linux_app(
+                            browser, Path(sys.argv[1]), "arm64", ("qemu-aarch64",)
+                        )
+                elif platform.machine() == "aarch64":
+                    linux_app(browser, Path(sys.argv[1]), "arm64")
             packaged_flight(browser, Path(sys.argv[1]))
         browser.close()

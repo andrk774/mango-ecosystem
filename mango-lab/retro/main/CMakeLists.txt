@@ -1,1 +1,7 @@
 idf_component_register(SRCS "main.c" "orbit.c" INCLUDE_DIRS "." PRIV_REQUIRES esp_lcd esp_driver_gpio esp_driver_spi esp_timer)
+if(DEFINED MANGO_BENCH_ROWS)
+    if(NOT MANGO_BENCH_ROWS MATCHES "^(16|240)$")
+        message(FATAL_ERROR "MANGO_BENCH_ROWS must be 16 or 240")
+    endif()
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MANGO_BENCH_ROWS=${MANGO_BENCH_ROWS})
+endif()

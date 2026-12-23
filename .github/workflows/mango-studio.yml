@@ -47,5 +47,7 @@ jobs:
           path: |
             studio-check.log
             mango-lab/dist/translation-gaps.json
+            mango-lab/dist/sizes.json
+            mango-lab/docs/STATUS-070.md
             mango-lab/docs/STATUS-060.md
             mango-lab/docs/SBOM.cdx.json

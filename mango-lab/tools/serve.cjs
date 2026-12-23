@@ -6,6 +6,7 @@ const execFile = require("node:util").promisify(
   require("node:child_process").execFile,
 );
 const Graph = require("../flow/graph");
+const FlowLab = require("../studio/engineering07");
 const port = Number(process.env.MANGO_PORT || 8790);
 const files = {
   "/version.json": "application/json",
@@ -112,7 +113,13 @@ async function accessory({ name }) {
   }
   return compile(name, "dev", code);
 }
-async function compile(name, board, code) {
+async function compile(
+  name,
+  board,
+  code,
+  includeSymbols = false,
+  clean = false,
+) {
   const fqbn = Graph.boards[board].fqbn;
   if (!fqbn) throw Error("Export only");
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mango-flow-"));
@@ -124,10 +131,23 @@ async function compile(name, board, code) {
     let log, toolchain;
     try {
       const { GEMINI_API_KEY, ...env } = process.env;
+      if (clean) env.ARDUINO_BUILD_CACHE_PATH = path.join(dir, "cache");
       toolchain = await preflight(fqbn, code, env);
       const res = await execFile(
         "arduino-cli",
-        ["compile", "-j", "2", "--fqbn", fqbn, "--output-dir", out, src],
+        [
+          "compile",
+          ...(clean
+            ? ["--clean", "--build-path", path.join(dir, "build")]
+            : []),
+          "-j",
+          "2",
+          "--fqbn",
+          fqbn,
+          "--output-dir",
+          out,
+          src,
+        ],
         { timeout: 240000, maxBuffer: 1024 * 1024, env },
       );
       log = res.stdout;
@@ -148,6 +168,11 @@ async function compile(name, board, code) {
         : null;
     const hash = (v) =>
       require("node:crypto").createHash("sha256").update(v).digest("hex");
+    const partitions = app ? FlowLab.partitions(image.subarray(0x8000)) : [];
+    const ota = app ? FlowLab.otaSpace(partitions, app.length) : null;
+    const symbols = app
+      ? await fs.readFile(path.join(out, name + ".ino.elf"))
+      : null;
     const memory = {
       flash: Number(log.match(/Sketch uses (\d+)/i)?.[1]) || null,
       ram: Number(log.match(/Global variables use (\d+)/i)?.[1]) || null,
@@ -166,21 +191,26 @@ async function compile(name, board, code) {
         memory,
         sha256: hash(image),
         appSha256: app ? hash(app) : null,
+        partitions,
+        ota,
+        symbolsSha256: symbols ? hash(symbols) : null,
       },
       // The ESP ROM exposes MD5 for checking flash transfers. The manifest
       // independently identifies the local build by SHA-256.
       romChecksum: app
         ? require("node:crypto").createHash("md5").update(image).digest("hex")
         : undefined,
-      ota: app?.toString("base64"),
+      ota: ota?.ok ? app.toString("base64") : undefined,
       file,
       data: image.toString("base64"),
+      symbols: includeSymbols ? symbols?.toString("base64") : undefined,
     };
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
 }
 async function assist({ text, photo }) {
+  require("../flow/privacy.js")(text);
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw Error("GEMINI_API_KEY · провайдер не настроен");
   const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
@@ -255,7 +285,14 @@ async function handle(req, res) {
     req.method !== "POST" ||
     req.headers.origin !== "http://" + host ||
     req.headers["content-type"] !== "application/json" ||
-    !["/compile", "/accessory", "/assistant", "/local-text"].includes(file)
+    ![
+      "/compile",
+      "/compile-clean",
+      "/compile-symbols",
+      "/accessory",
+      "/assistant",
+      "/local-text",
+    ].includes(file)
   )
     return send(403, {});
   if (busy) return send(429, { error: "Busy" });
@@ -272,6 +309,11 @@ async function handle(req, res) {
     const input = JSON.parse(Buffer.concat(parts));
     const run = {
       "/compile": build,
+      "/compile-clean": async (p) =>
+        (await compile("Flow", p.board, Graph.compile(p), false, true))
+          .manifest,
+      "/compile-symbols": (p) =>
+        compile("Flow", p.board, Graph.compile(p), true),
       "/local-text": localText,
       "/assistant": assist,
       "/accessory": accessory,

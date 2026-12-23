@@ -1,5 +1,5 @@
 import * as T from "three";
-import { visual } from "./worlds.mjs";
+import { visual, gentle } from "./worlds.mjs";
 import { note } from "./ui.mjs";
 export function filter(renderer, canvas) {
   const target = new T.WebGLRenderTarget(1, 1, { depthBuffer: true }),
@@ -73,7 +73,7 @@ export function filter(renderer, canvas) {
       renderer.setViewport(0, 0, w, h);
       return;
     }
-    if (!rain && !visual.warp && visual.signal === "clean")
+    if (gentle() || (!rain && !visual.warp && visual.signal === "clean"))
       return renderer.render(scene3D, camera);
     target.setSize(canvas.width, canvas.height);
     renderer.setRenderTarget(target);
@@ -209,7 +209,17 @@ export function gpuOutput(canvas) {
   };
   return present;
 }
-export function atmosphere(root, scene, sun, hemi, sky, place, renderer) {
+export function atmosphere(
+  root,
+  scene,
+  sun,
+  hemi,
+  sky,
+  place,
+  renderer,
+  hour,
+  eco = false,
+) {
   const { weather, quality, clock } = visual;
   const mode =
     clock === "auto"
@@ -252,7 +262,8 @@ export function atmosphere(root, scene, sun, hemi, sky, place, renderer) {
     color2 = sky.low.value.clone(),
     blue = new T.Color(0x071331),
     dark = new T.Color(0x384773);
-  const light = quality === "high";
+  const light =
+    !eco && (quality === "high" || (quality === "auto" && innerWidth >= 900));
   renderer.shadowMap.enabled = light;
   sun.castShadow = light;
   if (light) {
@@ -273,13 +284,16 @@ export function atmosphere(root, scene, sun, hemi, sky, place, renderer) {
     const dt = Math.max(0, Math.min(0.12, time - prev));
     prev = time;
     const phase =
-      mode === "cycle"
-        ? (time * Math.PI) / 90
-        : ({ night: 4.5, day: 1.4, dawn: 0.06, sunset: 3.07 }[mode] ?? 1.4);
+      hour != null
+        ? ((hour - 6) * Math.PI) / 12
+        : mode === "cycle"
+          ? (time * Math.PI) / 90
+          : ({ night: 4.5, day: 1.4, dawn: 0.06, sunset: 3.07 }[mode] ?? 1.4);
     const elevation = Math.sin(phase),
       night = T.MathUtils.clamp((0.14 - elevation) * 1.6, 0, 1),
       sunset = (1 - Math.min(1, Math.abs(elevation) * 2.2)) * (1 - night);
-    const flash = weather === "storm" && time % 11.3 < 0.18 ? 1 : 0;
+    const flash =
+      !gentle() && weather === "storm" && time % 11.3 < 0.18 ? 1 : 0;
     sky.zen.value.copy(color0).lerp(blue, night);
     sky.mid.value.copy(color1).lerp(warm, sunset).lerp(blue, night);
     sky.low.value

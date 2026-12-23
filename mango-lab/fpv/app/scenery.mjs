@@ -1,4 +1,4 @@
-import { visual, zone, targets } from "./worlds.mjs";
+import { visual, zone, targets, gentle } from "./worlds.mjs";
 import { addProp } from "./construction.mjs";
 import { atmosphere, gpuOutput, filter } from "./lens.mjs";
 import { vehicle } from "./vehicle.mjs";
@@ -585,10 +585,13 @@ export function createScene(canvas) {
     trace;
   function setup(course, config, task = null, place = visual.place) {
     const low =
+      course.tram === true ||
       visual.quality === "eco" ||
       (visual.quality === "auto" && innerWidth < 650);
     const key = [
       course.map,
+      course.hour,
+      course.tram,
       place,
       visual.weather,
       visual.clock,
@@ -603,7 +606,17 @@ export function createScene(canvas) {
       const env = sky(land, course.map);
       balloons = place ? [] : valley(land, course.map, low);
       updateZone = zone(land, place, low);
-      updateAir = atmosphere(land, scene, sun, hemi, env, place, renderer);
+      updateAir = atmosphere(
+        land,
+        scene,
+        sun,
+        hemi,
+        env,
+        place,
+        renderer,
+        course.hour,
+        course.tram,
+      );
       foliage = land.children.filter((o) => o.userData.trees);
       clouds = land.children.filter((o) => o.userData.clouds);
       land.traverse((o) => {
@@ -731,6 +744,10 @@ export function createScene(canvas) {
         counts = 0;
         started = now;
         const target = Math.min(45, visual.fps);
+        if (fps < target * 0.72 && renderer.shadowMap.enabled) {
+          renderer.shadowMap.enabled = false;
+          sun.castShadow = false;
+        }
         const k = clamp(
           pixels *
             (fps < target * 0.72 ? 0.81 : fps >= target * 0.98 ? 1.08 : 1),
@@ -774,7 +791,7 @@ export function createScene(canvas) {
         camera.position.copy(body.position);
         camera.quaternion.copy(q);
         camera.rotateX((config.tilt * pi) / 180);
-        if (visual.shake && info?.damage)
+        if (!gentle() && visual.shake && info?.damage)
           camera.rotateZ(
             Math.sin(time * 87) * Math.max(0, ...info.damage) * 0.00046,
           );

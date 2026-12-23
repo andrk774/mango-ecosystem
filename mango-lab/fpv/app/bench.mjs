@@ -350,22 +350,57 @@ export function bench(get, set, scheme) {
         .join("");
     $("#trialOutput").replaceChildren();
     $("#spinOutput").replaceChildren();
+    const en = document.documentElement.lang === "en";
+    const value = (n, d) =>
+      n.toLocaleString(en ? "en-GB" : "ru-RU", {
+        minimumFractionDigits: d,
+        maximumFractionDigits: d,
+      });
+    const ref = benchComparison(s);
     $("#reference").innerHTML =
       "<h3>Контрольная точка · Bitcraze</h3>" +
       line(
-        c.name + " · 56,25% газа",
-        "≈ " + (s.thrust * response(c.curve, 0.5625)).toFixed(3) + " Н",
+        c.name + " · " + value(56.25, 2) + "%",
+        value(ref.thrust, 3) + (en ? " N" : " Н"),
       ) +
       line(
-        "Висение",
+        en ? "Hover" : "Висение",
         fmt(s.hoverSeconds) +
-          " · ≈ " +
-          (
-            s.hoverWatts /
-            (c.cells * (c.chemistry === "LiPo" ? 3.7 : 3.6))
-          ).toFixed(2) +
-          " А",
+          " · " +
+          value(ref.current, 2) +
+          (en ? " A" : " А"),
       ) +
-      "<small>Стенд Crazyflie 2.x при 56,25% PWM дал 28,6 гс (0,280 Н), 2,11 А. Crazyflie 2.1+ весит 29 г и летает до 7 мин. Сравните с Pico. Разные моторы и режимы, время полёта не равно времени висения.</small>";
+      line(
+        en ? "Consumption per minute" : "Расход за минуту",
+        value(ref.mahPerMinute, 1) + (en ? " mAh" : " мА·ч"),
+      ) +
+      line(
+        en ? "Thrust vs stand" : "Тяга к стенду",
+        value(ref.thrustDelta, 1) + "%",
+      ) +
+      line(
+        en ? "Current vs stand" : "Ток к стенду",
+        value(ref.currentDelta, 1) + "%",
+      ) +
+      "<small>" +
+      (en
+        ? "Crazyflie 2.x at 56.25% PWM measured 28.6 gf (0.280 N), 2.11 A on a stand. Crazyflie 2.1+ weighs 29 g and flies up to 7 min. Different motors and operating points. Flight time is not hover time."
+        : "Стенд Crazyflie 2.x при 56,25% PWM дал 28,6 гс (0,280 Н), 2,11 А. Crazyflie 2.1+ весит 29 г и летает до 7 мин. Сравните с Pico. Разные моторы и режимы, время полёта не равно времени висения.") +
+      "</small>";
+  };
+}
+
+// Different airframes. These relative differences are not calibration errors.
+export function benchComparison(s) {
+  const c = s.config,
+    thrust = s.thrust * response(c.curve, 0.5625);
+  const current =
+    s.hoverWatts / (c.cells * (c.chemistry === "LiPo" ? 3.7 : 3.6));
+  return {
+    thrust,
+    current,
+    mahPerMinute: (current * 1000) / 60,
+    thrustDelta: 100 * (thrust / (0.0286 * 9.80665) - 1),
+    currentDelta: 100 * (current / 2.11 - 1),
   };
 }

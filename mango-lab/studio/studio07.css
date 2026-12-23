@@ -1,0 +1,224 @@
+.studio07 {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.studio07.cardBox {
+  margin-block: 18px;
+  background: var(--card);
+  padding: clamp(14px, 2vw, 24px);
+  border-radius: 18px;
+}
+.studio07 .wrap,
+.links07 {
+  gap: 9px;
+  margin-block: 9px;
+}
+.studio07 label {
+  min-width: 0;
+}
+.studio07 input,
+.studio07 select,
+.studio07 textarea,
+.studio07 button {
+  max-width: 100%;
+}
+.studio07 input[type="number"] {
+  width: 85px;
+}
+.studio07 details {
+  padding-block: 12px;
+  border-top: 1px solid var(--line);
+}
+.studio07 summary {
+  cursor: pointer;
+  color: var(--teal);
+  font-weight: 750;
+}
+.studio07 output,
+#logView07,
+#jobList07,
+#markPreview pre,
+#restoreState pre,
+#practice07,
+#climateReading,
+#lightReading {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 35vh;
+  overflow: auto;
+  margin: 10px 0;
+}
+#dock07 {
+  display: none;
+}
+#scene07 {
+  display: flex;
+  justify-content: space-around;
+  padding: 20px;
+  border-radius: 18px;
+  margin-bottom: 14px;
+  font-size: 60px;
+  color: white;
+}
+#scene07 b {
+  color: #ffe372;
+  text-shadow: 0 0 18px #ffaf27;
+}
+.channels07 {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+  color: var(--ink);
+}
+.channels07 > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  background: var(--paper);
+  padding: 10px 14px;
+  border-radius: 12px;
+}
+.channels07 small {
+  margin-left: auto;
+}
+.channels07 svg {
+  width: 100%;
+  height: 60px;
+  color: var(--teal);
+}
+.channels07 > div:nth-child(2) svg {
+  color: #598ed9;
+}
+.channels07 > div:nth-child(3) svg {
+  color: #ce853a;
+}
+#display07 {
+  width: 256px;
+  max-width: 100%;
+  image-rendering: pixelated;
+  border-radius: 10px;
+}
+#plots07 input[type="range"] {
+  width: 100%;
+  accent-color: var(--teal);
+}
+.drop07 {
+  outline: 2px dashed var(--teal);
+}
+.studio #modal {
+  max-height: calc(var(--screen07, 100dvh) - 26px);
+  scroll-padding-block: 25px;
+}
+.studio :is(input, select, textarea) {
+  scroll-margin-block: 70px;
+}
+.studio #flightBar {
+  padding-inline: max(10px, env(safe-area-inset-left))
+    max(10px, env(safe-area-inset-right));
+}
+@media (min-width: 961px) {
+  .studio .bench .desk {
+    grid-template-columns: minmax(0, 1fr) var(--inspector07, 276px);
+  }
+}
+@media (max-width: 720px) {
+  .studio #studioHome .hubTitle:has(.links07) {
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+  .links07 > * {
+    flex: auto;
+    justify-content: center;
+  }
+  #dock07 {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 12;
+    padding: 6px max(8px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    background: var(--card);
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -10px 18px #1723380c;
+  }
+  #dock07 :is(a, button) {
+    min-height: 44px;
+    display: grid;
+    place-items: center;
+    text-align: center;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+    color: var(--ink);
+    text-decoration: none;
+    padding: 4px;
+    border-radius: 10px;
+  }
+  #dock07 .mutedCommand07 {
+    color: var(--muted);
+    border-style: dashed;
+  }
+  #dock07 [aria-current] {
+    background: var(--pale);
+    color: var(--teal);
+  }
+  .studio:has(#dock07) {
+    padding-bottom: calc(100px + env(safe-area-inset-bottom));
+  }
+  .studio:has(
+      :is(
+          input:not(
+              [type="checkbox"],
+              [type="radio"],
+              [type="range"],
+              [type="file"]
+            ),
+          textarea
+        ):focus
+    )
+    #dock07 {
+    display: none;
+  }
+  .studio #inspect {
+    max-height: var(--phone07, 380px);
+    overflow: auto;
+  }
+  .studio .bar {
+    padding-left: max(10px, env(safe-area-inset-left));
+    padding-right: max(10px, env(safe-area-inset-right));
+  }
+}
+.studio .hero .actions button {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.studio .hero .actions {
+  min-width: 0;
+  max-width: 100%;
+}
+@media (max-width: 640px) {
+  .studio .hero .actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .studio .hero .actions :is(#lampLesson, #measureFlow) {
+    grid-column: 1/-1;
+  }
+}
+.studio main[tabindex="-1"]:focus-visible {
+  outline: none;
+}
+
+.studio .studio07 button:disabled {
+  opacity: 0.72;
+  cursor: not-allowed;
+  border-style: dashed;
+}

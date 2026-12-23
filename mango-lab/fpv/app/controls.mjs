@@ -1,5 +1,16 @@
+import { controlKnots, shapeStick } from "./training.mjs";
 import { axes, stick, clamp } from "./course.mjs";
-import { $, all, panel, close, read, write, sheet, escape } from "./ui.mjs";
+import {
+  $,
+  all,
+  panel,
+  close,
+  read,
+  write,
+  sheet,
+  escape,
+  download,
+} from "./ui.mjs";
 export const modes = { assist: "Помощь", angle: "Угол", acro: "Acro" };
 const standard = () => [0, 1, 2, 3].map((i) => [i, i % 2 === 1, 0, -1, 1]);
 const layouts = {
@@ -121,6 +132,9 @@ function preferences(raw) {
   if (typeof raw.mode === "string" && Object.hasOwn(modes, raw.mode))
     result.mode = raw.mode;
   if ([0, 0.65, 1.7].includes(raw.wind)) result.wind = raw.wind;
+  try {
+    result.knots = controlKnots(raw.knots);
+  } catch {}
   result.profiles = {};
   for (const [key, c] of Object.entries(raw.profiles ?? {})) {
     if (key.startsWith("id:") && validMapping(c?.channels))
@@ -240,7 +254,7 @@ function arrange() {
       72,
       Math.min(innerWidth * 0.45, innerHeight * 0.4, 200),
     );
-    el.style.cssText = `width:${size}px;left:${clamp(xy[0] * innerWidth, size / 2, innerWidth - size / 2)}px;top:${clamp(xy[1] * innerHeight, size / 2, innerHeight - size / 2 - 24)}px;bottom:auto;right:auto;transform:translate(-50%,-50%)`;
+    el.style.cssText = `width:${size}px;left:clamp(calc(var(--in) + ${size / 2}px),${xy[0] * 100}%,calc(100% - var(--in) - ${size / 2}px));top:clamp(calc(var(--in) + ${size / 2 + 50}px),${xy[1] * 100}%,calc(100% - var(--in) - ${size / 2 + 24}px));bottom:auto;right:auto;transform:translate(-50%,-50%)`;
   });
 }
 window.addEventListener("resize", arrange);
@@ -303,7 +317,38 @@ for (const [idx, el] of sticks.entries()) {
         el.firstElementChild.style.cssText = "";
       };
 }
-export function bind(cmd) {
+export function bind(cmd, onChange) {
+  for (const type of [
+    "keydown",
+    "keyup",
+    "pointerdown",
+    "pointermove",
+    "pointerup",
+  ]) {
+    window.addEventListener(
+      type,
+      (e) => {
+        if (sheet.open || $("#hud").hidden || e.repeat) return;
+        if (
+          type.startsWith("pointer")
+            ? !e.target.closest?.(".joy")
+            : ![
+                "KeyA",
+                "KeyD",
+                "KeyW",
+                "KeyS",
+                "ArrowLeft",
+                "ArrowRight",
+                "ArrowDown",
+                "ArrowUp",
+              ].includes(e.code)
+        )
+          return;
+        onChange?.(e.timeStamp);
+      },
+      true,
+    );
+  }
   window.addEventListener("keydown", (e) => {
     if (sheet.open || $("#hud").hidden || e.ctrlKey || e.altKey || e.metaKey)
       return;
@@ -338,7 +383,7 @@ export function bind(cmd) {
       cmd("lost", "Отключён пульт " + (usedPad || e.gamepad?.id || ""));
   });
 }
-export function input() {
+export function input(source = "all") {
   const k = (p, n) => Number(keys.has(p)) - Number(keys.has(n));
   const pad = prefs.pad && getPad(),
     config = profile(pad);
@@ -352,9 +397,19 @@ export function input() {
     k("KeyW", "KeyS"),
     k("ArrowRight", "ArrowLeft"),
     k("ArrowUp", "ArrowDown"),
-  ].map((v, i) =>
-    curve(v || fingers[i] || motion?.[i - 2] || physical[i], config, i),
-  );
+  ].map((v, i) => {
+    const analog = fingers[i] || motion?.[i - 2] || physical[i];
+    const value =
+      source === "keyboard" ? v : source === "sticks" ? analog : v || analog;
+    // Undo the default power response for a custom curve. USB and
+    // touch both apply it after the dead zone. Keys are at full travel.
+    return prefs.knots
+      ? shapeStick(
+          Math.sign(value) * Math.abs(value) ** (1 / 1.45),
+          prefs.knots,
+        )
+      : curve(value, config, i);
+  });
 }
 
 // Detect one channel at a time, including its sign. A channel is complete
@@ -457,6 +512,11 @@ export function settings() {
     <div id="motion"><button id="zeroTilt">Принять наклон за центр</button><p id="gyroInfo" role="status"></p></div>
     ${slider("sensitivity", "Чувствительность", 25, 150)}${slider("expo", "Экспонента", 0, 100)}
     <details class="study"><summary>Чувствительность по осям</summary>${names.map((name, i) => slider("gain" + i, name, 25, 150)).join("")}</details>
+    <details class="study"><summary>Кривая по трём точкам</summary>
+    ${switcher("useKnots", "Заменить экспоненту и усиление", !!prefs.knots)}
+    <p>Общие выходы после мёртвой зоны для USB и экранных стиков. В центре 0%, у края 100%.</p>
+    ${[25, 50, 75].map((v, i) => "<label>Ход " + v + '% · выход, %<input type="number" id="knot' + i + '" value="' + (prefs.knots?.[i] ?? v) + '" min="1" max="99"></label>').join("")}
+    <p role="status" id="knotState"></p></details>
     <small>Экспонента смягчает движения стика около центра. Чувствительность меняет силу команды.</small>
     ${switcher("padOn", "Управление с USB-пульта или геймпада", prefs.pad)}
     <div id="mapping">
@@ -471,6 +531,7 @@ export function settings() {
       <small>Для RadioMaster включите USB Joystick, отключите передающий модуль и сверьте порядок каналов в микшере.</small>
       ${switcher("rumble", "Вибрация при ударе")}<button id="vibrate">Проверить вибрацию</button><p id="vibrateState" role="status"></p>
       <h3>Калибровка стиков</h3><p>Поставьте все стики в центр. Запустите мастер и двигайте одну ось за раз.</p>
+      <button id="axisReport">Отчёт всех профилей JSON</button><small>Содержит сохранённые пределы. Перед отчётом пройдите мастер на каждом пульте.</small>
       <button id="wizard">Мастер калибровки</button>
       <p class="alert" id="wizardStep" role="status"></p>
       ${names
@@ -487,10 +548,54 @@ export function settings() {
     </div>
     <p class="alert" id="issue" role="status"></p><button class="orange" id="save">Сохранить</button>`,
     () => {
+      previousCleanup();
       clearInterval(tick);
       listen(prefs.gyro);
     },
   );
+  $("#axisReport").onclick = () =>
+    download(
+      "Mango-axes.json",
+      JSON.stringify(
+        Object.entries(prefs.profiles).map(([id, p]) => ({
+          device: id.slice(3),
+          channels: p.channels.map(([axis, inverse, center, min, max], i) => ({
+            channel: names[i],
+            axis,
+            min,
+            center,
+            max,
+            direction: inverse ? -1 : 1,
+          })),
+        })),
+        null,
+        2,
+      ),
+    );
+  function knots() {
+    return controlKnots([0, 1, 2].map((i) => +$("#knot" + i).value));
+  }
+  const previewKnots = () => {
+    try {
+      $("#knotState").textContent = knots()
+        .map((x, i) => (i + 1) * 25 + "% → " + x + "%")
+        .join(" · ");
+    } catch (e) {
+      $("#knotState").textContent = e.message;
+    }
+  };
+  for (let i = 0; i < 3; i++) $("#knot" + i).oninput = previewKnots;
+  previewKnots();
+  const form = $("#save");
+  let edited = false;
+  const mark = () => {
+    edited = true;
+  };
+  $("#content").addEventListener("input", mark);
+  const previousCleanup = () =>
+    $("#content").removeEventListener("input", mark);
+  window.studioDirty = () =>
+    form.isConnected && (edited || moved || manual || !!automatic);
   function preview() {
     all("#joyPreview button").forEach((b, i) => {
       const [x, y, r] = joys[i];
@@ -687,7 +792,15 @@ export function settings() {
         Math.max(...values) - Math.min(...values) < 0.035
       )
         drifting = true;
-      $("#ch" + i).value = Math.round(curve(v, config, i) * 100) + "%";
+      let output = curve(v, config, i);
+      if ($("#useKnots").checked)
+        try {
+          output = shapeStick(
+            Math.sign(v) * Math.abs(v) ** (1 / 1.45),
+            knots(),
+          );
+        } catch {}
+      $("#ch" + i).value = Math.round(output * 100) + "%";
     });
     $("#drift").textContent =
       drifting && !automatic && !manual
@@ -742,6 +855,12 @@ export function settings() {
     )
       return ($("#issue").textContent =
         "Назначьте четыре разные оси и отклоните стики в обе стороны.");
+    try {
+      prefs.knots = $("#useKnots").checked ? knots() : null;
+    } catch (e) {
+      $("#issue").textContent = e.message;
+      return;
+    }
     if (use) {
       const profile = {
         ...tuning(),
@@ -767,8 +886,10 @@ export function settings() {
       gyro: gyro.checked,
       rumble: $("#rumble").checked,
     });
-    write("coach", $("#coach").checked);
-    write("controls", prefs);
+    if (!write("coach", $("#coach").checked) || !write("controls", prefs)) {
+      edited = true;
+      return;
+    }
     arrange();
     close();
   };

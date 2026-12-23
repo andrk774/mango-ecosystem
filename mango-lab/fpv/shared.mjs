@@ -29,7 +29,8 @@ export function sharedTracks() {
     }
     if (req.method !== "POST" || req.url !== "/tracks.json") return fail(405);
     if (
-      req.headers.origin !== "http://" + req.headers.host ||
+      req.headers.origin !==
+        (req.socket.encrypted ? "https://" : "http://") + req.headers.host ||
       req.headers["content-type"] !== "application/json"
     )
       return fail(403);

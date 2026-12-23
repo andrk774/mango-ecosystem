@@ -36,6 +36,16 @@ ms,1,4
 - [ESP32-C3-DevKitM-1](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32c3/esp32-c3-devkitm-1/user_guide.html) • J1 и J3, GPIO 2, 8, 9 влияют на загрузку. В профиль АЦП включена часть ADC1.
 - [ESP32-C6-DevKitC-1 v1.2](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32c6/esp32-c6-devkitc-1/user_guide.html) • GPIO 4, 5, 8, 9, 15 зарезервированы для сигналов загрузки. USB использует 12 и 13.
 - [Waveshare ESP32-S3-ETH](https://www.waveshare.com/wiki/ESP32-S3-ETH) • GPIO общего назначения, RGB на 21. Проверьте конфликты с установленными периферийными модулями.
+- [ESP32, документация кристалла](https://www.espressif.com/sites/default/files/documentation/esp32_datasheet_en.pdf) • для DOIT с WROOM на 30 контактов. Проверьте UART, выводы загрузки и памяти. Модули с PSRAM могут использовать 16 и 17.
+- [ESP32-C5-DevKitC-1 v1.2](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32c5/esp32-c5-devkitc-1/user_guide.html) • MTMS, MTDI, GPIO 7 и 25–28 влияют на загрузку. В профиль включены 1, 4, 5 и 6.
+- [ESP32-S2-Saola-1 v1.2](https://docs.espressif.com/projects/esp-idf/en/v4.4/esp32s2/hw-reference/esp32s2/user-guide-saola-1-v1.2.html) • GPIO 18 отведён под RGB.
+- [Waveshare ESP32-P4 Nano](https://www.waveshare.com/wiki/ESP32-P4-Nano-StartPage) • АЦП на GPIO 20–23. У EC01 нет калибровки АЦП. На схеме разъём USB питания вверху. Не путайте контакты P4 и C6.
+- [LOLIN D1 mini](https://www.wemos.cc/en/latest/d1/d1_mini.html) • для ESP8266 Generic приведён пример V4, вид со стороны подписей сзади. Для входа самого чипа принят предел 1 В. Проверьте наличие делителя на вашей плате.
+- [Arduino Nano A000005](https://docs.arduino.cc/resources/pinouts/A000005-full-pinout.pdf) • A6 и A7 только для аналогового ввода. D0 и D1 оставлены для UART.
+- [Raspberry Pi Pico RP2040](https://datasheets.raspberrypi.com/pico/Pico-R3-A4-Pinout.pdf) • наружные аналоговые входы GP26–28.
+- [Nucleo F401RE, UM1724](https://www.st.com/resource/en/user_manual/um1724-stm32-nucleo64-boards-mb1136-stmicroelectronics.pdf) • таблица 16. Показаны разъёмы Arduino CN6/CN8 и CN5/CN9. Интервалы между разъёмами условные.
+
+В **Flow → Схема** стрелка показывает направление к USB, цветом отмечены выбранные выводы. Серый контакт может быть физически доступен вне профиля. Для S3-ETH схема предполагает отключённую камеру. Старые схемы с недопустимым GPIO сохраняются. Выберите новый контакт в редакторе перед сборкой.
 
 | Блок | Параметры и ограничения |
 |---|---|

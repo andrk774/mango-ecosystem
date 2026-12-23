@@ -75,3 +75,14 @@ console.log(
   Object.keys(G.def).length,
   "blocks · simulation, migration, pins, graph and code validation OK",
 );
+
+// Legacy touch-only pins must remain editable but must never compile as ADC.
+const legacyP4 = G.make("p4", ["analog", "debug"]);
+for (const pin of [2, 3, 5]) {
+  legacyP4.nodes[0].pins = [pin];
+  assert.deepEqual(G.migrate(legacyP4), legacyP4);
+  assert.throws(() => G.compile(legacyP4), /unavailable/);
+}
+assert.deepEqual(G.boards.p4.adc, [20, 21, 22, 23]);
+assert(!G.boards.s2.pins.includes(18));
+for (const pin of [2, 3, 7]) assert(!G.boards.c5.pins.includes(pin));

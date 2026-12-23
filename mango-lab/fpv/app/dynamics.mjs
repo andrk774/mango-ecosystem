@@ -47,6 +47,18 @@ export function response(curve, input, inverse = false) {
     b = p[i];
   return (a[y] + ((b[y] - a[y]) * (u - a[x])) / (b[x] - a[x])) / end[y];
 }
+// Interpolate front and underside effective areas using the squared
+// direction cosine between the model's up axis and the flow.
+export function dragFactor(s, cosine = 0) {
+  const area = (s.arm * 2) ** 2 * (s.config.guard ? 1.03 : 0.76);
+  return 0.5 * s.density * area * (1 + 0.35 * cosine * cosine);
+}
+export function speeds(v, [wx, wz]) {
+  return {
+    airSpeed: Math.hypot(v.x - wx, v.y, v.z - wz),
+    groundSpeed: Math.hypot(v.x, v.y, v.z),
+  };
+}
 export function windAt(c, base, t, p, obstacles) {
   const breeze = base * Math.sin(0.77 * t) + 0.23 * base * Math.sin(3.2 * t);
   const gradient = c.shear * Math.min(1, p.y / 20);

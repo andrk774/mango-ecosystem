@@ -4,6 +4,8 @@
 #include <PubSubClient.h>
 #include <time.h>
 #include "Local.h"
+#include "Commands.h"
+LampCommands commands;
 #ifdef MANGO_LAMP_OTA
 #include "LampOTA.h"
 #endif
@@ -18,17 +20,30 @@ void report() { client.publish("mango/lamp/state", lit ? "on" : "off", true); }
 void receive(char *topic, byte *data, unsigned int n) {
     if (strcmp(topic, "mango/lamp/command"))
         return;
-    if (n == 2 && !memcmp(data, "on", 2))
-        lit = true;
-    else if (n == 3 && !memcmp(data, "off", 3))
-        lit = false;
-    else if (n == 4 && !memcmp(data, "ping", 4)) {
+    if (n == 4 && !memcmp(data, "ping", 4)) {
         client.publish("mango/lamp/telemetry", "{\"reply\":\"pong\"}");
         return;
-    } else
+    }
+    char id[25];
+    bool apply;
+    const char *result = commands.receive(data, n, time(nullptr), id, apply);
+    if (!result) {
+        Serial.println("Invalid or unversioned command");
         return;
-    digitalWrite(LED_PIN, lit ? HIGH : LOW);
-    report();
+    }
+    if (apply) {
+        if (!strcmp(result, "ping"))
+            client.publish("mango/lamp/telemetry", "{\"reply\":\"pong\"}");
+        else {
+            lit = !strcmp(result, "on");
+            digitalWrite(LED_PIN, lit ? HIGH : LOW);
+            report();
+        }
+    }
+    char ack[40];
+    snprintf(ack, sizeof ack, "%s %s", id, result);
+    Serial.println(ack);
+    client.publish("mango/lamp/ack", ack);
 }
 
 void setup() {

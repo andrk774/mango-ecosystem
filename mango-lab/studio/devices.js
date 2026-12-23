@@ -4,6 +4,17 @@ const localService = () =>
   location.protocol === "http:" &&
   ["127.0.0.1", "localhost"].includes(location.hostname);
 async function callLab(path, input) {
+  if (
+    studioShell &&
+    ["/compile", "/accessory", "/compile-symbols"].includes(path)
+  )
+    return Studio07.job("Arduino · " + path.slice(1), (stage) =>
+      sendToLab(path, input, stage),
+    );
+  return sendToLab(path, input);
+}
+async function sendToLab(path, input, stage = () => {}) {
+  stage(tr("Проверка сервера", "Checking server"));
   if (!localService())
     throw Error(
       tr(
@@ -11,11 +22,13 @@ async function callLab(path, input) {
         "Start node tools/serve.cjs and open localhost",
       ),
     );
+  stage(tr("Ожидание сборки", "Waiting for build"));
   const r = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
+  stage(tr("Чтение результата", "Reading result"));
   const result = await r.json();
   if (!r.ok) throw Error(result.error || "HTTP " + r.status);
   return result;
@@ -111,12 +124,22 @@ async function flashPort(board, data, report, romChecksum) {
   });
   const release = claimStudioPort(port);
   try {
+    if (!(await FlowUSB.identify(port))) return;
     await loader.main();
     if (loader.chip.CHIP_NAME !== chipMap[board])
       throw Error("Chip mismatch · " + loader.chip.CHIP_NAME);
     const size = await loader.detectFlashSize();
     if (!size || loader.flashSizeBytes(size) < data.length)
       throw Error("Flash " + (size || "?") + " · " + data.length + " B");
+    if (
+      !(await reviewPartitions(
+        loader,
+        data,
+        loader.flashSizeBytes(size),
+        report,
+      ))
+    )
+      return;
     if (
       !confirm(
         tr(
@@ -171,6 +194,7 @@ function usbPanel(el, p, versionChange) {
     ${button("uartStart", "[")}${button("uartEnd", "]")}${button("uartSave", "UART.txt")}</div><p id="uartInfo"></p>
     <pre id="flashLog"></pre></details>
     <label><input type="checkbox" id="reportVersion" ${p.reportVersion ? "checked" : ""}> ${tr("Печатать версию при запуске", "Print version at boot")} · ${Graph.programId(p)}</label>
+    ${FlowUSB.buttons(!!b.fqbn && localService())}
     ${button("settingsCopy", tr("До обновления", "Before update"))}
     ${button("compareCode", tr("Изменения C++", "C++ diff"))}<div id="sourceIssues"></div><pre role="status" id="log">Web Serial · Chromium Desktop</pre></div>`;
   qs("#reportVersion").onchange = (e) => versionChange(e.target.checked);
@@ -186,7 +210,7 @@ function usbPanel(el, p, versionChange) {
         .filter(Boolean)
         .map(
           (x) =>
-            new Date(x.at).toLocaleString() +
+            StudioAccess.date(x.at) +
             " " +
             x.board +
             " " +
@@ -261,10 +285,14 @@ function usbPanel(el, p, versionChange) {
   bind("#build", async () => {
     btn.disabled = true;
     built.innerHTML = "";
+    const symbols = qs("#buildSymbols")?.checked;
     issue.replaceChildren();
     report(tr("Сборка…", "Compiling…"));
     try {
-      const result = await callLab("/compile", p);
+      const result = await callLab(
+        symbols ? "/compile-symbols" : "/compile",
+        p,
+      );
       if (!btn.isConnected) return;
       const data = Uint8Array.from(atob(result.data), (c) => c.charCodeAt(0));
       report(
@@ -276,6 +304,25 @@ function usbPanel(el, p, versionChange) {
           result.log,
       );
       saveEngineering({ lastBuild: result.manifest.code });
+      FlowUSB.remember(p, result);
+      refreshBuilds();
+      const ota = result.manifest.ota;
+      if (ota) {
+        log.textContent +=
+          "\nOTA · " +
+          ota.slots
+            .map(
+              (x) =>
+                x.name +
+                " · " +
+                (x.free < 0
+                  ? tr("превышение ", "excess ") + -x.free
+                  : "+" + x.free) +
+                " B",
+            )
+            .join(" · ");
+        if (!ota.ok) log.textContent += " · STOP";
+      }
       built.innerHTML =
         button("imageFile", (result.ota ? "USB · " : "") + esc(result.file)) +
         button("manifestFile", "Build.json") +
@@ -360,6 +407,11 @@ function usbPanel(el, p, versionChange) {
     from = 0,
     to = Infinity,
     index = 0;
+  const refreshBuilds = FlowUSB.init(
+    p,
+    () => entries.map((x) => x[1]).join("\n"),
+    btn,
+  );
   const filtered = () =>
     entries
       .filter(
@@ -508,19 +560,114 @@ function assistant(p, name) {
  <details class="eng"><summary>Gemini · ${tr("Необязательно", "Optional")}</summary><p>${tr("Только по кнопке ниже текст, структура проекта и выбранное фото уходят в Google через локальный сервер. Уберите секреты. Оценка фото не подтверждает безопасность.", "Text, graph and optional image are sent to Google through the local server on explicit request only. Remove secrets. Photo advice cannot verify safety.")}</p><label><input type="checkbox" id="cloudGraph"> ${tr("Передать проект", "Include graph")}</label>
   <label><input type="checkbox" id="cloudPhoto"> ${tr("Передать фото", "Include photo")}</label>
   <input id="photo" type="file" accept="image/png,image/jpeg">
+  <label><input type=checkbox id="shrinkPhoto07"> Уменьшить до 960 px, удалить метаданные</label><output id="size07"></output>
   <label>${tr("Лимит в сутки", "Daily cap")} <input type="number" min="0" max="9999" id="dailyLimit" required></label><output id="dailyStats"></output>
-  <div class="wrap">${button("previewCloud", tr("Состав запроса", "Preview body"))}${button("cloud", tr("Отправить в Gemini", "Send to Gemini"))}</div><pre id="cloudPreview"></pre></details><pre role="status" id="advice"></pre><div id="proposal"></div>`,
+  <div class="wrap">${button("previewCloud", tr("Состав запроса", "Preview body"))}${button("cloud", tr("Отправить в Gemini", "Send to Gemini"))}</div><pre id="cloudPreview"></pre></details><pre role="status" id="advice"></pre><div id="proposal"></div>
+<details><summary>Локальная диагностика</summary>
+<div class="wrap">${button("basic07", "По шагам")}${button("expert07", "Параметры")}</div>
+<label>Ошибка Arduino <input id="arduinoHelp07" maxlength="400"></label><output id="diagnosis07"></output>
+${Studio07.glossary()}</details>`,
   );
   const out = qs("#advice"),
     box = qs("#proposal"),
     task = qs("#task");
-  function show(graph, message) {
+  const snapshot = () => JSON.stringify([profile, p, get("draft", null)]),
+    initial = snapshot(),
+    ownerSession = guestStore;
+  const stale = () => initial !== snapshot() || guestStore !== ownerSession;
+  const warning = "Проект изменился. Закройте помощник и повторите проверку.";
+  function simulate(copy) {
+    try {
+      const model = structuredClone(copy),
+        mem = {},
+        trace = [];
+      Graph.compile(model);
+      for (let step = 0; step < 5; step++) {
+        for (const n of model.nodes)
+          if (!Graph.def[n.type][0])
+            Object.assign((mem[n.id] ??= {}), {
+              pressed: step % 2 === 1,
+              level: step * 250,
+            });
+        Graph.run(model, mem, step * 500);
+        trace.push(
+          model.nodes
+            .filter((n) => Graph.def[n.type][1] === 2)
+            .map((n) => "#" + n.id + "=" + mem[n.id].y)
+            .join(",") || "—",
+        );
+      }
+      return trace.join(" → ");
+    } catch (e) {
+      return e.message;
+    }
+  }
+  bind("#basic07", () =>
+    show(
+      null,
+      p.nodes
+        .map(
+          (n, i) =>
+            i +
+            1 +
+            ". " +
+            blockName(n.type) +
+            " · " +
+            groupName(Graph.def[n.type][1]) +
+            " → " +
+            p.edges
+              .filter((x) => x[0] === n.id)
+              .map((x) => "#" + x[1])
+              .join(", "),
+        )
+        .join("\n"),
+      "Схема",
+    ),
+  );
+  bind("#expert07", () =>
+    show(
+      null,
+      p.nodes
+        .map(
+          (n) =>
+            "#" + n.id + " · " + spec(n, p) + " · GPIO " + n.pins.join(", "),
+        )
+        .join("\n"),
+      tr("Схема", "Circuit"),
+      simulate(p),
+    ),
+  );
+  qs("#arduinoHelp07").oninput = (e) => {
+    const s = e.target.value;
+    qs("#diagnosis07").textContent = !s
+      ? ""
+      : /No such file|not found/i.test(s)
+        ? "Справка · проверьте имя заголовка и установку библиотеки. Например, DHT.h входит в DHT sensor library."
+        : /not declared|does not name a type/i.test(s)
+          ? "Справка · объявите переменную до использования. Например, int level = 0."
+          : /multiple definition|redefinition/i.test(s)
+            ? "Справка · оставьте одно определение. Например, проверьте дубли setup() в соседней вкладке."
+            : diagnosis(s);
+  };
+  function show(graph, message, origin = "Локальные правила", simulation) {
     box.innerHTML = "";
-    out.textContent = message;
+    out.textContent = String(message)
+      .split(/\r\n?|\n|\u2028|\u2029/)
+      .map((line) => (line ? origin + " · " + line : line))
+      .join("\n");
+    if (simulation !== undefined)
+      out.textContent +=
+        "\n" + tr("Симуляция · ", "Simulation · ") + simulation;
     if (!graph) return;
+    if (stale()) {
+      out.textContent = warning;
+      return;
+    }
     Graph.validate(graph);
     out.textContent +=
-      "\n" + graph.nodes.map((n) => blockName(n.type)).join(" → ");
+      "\n" +
+      tr("Предложенная схема · ", "Proposed graph · ") +
+      graph.nodes.map((n) => blockName(n.type)).join(" → ");
     box.innerHTML = button(
       "useProposal",
       tr("Открыть в Flow", "Open in Flow"),
@@ -546,7 +693,48 @@ function assistant(p, name) {
         button("proposalCSV", "CSV"),
     );
     bind("#proposalCSV", () => download("Proposal.csv", signals));
+    const key = Catalog.id("proposal", [p, graph]),
+      refused = get("refused07", {})[key];
+    if (refused) out.textContent += "\nОтклонено ранее · " + refused;
+    box.insertAdjacentHTML(
+      "beforeend",
+      button("testAdvice07", "Сравнить в симуляторе") +
+        '<input id="reason07" placeholder="Причина отказа" maxlength="120">' +
+        button("reject07", "Отклонить"),
+    );
+    bind("#testAdvice07", () => {
+      out.textContent = stale()
+        ? warning
+        : "Симуляция · 0…2000 мс, шаг 500 мс, кнопка 0/1, уровень 0…1000\nДо · " +
+          simulate(p) +
+          "\nПосле · " +
+          simulate(graph);
+    });
+    bind("#reject07", () => {
+      if (stale()) {
+        out.textContent = warning;
+        return;
+      }
+      const reason = qs("#reason07").value.trim();
+      if (!reason) {
+        qs("#reason07").focus();
+        return;
+      }
+      save(
+        "refused07",
+        Object.fromEntries(
+          Object.entries({ ...get("refused07", {}), [key]: reason }).slice(-80),
+        ),
+      );
+      show(null, reason, "Отклонено");
+    });
+    const originalTask = task.value;
     bind("#useProposal", () => {
+      if (stale() || task.value !== originalTask) {
+        out.textContent = warning;
+        box.replaceChildren();
+        return;
+      }
       dismiss();
       openProject(graph, task.value.slice(0, 48) || "Flow");
     });
@@ -825,7 +1013,13 @@ function assistant(p, name) {
       b.onclick = () => {
         const section = matches[+b.dataset.chapter],
           target = qs("#manualChapter");
-        target.textContent = section.title + "\n\n" + section.content;
+        target.textContent =
+          tr("Справка · ", "Handbook · ") +
+          section.file +
+          " · " +
+          section.title +
+          "\n\n" +
+          section.content;
         target.focus();
         target.scrollTop = 0;
       };
@@ -854,7 +1048,7 @@ function assistant(p, name) {
   bind("#localText", async () => {
     try {
       const r = await callLab("/local-text", { text: task.value });
-      if (out.isConnected) show(null, r.advice);
+      if (out.isConnected) show(null, r.advice, "Гипотеза Ollama");
     } catch (e) {
       show(null, e.message);
     }
@@ -898,10 +1092,17 @@ function assistant(p, name) {
     revision++;
     pending = null;
     preview.textContent = "";
+    qs("#size07").textContent = "";
     send.disabled = true;
   }
   invalidate();
-  for (const x of [task, qs("#photo"), qs("#cloudGraph"), qs("#cloudPhoto")])
+  for (const x of [
+    task,
+    qs("#photo"),
+    qs("#shrinkPhoto07"),
+    qs("#cloudGraph"),
+    qs("#cloudPhoto"),
+  ])
     x.addEventListener("input", invalidate);
   bind("#previewCloud", async () => {
     invalidate();
@@ -911,17 +1112,53 @@ function assistant(p, name) {
       const text =
         task.value +
         (qs("#cloudGraph").checked ? "\n" + JSON.stringify(p) : "");
-      let photo;
+      checkAssistantText(text);
+      if (stale()) throw Error(warning);
+      let photo,
+        dimensions = "";
       if (f) {
         if (f.size > 2e6) throw Error("JPEG / PNG ≤ 2 MB");
-        photo = await new Promise((ok, fail) => {
-          const r = new FileReader();
-          r.onload = () => ok(r.result);
-          r.onerror = () => fail(Error("File"));
-          r.readAsDataURL(f);
-        });
+        const image = await createImageBitmap(f);
+        try {
+          const shrink = qs("#shrinkPhoto07").checked;
+          const scale = shrink
+            ? Math.min(1, 960 / Math.max(image.width, image.height))
+            : 1;
+          const width = Math.max(1, Math.round(image.width * scale)),
+            height = Math.max(1, Math.round(image.height * scale));
+          dimensions =
+            image.width +
+            "×" +
+            image.height +
+            " · " +
+            f.size +
+            " B → " +
+            width +
+            "×" +
+            height +
+            " · ";
+          if (shrink) {
+            const c = document.createElement("canvas");
+            c.width = width;
+            c.height = height;
+            c.getContext("2d").drawImage(image, 0, 0, width, height);
+            photo = c.toDataURL("image/jpeg", 0.8);
+          } else
+            photo = await new Promise((ok, fail) => {
+              const r = new FileReader();
+              r.onload = () => ok(r.result);
+              r.onerror = () => fail(Error("File"));
+              r.readAsDataURL(f);
+            });
+        } finally {
+          image.close();
+        }
       }
-      if (stamp !== revision) return;
+      if (stamp !== revision || !out.isConnected) return;
+      qs("#size07").textContent =
+        dimensions +
+        new Blob([JSON.stringify(Graph.cloudBody(text, photo))]).size +
+        " B · JSON";
       preview.textContent = JSON.stringify(
         Graph.cloudBody(text, photo),
         null,
@@ -954,7 +1191,9 @@ function assistant(p, name) {
         tr("Запустите node tools/serve.cjs", "Run node tools/serve.cjs"),
       );
     send.disabled = true;
-    const body = pending;
+    if (stale()) return show(null, warning);
+    const stamp = revision,
+      body = pending;
     pending = null;
     saveEngineering({ daily: { ...current, count: current.count + 1 } });
     totals();
@@ -963,6 +1202,7 @@ function assistant(p, name) {
       const fresh = daily();
       if (
         owner === profile &&
+        guestStore === ownerSession &&
         current.day === fresh.day &&
         Number.isSafeInteger(result.tokens)
       )
@@ -971,7 +1211,8 @@ function assistant(p, name) {
         });
       if (out.isConnected) {
         totals();
-        show(result.graph, result.advice);
+        if (stale() || stamp !== revision) show(null, warning);
+        else show(result.graph, result.advice, "Гипотеза Gemini");
       }
     } catch (e) {
       show(null, e.message);

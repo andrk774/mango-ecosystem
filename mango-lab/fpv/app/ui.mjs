@@ -74,6 +74,16 @@ export const icon = (key, size = 18) =>
     .join("")}</svg>`;
 export const sheet = $("#sheet");
 let cleanup, onDismiss;
+function unsaved() {
+  return !!window.studioDirty?.();
+}
+if (typeof window !== "undefined" && !window.studioHost)
+  window.addEventListener("beforeunload", (e) => {
+    if (unsaved()) {
+      e.preventDefault();
+      e.returnValue = true;
+    }
+  });
 export function close() {
   cleanup?.();
   cleanup = null;
@@ -87,7 +97,20 @@ export function panel(title, body, finalize, onClose) {
   onDismiss = onClose;
   $("#content").innerHTML =
     `<div class="row"><h2>${escape(title)}</h2><button id="dismiss" class="plain" aria-label="Закрыть">${icon("X")}</button></div>${body}`;
-  $("#dismiss").onclick = () => (onDismiss ? onDismiss() : close());
+  $("#dismiss").onclick = () => {
+    // Returning from the 3D editor passes the working draft to its parent.
+    if (onDismiss) return onDismiss();
+    if (
+      unsaved() &&
+      !confirm(
+        document.documentElement.lang === "en"
+          ? "Close without saving changes?"
+          : "Закрыть без сохранения изменений?",
+      )
+    )
+      return;
+    close();
+  };
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = 0;
 }
@@ -130,13 +153,22 @@ export function download(name, data) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
-export function mapCanvas(el, points, selected, pose, ghost, remotes) {
+export function mapCanvas(
+  el,
+  points,
+  selected,
+  pose,
+  ghost,
+  remotes,
+  underlay,
+) {
   const ctx = el.getContext("2d"),
     scale = el.width / 112;
   ctx.setTransform(scale, 0, 0, scale, el.width / 2, el.height / 2);
   ctx.clearRect(-56, -56, 112, 112);
   ctx.fillStyle = "#092930dc";
   ctx.fillRect(-56, -56, 112, 112);
+  underlay?.(ctx);
   ctx.lineWidth = 0.28;
   ctx.strokeStyle = "#a2d1d122";
   ctx.beginPath();
