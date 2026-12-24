@@ -16,6 +16,9 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
+      - name: Install portal runtime dependencies
+        working-directory: mango-portal
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
       - name: Authentication and owner policy
         run: node --test mango-id/test/*.test.js mango-id/account/test/*.test.js mango-portal/test/{ops*,owner-access,security}.test.js
       - name: Compose and Caddy
