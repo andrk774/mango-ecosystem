@@ -1,10 +1,15 @@
 #!/bin/sh
 set -eu
 # Runtime Keycloak user is not the PostgreSQL superuser. Keycloak owns only its DB.
-keycloak_password="$(cat /run/secrets/keycloak_db)"
-psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres --set=kc_password="$keycloak_password" <<'SQL'
-CREATE ROLE keycloak LOGIN PASSWORD :'kc_password' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+export KC_INIT_PASSWORD="$(cat /run/secrets/keycloak_db)"
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres <<'SQL'
+\getenv kc_password KC_INIT_PASSWORD
+SET password_encryption='scram-sha-256';
+CREATE ROLE keycloak LOGIN PASSWORD :'kc_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 CREATE DATABASE mango_id OWNER keycloak;
-REVOKE CONNECT ON DATABASE mango_id FROM PUBLIC;
+REVOKE ALL PRIVILEGES ON DATABASE mango_id FROM PUBLIC;
 GRANT CONNECT ON DATABASE mango_id TO keycloak;
+\connect mango_id
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 SQL
+unset KC_INIT_PASSWORD

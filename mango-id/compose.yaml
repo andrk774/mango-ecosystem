@@ -2,9 +2,12 @@ name: mango-id
 services:
   db:
     image: postgres:17.12-alpine
+    command: [postgres, -c, password_encryption=scram-sha-256, -c, log_connections=on, -c, log_disconnections=on]
+    security_opt: [no-new-privileges:true]
     environment:
       POSTGRES_DB: postgres
       POSTGRES_USER: postgres
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --data-checksums
       POSTGRES_PASSWORD_FILE: /run/secrets/db_admin_password
     secrets: [db_admin_password, db_password]
     volumes: [identity_pg17:/var/lib/postgresql/data, ./init-db.sh:/docker-entrypoint-initdb.d/10-keycloak.sh:ro]
@@ -17,6 +20,8 @@ services:
     restart: unless-stopped
     logging: &logging {driver: json-file, options: {max-size: 10m, max-file: '3'}}
   keycloak:
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
     build: .
     entrypoint: [/bin/bash, -ec]
     command: ['export KC_DB_PASSWORD="$$(cat /run/secrets/db_password)"; export KC_BOOTSTRAP_ADMIN_PASSWORD="$$(cat /run/secrets/bootstrap_password)"; exec /opt/keycloak/bin/kc.sh start --optimized --import-realm']

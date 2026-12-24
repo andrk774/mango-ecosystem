@@ -1,0 +1,21 @@
+groups:
+  - name: mango
+    rules:
+      - alert: MangoCollectionStale
+        expr: (time() - mango_watch_timestamp_seconds > 180) or absent(mango_watch_timestamp_seconds)
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "Мониторинг Mango перестал обновляться"
+      - alert: MangoBackupNeedsAttention
+        expr: mango_check_ok{check=~"backup|verified"} == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "Проверьте свежесть и целостность копии Mango ID"
+      - alert: MangoServiceNeedsAttention
+        expr: mango_check_ok{check!~"backup|verified"} == 0
+        for: 3m
+        labels: {severity: warning}
+        annotations:
+          summary: "Mango требует проверки · {{ $labels.check }}"

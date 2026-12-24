@@ -1,0 +1,18 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories: ["/mango-id/account", "/mango-portal", "/mango-docs", "/tools/cloud"]
+    schedule: {interval: weekly}
+    open-pull-requests-limit: 5
+  - package-ecosystem: gomod
+    directories: ["/mango-identity-sync", "/mango-docs"]
+    schedule: {interval: weekly}
+  - package-ecosystem: docker
+    directories: ["/mango-id", "/mango-portal", "/mango-docs"]
+    schedule: {interval: weekly}
+  - package-ecosystem: docker-compose
+    directories: ["/mango-id", "/mango-infrastructure", "/infra/antivirus", "/mango-docs/deploy"]
+    schedule: {interval: weekly}
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule: {interval: weekly}

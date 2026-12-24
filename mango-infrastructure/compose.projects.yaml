@@ -1,0 +1,195 @@
+# Combine with compose.local.yaml using scripts/projects.mjs.
+x-db: &db
+  image: postgres:17.12-alpine
+  security_opt: [no-new-privileges:true]
+  healthcheck: {test: [CMD, pg_isready, -U, mango, -d, mango], interval: 5s, retries: 30}
+x-cache: &cache
+  image: redis:7.4.11-alpine
+  command: [redis-server, --appendonly, 'yes']
+  security_opt: [no-new-privileges:true]
+  healthcheck: {test: [CMD, redis-cli, ping], interval: 5s, retries: 30}
+x-identity: &identity
+  AUTH_MODE: ecosystem
+  MANGO_ID_ENABLED: 'true'
+  MANGO_ID_ISSUER: &issuer https://id.mango.localhost/realms/mango-ecosystem
+  MANGO_ANTIVIRUS_HOST: mango-antivirus
+  MANGO_ANTIVIRUS_MODE: required
+x-ready: &ready
+  keycloak: {condition: service_healthy}
+  mango-antivirus: {condition: service_healthy}
+services:
+  db:
+    volumes: [./generated/mounts/init-keycloak.sh:/docker-entrypoint-initdb.d/10-keycloak.sh:ro]
+  caddy:
+    volumes: [./generated/mounts/Caddyfile.local:/etc/caddy/Caddyfile:ro]
+    networks:
+      products:
+        ipv4_address: 172.29.232.2
+        aliases: [id.mango.localhost, cloud.mango.localhost, social.mango.localhost, messenger.mango.localhost]
+  portal:
+    environment: {MANGO_ANTIVIRUS_HOST: mango-antivirus, MANGO_ANTIVIRUS_MODE: required}
+    networks: [scanner]
+  mailpit:
+    networks: [letters]
+  mango-antivirus:
+    build: ./scanner
+    networks: [scanner]
+    security_opt: [no-new-privileges:true]
+    environment: {CLAMAV_NO_FRESHCLAMD: 'true'}
+    volumes:
+      - "${MANGO_LOCAL_SIGNATURES:-signatures}:/var/lib/clamav"
+      - ./generated/mounts/clamd.conf:/etc/clamav/clamd.conf:ro
+    healthcheck:
+      test: [CMD, clamdscan, --ping, '3']
+      start_period: 180s
+      interval: 15s
+      timeout: 10s
+      retries: 5
+  cloud-db:
+    <<: *db
+    networks: [cloud]
+    environment: {POSTGRES_USER: mango, POSTGRES_PASSWORD: "${LOCAL_CLOUD_DB:?prepare}"}
+    volumes: [cloud_pg:/var/lib/postgresql/data]
+  social-db:
+    <<: *db
+    networks: [social]
+    environment: {POSTGRES_USER: mango, POSTGRES_PASSWORD: "${LOCAL_SOCIAL_DB:?prepare}"}
+    volumes: [social_pg:/var/lib/postgresql/data]
+  messenger-db:
+    <<: *db
+    networks: [chat]
+    environment: {POSTGRES_USER: mango, POSTGRES_PASSWORD: "${LOCAL_CHAT_DB:?prepare}"}
+    volumes: [chat_pg:/var/lib/postgresql/data]
+  social-cache:
+    <<: *cache
+    networks: [social]
+    volumes: [social_redis:/data]
+  chat-cache:
+    <<: *cache
+    networks: [chat]
+    volumes: [chat_redis:/data]
+  cloudbox-audit:
+    build: ../../cloudbox
+    security_opt: [no-new-privileges:true]
+    networks: [cloud, products, scanner]
+    volumes: [public_ca:/local-ca:ro, cloud_data:/data, cloud_backups:/backups]
+    depends_on:
+      <<: *ready
+      cloud-db: {condition: service_healthy}
+    environment:
+      CB_AUTH_MODE: ecosystem
+      CB_PUBLIC_URL: https://cloud.mango.localhost
+      CB_DATABASE_URL: postgres://mango:${LOCAL_CLOUD_DB:?prepare}@cloud-db:5432/mango?sslmode=disable
+      CB_SECRET: ${LOCAL_CLOUD_SECRET:?prepare}
+      CB_MANGO_ISSUER: *issuer
+      CB_MANGO_CLIENT_ID: cloudbox-web
+      CB_MANGO_CLIENT_SECRET: ${LOCAL_CLOUD_CLIENT:?prepare}
+      CB_MANGO_PINNED_IPS: 172.29.232.2
+      CB_MANGO_CA_FILE: /local-ca/root.crt
+      CB_TRUSTED_PROXIES: 172.29.232.2/32
+      CB_OIDC_AUTO_CREATE: 'true'
+      CB_OIDC_LINK_BY_USERNAME: 'false'
+      CB_PASSWORD_LOGIN: 'false'
+      CB_FORMS_KEY: ${LOCAL_CLOUD_FORMS:?prepare}
+      CB_FORMS_OWNER_ID: ${CB_FORMS_OWNER_ID:-}
+      CB_FORMS_FOLDER_ID: ${CB_FORMS_FOLDER_ID:-}
+      SSL_CERT_FILE: /local-ca/root.crt
+      MANGO_ANTIVIRUS_ADDR: mango-antivirus:3310
+      MANGO_ANTIVIRUS_MODE: required
+  socialnet-mango-audit-api:
+    build: ../../socialnet
+    security_opt: [no-new-privileges:true]
+    networks: [social, products, scanner]
+    volumes: [public_ca:/local-ca:ro, social_data:/data]
+    depends_on:
+      <<: *ready
+      social-db: {condition: service_healthy}
+      social-cache: {condition: service_healthy}
+    environment:
+      <<: *identity
+      MANGO_ID_CLIENT_ID: socialnet-web
+      MANGO_ID_CLIENT_SECRET: ${LOCAL_SOCIAL_CLIENT:?prepare}
+      MANGO_ID_TRUSTED_IPS: 172.29.232.2
+      MANGO_ID_CA_FILE: /local-ca/root.crt
+      SSL_CERT_FILE: /local-ca/root.crt
+      APP_URL: https://social.mango.localhost
+      ALLOWED_ORIGINS: https://social.mango.localhost
+      HTTP_ADDR: ':8080'
+      DATABASE_URL: postgres://mango:${LOCAL_SOCIAL_DB:?prepare}@social-db:5432/mango?sslmode=disable
+      REDIS_URL: redis://social-cache:6379/0
+      JWT_SECRET: ${LOCAL_SOCIAL_SECRET:?prepare}
+      MEDIA_DIR: /data/media
+      TRUST_PROXY: 'true'
+      TRUSTED_PROXIES: 172.29.232.2/32
+      COOKIE_SECURE: 'true'
+      TILE_URL: ''
+      WEATHER_URL: ''
+      MANGO_ANTIVIRUS_ADDR: mango-antivirus:3310
+      MANGO_CLOUDBOX_URL: https://cloud.mango.localhost
+      MANGO_MESSENGER_URL: https://messenger.mango.localhost
+      SOCIAL_FORMS_CLOUDBOX_URL: https://cloud.mango.localhost
+      SOCIAL_FORMS_MESSENGER_URL: https://messenger.mango.localhost
+      SOCIAL_FORMS_CLOUDBOX_KEY: ${LOCAL_CLOUD_FORMS:?prepare}
+      SOCIAL_FORMS_MESSENGER_KEY: ${LOCAL_CHAT_FORMS:?prepare}
+      SOCIAL_FORMS_OWNER_ID: ${SOCIAL_FORMS_OWNER_ID:-}
+  messenger-audit:
+    build: {context: ../../mango-messenger, dockerfile: backend/Dockerfile}
+    security_opt: [no-new-privileges:true]
+    networks: [chat, products, scanner, letters]
+    volumes: [public_ca:/local-ca:ro, chat_data:/data]
+    secrets: [smtp, calls]
+    depends_on:
+      <<: *ready
+      messenger-db: {condition: service_healthy}
+      chat-cache: {condition: service_healthy}
+      mailpit: {condition: service_started}
+    environment:
+      <<: *identity
+      MANGO_ENV: LOCAL
+      ECOSYSTEM_ENABLED: 'true'
+      SSO_AUTO_LOGIN: 'true'
+      MANGO_ID_CLIENT_ID: mango-messenger-web
+      MANGO_ID_CLIENT_SECRET: ${LOCAL_CHAT_CLIENT:?prepare}
+      OIDC_LOCAL_ISSUER: *issuer
+      OIDC_LOCAL_IP: 172.29.232.2
+      OIDC_LOCAL_CA_FILE: /local-ca/root.crt
+      MANGO_PUBLIC_ORIGIN: https://messenger.mango.localhost
+      MANGO_TRUSTED_PROXY_IPS: 172.29.232.2
+      MANGO_HTTP_PORT: '8080'
+      MANGO_DB_URL: jdbc:postgresql://messenger-db:5432/mango
+      MANGO_DB_USER: mango
+      MANGO_DB_PASSWORD: ${LOCAL_CHAT_DB:?prepare}
+      MANGO_REDIS_URL: redis://chat-cache:6379/0
+      MANGO_SMTP_HOST: mailpit
+      MANGO_SMTP_PORT: '1025'
+      MANGO_SMTP_SECURITY: NONE
+      MANGO_MAIL_FROM: mango@mango.localhost
+      MANGO_JWT_SECRET: ${LOCAL_CHAT_SECRET:?prepare}
+      MANGO_STORAGE_DIR: /data/attachments
+      MANGO_SMTP_KEY_FILE: /run/secrets/smtp
+      MANGO_CALLS_KEY_FILE: /run/secrets/calls
+      MANGO_FORMS_KEY: ${LOCAL_CHAT_FORMS:?prepare}
+      MANGO_FORMS_OWNER_ID: ${MANGO_FORMS_OWNER_ID:-}
+networks:
+  products:
+    internal: true
+    ipam: {config: [{subnet: 172.29.232.0/24}]}
+  letters: {internal: true}
+  scanner: {internal: true}
+  cloud: {internal: true}
+  social: {internal: true}
+  chat: {internal: true}
+volumes:
+  signatures:
+  cloud_pg:
+  cloud_data:
+  cloud_backups:
+  social_pg:
+  social_data:
+  social_redis:
+  chat_pg:
+  chat_data:
+  chat_redis:
+secrets:
+  smtp: {file: ./generated/mounts/chat-smtp}
+  calls: {file: ./generated/mounts/chat-calls}
