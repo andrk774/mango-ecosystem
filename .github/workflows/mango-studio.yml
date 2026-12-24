@@ -21,7 +21,7 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: mango-lab/package-lock.json
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: mango-lab/mqtt/go.mod
           cache-dependency-path: mango-lab/mqtt/go.sum
