@@ -1,0 +1,26 @@
+# Optional fresh home install. Port 8443 in Caddy only exposes Mango ID endpoints.
+services:
+  caddy:
+    ports: ["${MANGO_PHONE_IP:?set private IPv4}:443:8443"]
+    volumes: [./generated/mounts/Caddyfile.home:/etc/caddy/Caddyfile:ro]
+    networks:
+      front:
+        aliases: [id.mango.home.arpa]
+      products:
+        aliases: [id.mango.home.arpa]
+  keycloak:
+    environment:
+      KC_HOSTNAME: https://id.mango.home.arpa
+  portal:
+    environment:
+      OIDC_ISSUER: &home https://id.mango.home.arpa/realms/mango-ecosystem
+  cloudbox-audit:
+    environment:
+      CB_MANGO_ISSUER: *home
+  socialnet-mango-audit-api:
+    environment:
+      MANGO_ID_ISSUER: *home
+  messenger-audit:
+    environment:
+      MANGO_ID_ISSUER: *home
+      OIDC_LOCAL_ISSUER: *home

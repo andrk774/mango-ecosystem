@@ -5,8 +5,11 @@ x-logs: &logs
 services:
   db:
     image: postgres:17.12-alpine
+    command: [postgres, -c, password_encryption=scram-sha-256, -c, log_connections=on, -c, log_disconnections=on]
+    security_opt: [no-new-privileges:true]
     environment:
       POSTGRES_USER: mango_db_admin
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --data-checksums
       POSTGRES_PASSWORD_FILE: /run/secrets/db_admin
     secrets: [db_admin, keycloak_db]
     volumes:
@@ -18,13 +21,24 @@ services:
     logging: *logs
   redis-critical:
     image: redis:7.4.11-alpine
-    command: [redis-server, --aclfile, /run/secrets/redis_acl, --appendonly, 'yes', --appendfsync, everysec, --maxmemory, 128mb, --maxmemory-policy, noeviction]
-    secrets: [redis_acl]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs: [/tmp:rw,noexec,nosuid,nodev,size=16m]
+    healthcheck:
+      test: [CMD-SHELL, 'export REDISCLI_AUTH="$$(cat /run/secrets/redis_monitor)"; redis-cli --user monitor ping | grep -q "^PONG" && redis-cli --user monitor info persistence | grep -q "^aof_last_write_status:ok"']
+      interval: 15s
+      timeout: 5s
+      retries: 4
+    command: [redis-server, --protected-mode, 'yes', --aclfile, /run/secrets/redis_acl, --appendonly, 'yes', --appendfsync, everysec, --maxmemory, 128mb, --maxmemory-policy, noeviction]
+    secrets: [redis_acl, redis_monitor]
     volumes: [critical_redis:/data]
     networks: [sessions]
     mem_limit: 256m
     logging: *logs
   caddy:
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
     image: caddy:2.10.2-alpine
     ports: ['127.0.0.1:443:443']
     volumes: [./config/Caddyfile.local:/etc/caddy/Caddyfile:ro, caddy_local:/data]
@@ -43,11 +57,13 @@ services:
     entrypoint: [/bin/sh, -ec]
     command: ['cp /source/caddy/pki/authorities/local/root.crt /public/root.crt; chmod 755 /public; chmod 644 /public/root.crt']
     volumes: [caddy_local:/source:ro, public_ca:/public]
-    networks: [identity]
+    network_mode: none
     depends_on: {caddy: {condition: service_healthy}}
     mem_limit: 64m
     logging: *logs
   keycloak:
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
     build: ../mango-id
     entrypoint: [/bin/bash, -ec]
     command: ['export KC_DB_PASSWORD="$$(cat /run/secrets/keycloak_db)"; export KC_BOOTSTRAP_ADMIN_PASSWORD="$$(cat /run/secrets/bootstrap)"; exec /opt/keycloak/bin/kc.sh start --optimized --import-realm']
@@ -61,7 +77,7 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: mango-bootstrap
       KC_TRUSTSTORE_PATHS: /local-ca/root.crt
     secrets: [keycloak_db, bootstrap]
-    volumes: [./generated/mango-realm.json:/opt/keycloak/data/import/mango-ecosystem-realm.json:ro, public_ca:/local-ca:ro]
+    volumes: [./generated/mounts/mango-realm.json:/opt/keycloak/data/import/mango-ecosystem-realm.json:ro, public_ca:/local-ca:ro]
     networks: [identity, front]
     depends_on: {db: {condition: service_healthy}, export-local-ca: {condition: service_completed_successfully}}
     healthcheck:
@@ -72,6 +88,10 @@ services:
     mem_limit: 1536m
     logging: *logs
   portal:
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs: [/tmp:rw,noexec,nosuid,nodev,size=64m]
     build: ../mango-portal
     environment:
       PUBLIC_URL: https://mango.localhost
@@ -85,9 +105,9 @@ services:
       APK_STORE_DIR: /app/apk-store
       OPS_OWNER_SUBJECTS: ${OPS_OWNER_SUBJECTS:-}
     secrets: [portal_client, portal_redis]
-    volumes: [public_ca:/local-ca:ro, portal_apks:/app/apk-store]
+    volumes: [public_ca:/local-ca:ro, ./.runtime/ops:/run/mango-ops:ro, portal_apks:/app/apk-store]
     networks: [front, sessions]
-    depends_on: {keycloak: {condition: service_healthy}, redis-critical: {condition: service_started}}
+    depends_on: {keycloak: {condition: service_healthy}, redis-critical: {condition: service_healthy}}
     mem_limit: 256m
     logging: *logs
   mailpit:
@@ -97,12 +117,13 @@ services:
     mem_limit: 128m
     logging: *logs
 secrets:
-  db_admin: {file: ./secrets/db-admin}
-  keycloak_db: {file: ./secrets/keycloak-db}
-  bootstrap: {file: ./secrets/bootstrap}
-  portal_client: {file: ./secrets/mango-portal}
-  portal_redis: {file: ./secrets/portal-redis}
-  redis_acl: {file: ./generated/users.acl}
+  db_admin: {file: ./generated/mounts/db-admin}
+  keycloak_db: {file: ./generated/mounts/keycloak-db}
+  bootstrap: {file: ./generated/mounts/bootstrap}
+  portal_client: {file: ./generated/mounts/mango-portal}
+  portal_redis: {file: ./generated/mounts/portal-redis}
+  redis_monitor: {file: ./generated/mounts/redis-monitor}
+  redis_acl: {file: ./generated/mounts/users.acl}
 volumes:
   identity_pg17:
   critical_redis:

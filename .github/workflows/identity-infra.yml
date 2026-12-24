@@ -1,0 +1,25 @@
+name: Identity and infrastructure checks
+on:
+  pull_request:
+    paths: ['mango-id/**', 'mango-portal/**', 'mango-infrastructure/**', '.github/workflows/identity-infra.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Authentication and owner policy
+        run: node --test mango-id/test/*.test.js mango-id/account/test/*.test.js mango-portal/test/{ops*,owner-access,security}.test.js
+      - name: Compose and Caddy
+        run: |
+          docker compose -f mango-id/compose.yaml config --quiet
+          docker compose -f mango-infrastructure/compose.local.yaml config --quiet
+          docker run --rm -i --network none --cap-drop ALL --cap-add NET_BIND_SERVICE --security-opt no-new-privileges caddy:2.10.2-alpine caddy validate --config - --adapter caddyfile < mango-infrastructure/config/Caddyfile.local
