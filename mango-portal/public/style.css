@@ -122,3 +122,6 @@
  .product-categories a:last-child{grid-column:1/-1;justify-content:center}
 }
 @media(max-width:379px){.product-categories{grid-template-columns:1fr}}
+.eco-launch{display:flex;align-items:center;flex-wrap:wrap;gap:16px;margin:32px auto;padding:24px;border-radius:24px;background:#142e35;color:#fff}
+.eco-launch div{margin-right:auto}.eco-launch h2,.eco-launch p{color:inherit;margin:2px 0}
+.eco-launch a{color:#143c39;background:#d7f8d9;border-radius:18px;padding:12px 16px;text-decoration:none;font-weight:650}

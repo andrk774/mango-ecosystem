@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {readFileSync,mkdirSync} from 'node:fs';
-import {chromium} from '@playwright/test';
+import {launchBrowser} from './chromium.mjs';
 import {labPage} from '../src/lab-view.js';
 
 const server=http.createServer((req,res)=>{
@@ -12,8 +12,7 @@ const server=http.createServer((req,res)=>{
   }
   res.writeHead(404);res.end();
 });
-await new Promise(r=>server.listen(0,'127.0.0.1',r));
-const browser=await chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:'chrome'});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await launchBrowser();
 try{
   mkdirSync('artifacts/lab',{recursive:true});
   for(const width of [320,390,1440]){

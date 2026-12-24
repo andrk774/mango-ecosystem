@@ -2,8 +2,9 @@ import http from 'node:http';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import {page} from '../src/view.js';
-import {chromium} from '@playwright/test';
+import {launchBrowser} from './chromium.mjs';
 const baseDir=new URL('../',import.meta.url);
+fs.mkdirSync(new URL('artifacts/',baseDir),{recursive:true});
 const server=http.createServer((req,res)=>{
  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'");
  const u=new URL(req.url,'http://localhost');
@@ -13,7 +14,7 @@ const server=http.createServer((req,res)=>{
  res.end(u.pathname==='/style.css'?fs.readFileSync(new URL('public/style.css',baseDir)):page(u.searchParams.has('signed')?{name:'<Admin & Mango>'}:null,'test-csrf',{path:u.pathname,lang:u.searchParams.get('lang')}));
 }).listen(0,'127.0.0.1');
 await new Promise(r=>server.once('listening',r));
-const browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:'chrome'}),headless:true});
+const browser=await launchBrowser();
 const errors=[];
 try{
  for(const width of [320,390,768,1024,1440]){
