@@ -1,6 +1,6 @@
 # Combine with compose.local.yaml using scripts/projects.mjs.
 x-db: &db
-  image: postgres:17.12-alpine
+  image: postgres:19.0-alpine
   security_opt: [no-new-privileges:true]
   healthcheck: {test: [CMD, pg_isready, -U, mango, -d, mango], interval: 5s, retries: 30}
 x-cache: &cache
