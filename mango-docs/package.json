@@ -9,5 +9,5 @@
     "test:ui:real": "node scripts/qa-docs-ui-real.cjs",
     "test:api:shared": "node scripts/qa-docs-shared-create.cjs"
   },
-  "devDependencies": {"playwright": "1.65.1"}
+  "devDependencies": {"playwright": "1.66.1"}
 }
