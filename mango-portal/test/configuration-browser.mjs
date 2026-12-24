@@ -1,6 +1,6 @@
 import http from 'node:http';
 import {readFileSync,mkdirSync} from 'node:fs';
-import {chromium} from '@playwright/test';
+import {launchBrowser} from './chromium.mjs';
 import assert from 'node:assert/strict';
 import {configurationPage} from '../src/configuration.js';
 let state={enabled:false,configured:true,online:false,ready:false,devices:0},writes=0;
@@ -14,7 +14,7 @@ const server=http.createServer((req,res)=>{
  }
  res.writeHead(404);res.end();
 });
-await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({channel:'chrome',headless:true});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await launchBrowser();
 try{
  mkdirSync('artifacts/configuration',{recursive:true});
  for(const width of [390,1440]){

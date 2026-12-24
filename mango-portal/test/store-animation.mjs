@@ -1,4 +1,4 @@
-import {chromium} from '@playwright/test';
+import {launchBrowser} from './chromium.mjs';
 import http from 'node:http';
 import assert from 'node:assert/strict';
 import {readFileSync,mkdirSync} from 'node:fs';
@@ -18,7 +18,7 @@ const server=http.createServer((req,res)=>{
  res.writeHead(404);res.end();
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
-const browser=await chromium.launch({channel:'chrome',headless:true});mkdirSync('artifacts/store-animation',{recursive:true});
+const browser=await launchBrowser();mkdirSync('artifacts/store-animation',{recursive:true});
 try{
  for(const width of [390,1440]){
   const p=await browser.newPage({viewport:{width,height:950},acceptDownloads:true}),errors=[];p.on('pageerror',e=>errors.push(e.message));await p.goto(base);
