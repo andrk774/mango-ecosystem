@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {openTeam,domain} from '../src/team-store.js';
-import {assist} from '../src/team.js';
+import {assist,teamConfig} from '../src/team.js';
 
 const setup=(t,opts={})=>{
  const db=openTeam(':memory:',{rooms:['A'],aliases:{one:'alpha'},...opts});
@@ -158,4 +158,11 @@ test('Mango AI · три приложения, запрос только пос�
  }
  await assert.rejects(assist(a,{...req,confirm:true},cfg,mock,reserve),status(429));
  assert.deepEqual(sources,['Messenger','SocialNet','CloudBox']);
+});
+
+test('Workspace · ссылка только на настроенное HTTPS-приложение',()=>{
+ const address=MANGO_WORKSPACE_URL=>teamConfig({MANGO_WORKSPACE_URL}).workspaceUrl;
+ assert.equal(address(),null);
+ assert.equal(address('https://workspace.example.org/'),'https://workspace.example.org');
+ for(const url of ['http://host','javascript:alert(1)','https://name@host','https://host/path','https://host/?token=x'])assert.throws(()=>address(url));
 });

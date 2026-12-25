@@ -5,6 +5,14 @@ export function realm(secrets,{local=false}={}) {
     const secret=secrets[clientId];if(typeof secret!=='string'||secret.length<32)throw new Error('Missing unique secret: '+clientId);
     return {clientId,secret,enabled:true,protocol:'openid-connect',publicClient:false,fullScopeAllowed:false,standardFlowEnabled:true,directAccessGrantsEnabled:false,implicitFlowEnabled:false,serviceAccountsEnabled:false,redirectUris:[redirect],webOrigins:[new URL(redirect).origin],attributes:{'pkce.code.challenge.method':'S256','post.logout.redirect.uris':new URL(redirect).origin+(clientId==='mango-messenger-web'?'/web/':'/'),'backchannel.logout.url':backchannel,'backchannel.logout.session.required':'true','backchannel.logout.revoke.offline.tokens':'true'},defaultClientScopes:['web-origins','acr','profile','email'],optionalClientScopes:[]};
   });
+  if(secrets['mango-workspace']!==undefined){
+    const clientId='mango-workspace', secret=secrets[clientId], origin='https://workspace.'+domain;
+    if(typeof secret!=='string'||secret.trim().length<32)throw new Error('Missing unique secret: '+clientId);
+    clients.push({clientId,secret,enabled:true,protocol:'openid-connect',publicClient:false,fullScopeAllowed:false,
+      standardFlowEnabled:true,directAccessGrantsEnabled:false,implicitFlowEnabled:false,serviceAccountsEnabled:false,
+      redirectUris:[origin+'/auth/callback'],webOrigins:[origin],defaultClientScopes:['profile'],optionalClientScopes:[],
+      attributes:{'pkce.code.challenge.method':'S256','use.refresh.tokens':'false'}});
+  }
   if(new Set(clients.map(c=>c.secret)).size!==clients.length)throw new Error('Client secrets must differ');
   // Native clients exist but cannot authenticate until verified app/loopback redirects are configured.
   for(const clientId of ['mango-messenger-android','cloudbox-desktop'])clients.push({clientId,enabled:false,protocol:'openid-connect',publicClient:true,fullScopeAllowed:false,standardFlowEnabled:true,directAccessGrantsEnabled:false,implicitFlowEnabled:false,redirectUris:[],webOrigins:[],attributes:{'pkce.code.challenge.method':'S256'},defaultClientScopes:['profile','email'],optionalClientScopes:[]});

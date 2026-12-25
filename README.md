@@ -12,6 +12,7 @@ Mango ID объединяет вход в приложения. Портал п�
 | --- | --- | --- |
 | [SocialNet](https://social.mangoecosystem.ru/) | Создать сообщество, собрать материалы встречи или поделиться клипом | [Исходники и запуск](https://github.com/andrk774/socialnet) |
 | [Messenger](https://messenger.mangoecosystem.ru/web/) | Обсудить работу, поставить задачу и следить за её выполнением на доске | [Исходники и запуск](https://github.com/andrk774/mango-messenger) |
+| [Mango AI Workspace](mango-ai-workspace/README.md) | Редактировать рабочие копии, обсуждать код с локальной моделью и запускать команды в одноразовых контейнерах | [Установка на сервер и Mango NAS](mango-ai-workspace/README.md) |
 | [CloudBox](https://cloud.mangoecosystem.ru/) | Открыть доступ к папке, сравнить версии документа и найти копии файлов | [Исходники и запуск](https://github.com/andrk774/cloudbox) |
 
 Для каждого приложения есть отдельная инструкция запуска. При подключении общего входа проверьте адреса возврата, права и доступность служб в [мастере настройки](docs/QUICK_SETUP_2026-12-13.md). [Каталог продуктов](docs/PRODUCT_REVIEW_2026-12-12.md) и [план SocialNet](docs/SOCIALNET_ROADMAP_2026-12-12.md) разделяют реализованные сценарии и запланированные изменения.

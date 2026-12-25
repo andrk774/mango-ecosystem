@@ -14,3 +14,15 @@ test('local Bridge uses one callback and PKCE without a shared secret',()=>{
  assert.equal(c.implicitFlowEnabled,false)
  assert.equal(r.clients.filter(c=>c.publicClient&&c.enabled).length,1)
 })
+
+test('Workspace is opt-in, confidential and requires an exact redirect and a separate secret',()=>{
+ const id='mango-workspace';
+ assert.ok(!realm(secrets).clients.some(c=>c.clientId===id));
+ for(const invalid of ['short',secrets['mango-portal']])assert.throws(()=>realm({...secrets,[id]:invalid}));
+ for(const local of [true,false]){
+  const client=realm({...secrets,[id]:'w'.repeat(48)},{local}).clients.find(c=>c.clientId===id);
+  assert.deepEqual(client.redirectUris,['https://workspace.'+(local?'mango.localhost':'mangoecosystem.ru')+'/auth/callback']);
+  assert.equal(client.attributes['pkce.code.challenge.method'],'S256');
+  assert.ok(client.enabled&&client.standardFlowEnabled&&!client.publicClient&&!client.directAccessGrantsEnabled);
+ }
+});

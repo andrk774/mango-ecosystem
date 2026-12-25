@@ -1,6 +1,7 @@
-import {readFileSync,mkdirSync,writeFileSync} from 'node:fs';
+import {existsSync,readFileSync,mkdirSync,writeFileSync} from 'node:fs';
 import {realm} from './realm.js';
 const clients=['mango-portal','socialnet-web','mango-messenger-web','cloudbox-web'];
+if(existsSync(new URL('../secrets/mango-workspace',import.meta.url)))clients.push('mango-workspace');
 const secrets=Object.fromEntries(clients.map(id=>[id,readFileSync(new URL('../secrets/'+id,import.meta.url),'utf8').trim()]));
 mkdirSync(new URL('../generated/',import.meta.url),{recursive:true});
 writeFileSync(new URL('../generated/mango-ecosystem-realm.json',import.meta.url),JSON.stringify(realm(secrets,{local:process.argv.includes('--local')}),null,2),{mode:0o600});

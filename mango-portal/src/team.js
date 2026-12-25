@@ -40,10 +40,18 @@ function quota(value,fallback){
  const n=Number(value);
  return Number.isSafeInteger(n)&&n>=0&&n<=1000000?n:0;
 }
+function workspaceUrl(value){
+ if(!value)return null;
+ const url=new URL(value);
+ if(url.protocol!=='https:'||url.username||url.password||url.pathname!=='/'||url.search||url.hash)
+  throw new Error('MANGO_WORKSPACE_URL must be an HTTPS origin');
+ return url.origin;
+}
 export function teamConfig(env){
  const key=readKey(env.MANGO_MAIL_RELAY_TOKEN_FILE);
  const rooms=(env.MANGO_ROOMS||'Онлайн · 1,Онлайн · 2').split(',').map(x=>x.trim()).filter(Boolean);
  return {directory:env.MANGO_TEAM_DIR||'/var/lib/mango-apps/team',rooms:[...new Set(rooms)],
+  workspaceUrl:workspaceUrl(env.MANGO_WORKSPACE_URL),
   aliases:JSON.parse(env.MANGO_MAIL_ALIASES||'{}'),relayKey:key.length>=32?key:null,
   dailyUser:quota(env.MANGO_TEAM_AI_DAILY_USER,20),dailyTotal:quota(env.MANGO_TEAM_AI_DAILY_TOTAL,200),
   aiKey:readKey(env.MANGO_TEAM_AI_KEY_FILE),model:env.MANGO_TEAM_AI_MODEL,aiURL:env.MANGO_TEAM_AI_URL};
@@ -88,7 +96,7 @@ export function createTeam(origin,options){
     ensure(req.method==='GET','Метод не поддерживается',405);
     const db=database(),user=db.account(session);
     const data=db.state(user,Number(url.searchParams.get('space')));
-    return send(200,{...data,gateway:!!(cfg.aiKey&&cfg.aiURL&&cfg.model&&(cfg.dailyUser??20)&&(cfg.dailyTotal??200))});
+    return send(200,{...data,workspaceUrl:cfg.workspaceUrl,gateway:!!(cfg.aiKey&&cfg.aiURL&&cfg.model&&(cfg.dailyUser??20)&&(cfg.dailyTotal??200))});
    }
    ensure(req.method==='POST'&&req.headers.origin===origin&&equal(req.headers['x-csrf-token'],session.csrf),'Обновите страницу и повторите',403);
    const x=await payload(req),db=database(),user=db.account(session);

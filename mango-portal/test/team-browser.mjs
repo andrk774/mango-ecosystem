@@ -17,7 +17,7 @@ const server=http.createServer(async(req,res)=>{
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 origin='http://127.0.0.1:'+server.address().port;
-route=createTeam(origin,{directory:':memory:',rooms:['Переговорная'],aliases:{alex:'alex',anna:'anna'}});
+route=createTeam(origin,{directory:':memory:',workspaceUrl:'https://workspace.example.org',rooms:['Переговорная'],aliases:{alex:'alex',anna:'anna'}});
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined});
 try{
  const errors=[];
@@ -45,6 +45,9 @@ try{
  await b.click('#refresh');await click(b,'letter');await click(b,'reply');
  await fill(b,'body','Подготовлю отчёт.');await save(b);
  await a.click('#refresh');await click(a,'letter');await click(a,'summarize');
+ const workspace=a.getByRole("link",{name:/Открыть Mango AI Workspace/});
+ assert.equal(await workspace.getAttribute("href"),"https://workspace.example.org");
+ assert.equal(await workspace.getAttribute("rel"),"noopener noreferrer");
  await a.click('#ai [value=local]');await a.waitForSelector('pre');assert.match(await a.textContent('pre'),/отчёт/);await fit(a);
  await go(a,'people','[data-do=invite]');await click(a,'invite');await fill(a,'to',addr);await save(a);
  await b.click('#refresh');await go(b,'people','[data-do=accept]');await click(b,'accept');await b.waitForSelector('[data-do=leave]');

@@ -184,6 +184,7 @@ function ai(){
  const choices=Object.entries(source).map(([id,label])=>`<label>
  <input type="radio" name="source" value="${id}" ${id===kind?'checked':''}><span>${icon(id.toLowerCase())}${label}</span></label>`).join('');
  return hero('Mango AI',state.gateway?'Выделите главное в тексте или задайте вопрос модели.':'Выделите главное в тексте. Обработка проходит на сервере Mango.')+
+ (state.workspaceUrl?`<a class="panel" href="${esc(state.workspaceUrl)}" target="_blank" rel="noopener noreferrer">Открыть Mango AI Workspace ↗</a>`:'')+
  `<form class="panel stack" id="ai">
  <fieldset><legend>Источник</legend><div class="sources">${choices}</div></fieldset>
  <div id="materials">${materialPicker()}</div>

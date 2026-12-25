@@ -1,0 +1,29 @@
+name: mango-ai-workspace
+services:
+  web:
+    image: mango-ai-workspace:0.1.0
+    build: .
+    restart: unless-stopped
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=32m"]
+    mem_limit: 384m
+    pids_limit: 64
+    ports:
+      - "127.0.0.1:${WORKSPACE_PORT:-18455}:8460"
+    volumes: [workspace:/state]
+    environment:
+      WORKSPACE_HTTPS: "${WORKSPACE_HTTPS:-0}"
+      CLOUD_USERS: "${CLOUD_USERS:-}"
+      DAILY_CLOUD_TASKS: "${DAILY_CLOUD_TASKS:-10}"
+      DAILY_TASKS: "${DAILY_TASKS:-100}"
+      BACKUP_HOURS: "${BACKUP_HOURS:-24}"
+      OLLAMA_URL: "${OLLAMA_URL:-}"
+      OLLAMA_MODEL: "${OLLAMA_MODEL:-qwen2.5-coder:0.5b}"
+      MANGO_ISSUER: "${MANGO_ISSUER:-}"
+      MANGO_ORIGIN: "${MANGO_ORIGIN:-}"
+      MANGO_CLIENT_ID: "${MANGO_CLIENT_ID:-mango-workspace}"
+      MANGO_CLIENT_SECRET: "${MANGO_CLIENT_SECRET:-}"
+volumes:
+  workspace:

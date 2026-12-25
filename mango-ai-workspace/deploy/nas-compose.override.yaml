@@ -1,0 +1,3 @@
+services:
+  web:
+    image: mango-nas:0.2.1-workspace.1
