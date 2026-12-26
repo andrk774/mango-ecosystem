@@ -1,0 +1,150 @@
+.quick,
+.scope {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 0 0 18px;
+}
+.scope {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.scope small {
+  color: #465b7d;
+}
+.quick button,
+.scope button {
+  padding: 10px 14px;
+  font-size: 14px;
+}
+.quick .urgent {
+  margin-left: auto;
+  background: #ffefea;
+  color: #9b3828;
+}
+.quick .shortcut {
+  border: 1px solid #e2e8f6;
+  background: white;
+  color: #2947ba;
+}
+.quick .shortcut:hover {
+  background: #e7edff;
+}
+.toolgrid,
+.datepair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+#matches {
+  display: block;
+  min-width: 0;
+}
+.hint {
+  padding: 14px;
+  background: #edf2ff;
+  font-size: 14px;
+  line-height: 1.6;
+  border-radius: 12px;
+  color: #253b6a;
+}
+progress {
+  width: 100%;
+  accent-color: #2651dd;
+}
+dialog,
+dialog button,
+dialog code,
+.scope button {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+dialog input,
+dialog select,
+dialog button {
+  min-width: 0;
+  max-width: 100%;
+}
+dialog form > * {
+  flex-shrink: 0;
+}
+dialog form h3 {
+  margin: 6px 0;
+}
+dialog :focus-visible,
+:focus-visible {
+  outline: 3px solid #2648d7;
+  outline-offset: 2px;
+}
+dialog [role="alert"]:not(:empty) {
+  padding: 10px;
+  background: #fff1ee;
+  border-radius: 10px;
+}
+@media (max-width: 550px) {
+  .quick {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+  .quick button,
+  .quick .urgent {
+    margin: 0;
+    white-space: normal;
+    font-size: 13px;
+    min-height: 44px;
+    padding: 8px;
+    width: 100%;
+  }
+  .quick .urgent {
+    grid-column: 1/-1;
+  }
+  .toolgrid,
+  .datepair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (min-width: 761px) {
+  header {
+    container-type: inline-size;
+  }
+  @container (max-width:760px) {
+    .bar {
+      height: auto;
+      flex-wrap: wrap;
+      padding-block: 12px;
+    }
+    nav {
+      order: 3;
+      flex-basis: 100%;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    nav button {
+      height: 44px;
+      padding-inline: 4px;
+    }
+  }
+}
+.cartline {
+  min-inline-size: 0;
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  margin-bottom: 12px;
+  border: 1px solid #d2dcf1;
+  border-radius: 16px;
+}
+.cartline legend {
+  font-weight: 700;
+  padding: 0 6px;
+}
+#extras:not([hidden]) {
+  display: grid;
+  gap: 12px;
+}
+#action [hidden] {
+  display: none;
+}

@@ -1,0 +1,9 @@
+.env
+var/
+__pycache__/
+.ruff_cache/
+*.pyc
+*.db*
+*.zip
+*.tar.gz
+.venv/

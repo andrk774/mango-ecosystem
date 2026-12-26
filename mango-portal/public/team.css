@@ -219,3 +219,4 @@ legend{margin-bottom:9px}
 }
 
 #materials label{min-width:0;flex:1 1 16rem}#materials select{min-width:0;max-width:100%;text-overflow:ellipsis}
+header #bank{color:var(--action);font-weight:700;font-size:14px}

@@ -1,0 +1,15 @@
+{
+  "name":"Mango Bank",
+  "short_name":"Mango Bank",
+  "id":"/",
+  "scope":"/",
+  "start_url":"/",
+  "lang":"ru",
+  "display":"standalone",
+  "theme_color":"#153b3c",
+  "background_color":"#f4f5f9",
+  "icons":[
+    {"src":"bank-192.png","sizes":"192x192","type":"image/png"},
+    {"src":"bank-512.png","sizes":"512x512","type":"image/png"}
+  ]
+}

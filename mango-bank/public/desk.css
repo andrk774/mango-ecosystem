@@ -1,0 +1,141 @@
+.desklink {
+  color: var(--blue);
+  padding: 9px;
+  background: #edf2ff;
+}
+.services {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+.subtabs {
+  margin-bottom: 22px;
+}
+.service {
+  min-width: 0;
+  max-height: 680px;
+  overflow: auto;
+}
+.service p,
+.deskitem small {
+  line-height: 1.6;
+  margin-top: 6px;
+}
+.service h3 {
+  margin-top: 18px;
+}
+.deskitem {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 0;
+  border-bottom: 1px solid #e6ebf8;
+  font-size: 14px;
+}
+.deskitem > * {
+  min-width: 0;
+}
+.deskitem b,
+.deskitem small {
+  display: block;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.deskitem small {
+  color: #566683;
+}
+.deskitem button {
+  padding: 9px 10px;
+  font-size: 13px;
+}
+.service .heading {
+  flex-wrap: wrap;
+}
+.service > button,
+.service > a {
+  margin-top: 12px;
+}
+textarea {
+  min-height: 98px;
+  border: 1px solid var(--line);
+  background: #f6f8fc;
+  color: inherit;
+  border-radius: 12px;
+  resize: vertical;
+  font: inherit;
+  padding: 12px;
+  width: 100%;
+}
+summary {
+  font-weight: 700;
+  color: var(--blue);
+  cursor: pointer;
+}
+input[type="checkbox"] {
+  height: 17px;
+  width: 17px;
+  vertical-align: middle;
+}
+dialog pre {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.profile .avatar,
+.profile b {
+  display: none;
+}
+@media (max-width: 1100px) {
+  .desklink svg {
+    display: none;
+  }
+  .bar {
+    gap: 6px;
+  }
+  .desklink {
+    font-size: 12px;
+    padding: 7px;
+  }
+  nav button {
+    padding-inline: 5px;
+  }
+}
+@media (min-width: 761px) and (max-width: 970px) {
+  nav svg {
+    display: none;
+  }
+  .bar nav {
+    gap: 5px;
+  }
+}
+@media (max-width: 825px) {
+  .services {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .service {
+    max-height: none;
+  }
+  .subtabs {
+    gap: 6px;
+  }
+  .subtabs button {
+    font-size: 13px;
+    padding: 10px;
+  }
+}
+@media (max-width: 410px) {
+  .heading {
+    flex-wrap: wrap;
+  }
+  .desklink {
+    padding: 8px;
+  }
+  .bar .brand {
+    font-size: 17px;
+  }
+  .bar .brand img {
+    width: 26px;
+  }
+}

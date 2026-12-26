@@ -26,3 +26,14 @@ test('Workspace is opt-in, confidential and requires an exact redirect and a sep
   assert.ok(client.enabled&&client.standardFlowEnabled&&!client.publicClient&&!client.directAccessGrantsEnabled);
  }
 });
+
+test('Mango Bank has its own domain, secret and PKCE',()=>{
+ const id='mango-bank';
+ assert.ok(!realm(secrets).clients.some(c=>c.clientId===id));
+ const both={...secrets,'mango-workspace':'w'.repeat(40),[id]:'b'.repeat(40)};
+ assert.throws(()=>realm({...both,[id]:both['mango-workspace']}));
+ const c=realm(both).clients.find(c=>c.clientId===id);
+ assert.deepEqual(c.redirectUris,['https://bank.mangoecosystem.ru/auth/callback']);
+ assert.equal(c.attributes['pkce.code.challenge.method'],'S256');
+ assert.ok(!c.publicClient&&!c.implicitFlowEnabled&&!c.directAccessGrantsEnabled);
+});

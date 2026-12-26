@@ -166,3 +166,9 @@ test('Workspace · ссылка только на настроенное HTTPS-�
  assert.equal(address('https://workspace.example.org/'),'https://workspace.example.org');
  for(const url of ['http://host','javascript:alert(1)','https://name@host','https://host/path','https://host/?token=x'])assert.throws(()=>address(url));
 });
+
+test('Mango Bank is optional and requires a dedicated HTTPS origin',()=>{
+ assert.equal(teamConfig({}).bankUrl,null);
+ assert.equal(teamConfig({MANGO_BANK_URL:'https://bank.example.org/'}).bankUrl,'https://bank.example.org');
+ for(const url of ['javascript:alert(1)','http://host','https://user@host','https://host/?token=x'])assert.throws(()=>teamConfig({MANGO_BANK_URL:url}));
+});

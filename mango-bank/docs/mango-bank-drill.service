@@ -1,0 +1,9 @@
+[Unit]
+Description=Mango Bank isolated recovery drill
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/mango-bank
+ExecStart=docker compose -f compose.yaml -f compose.nas.yaml --profile backup run --rm --no-deps -T backup drill-latest --directory /copies
+TimeoutStartSec=30min

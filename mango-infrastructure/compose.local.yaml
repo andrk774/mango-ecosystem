@@ -94,6 +94,7 @@ services:
     tmpfs: [/tmp:rw,noexec,nosuid,nodev,size=64m]
     build: ../mango-portal
     environment:
+      MANGO_BANK_URL: "${MANGO_BANK_URL:-}"
       MANGO_WORKSPACE_URL: "${MANGO_WORKSPACE_URL:-}"
       PUBLIC_URL: https://mango.localhost
       OIDC_ISSUER: https://id.mango.localhost/realms/mango-ecosystem

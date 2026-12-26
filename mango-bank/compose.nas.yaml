@@ -1,0 +1,20 @@
+services:
+  backup:
+    image: mango-bank:0.4.0
+    profiles: ["backup"]
+    network_mode: none
+    read_only: true
+    environment:
+      PAYMENT_MODE: offline
+    tmpfs: ["/tmp:rw,noexec,nodev,nosuid,size=16m"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - bank_data:/state
+      - type: bind
+        source: "${BANK_BACKUP_DIR:?Укажите путь к каталогу для копий}"
+        target: /copies
+        bind:
+          create_host_path: false
+    entrypoint: ["python", "manage.py"]
+    command: ["health","--directory","/copies"]

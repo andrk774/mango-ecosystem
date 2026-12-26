@@ -17,7 +17,7 @@ const server=http.createServer(async(req,res)=>{
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 origin='http://127.0.0.1:'+server.address().port;
-route=createTeam(origin,{directory:':memory:',workspaceUrl:'https://workspace.example.org',rooms:['Переговорная'],aliases:{alex:'alex',anna:'anna'}});
+route=createTeam(origin,{directory:':memory:',workspaceUrl:'https://workspace.example.org',bankUrl:'https://bank.example.org',rooms:['Переговорная'],aliases:{alex:'alex',anna:'anna'}});
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined});
 try{
  const errors=[];
@@ -39,6 +39,8 @@ try{
  assert.equal((await fetch(origin+'/work/state')).status,401);
  assert.equal((await fetch(origin+'/work/do',{method:'POST',headers:{'x-test-member':'alex',origin}})).status,403);
  const a=await open('alex',390),b=await open('anna',1280);
+ assert.equal(await a.getAttribute('#bank','href'),'https://bank.example.org');
+ await a.locator('#bank').waitFor();
  const addr=await b.textContent('#addr');
  await fit(a);await click(a,'compose');await fill(a,'to',addr);await fill(a,'subject','Обсуждение');
  await fill(a,'body','Предлагаю обсудить проект. Встреча завтра.');await save(a);

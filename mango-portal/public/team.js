@@ -202,6 +202,10 @@ function ai(){
 function render(){
  if(!state)return;
  for(const a of document.querySelectorAll('nav a')){if(a.hash==='#'+view())a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}
+ const bank=$('#bank');
+ bank.hidden=!state.bankUrl;
+ if(state.bankUrl)bank.href=state.bankUrl;
+ else bank.removeAttribute('href');
  $('#avatar').textContent=initials(state.name);$('#name').textContent=state.name;$('#addr').innerHTML=addressText(state.address);$('#addr').title=state.address;
  $('#badge').textContent=state.inbox.filter(m=>!m.read).length||'';
  root.innerHTML=({mail:mailbox,calendar,people,board,ai})[view()]();

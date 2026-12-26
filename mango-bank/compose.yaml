@@ -1,0 +1,32 @@
+name: mango-bank
+services:
+  web:
+    image: mango-bank:0.4.0
+    build: .
+    ports:
+      - "127.0.0.1:${BANK_PORT:-18456}:8470"
+    volumes: ["bank_data:/state"]
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nodev,nosuid,size=16m"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    environment:
+      BANK_HTTPS: "${BANK_HTTPS:-0}"
+      MANGO_ISSUER: "${MANGO_ISSUER:-}"
+      MANGO_CLIENT_ID: "${MANGO_CLIENT_ID:-mango-bank}"
+      MANGO_CLIENT_SECRET: "${MANGO_CLIENT_SECRET:-}"
+      MANGO_ORIGIN: "${MANGO_ORIGIN:-}"
+      PAYMENT_MODE: "${PAYMENT_MODE:-offline}"
+      ENABLE_LIVE_PAYMENTS: "${ENABLE_LIVE_PAYMENTS:-0}"
+      YOOKASSA_SHOP_ID: "${YOOKASSA_SHOP_ID:-}"
+      YOOKASSA_SECRET_KEY: "${YOOKASSA_SECRET_KEY:-}"
+      TBANK_TERMINAL_KEY: "${TBANK_TERMINAL_KEY:-}"
+      BANK_SHOP_OWNER: "${BANK_SHOP_OWNER:-}"
+      BANK_SHOPS_JSON: "${BANK_SHOPS_JSON:-}"
+      BANK_DISABLED_RULES: "${BANK_DISABLED_RULES:-}"
+      BANK_PARTNERS_JSON: "${BANK_PARTNERS_JSON:-}"
+      BANK_YOOKASSA_HOOK: "${BANK_YOOKASSA_HOOK:-}"
+      TBANK_PASSWORD: "${TBANK_PASSWORD:-}"
+volumes:
+  bank_data:
