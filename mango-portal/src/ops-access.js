@@ -8,3 +8,16 @@ export function opsAccess(session,owners) {
   }
   return owners instanceof Set && owners.has(session.sub) ? 200 : 403;
 }
+
+// Pages and feature handlers only need the principal, display name and CSRF
+// value. Keep the full OIDC record (including idToken) inside session handling.
+export function requestSession(record, cookieId, owners) {
+  if (!validSubject(record?.sub) || typeof cookieId !== 'string' || !cookieId ||
+      record.id !== cookieId || typeof record.csrf !== 'string' || !record.csrf.trim()) return null;
+  return {
+    sub:record.sub,
+    name:typeof record.name === 'string' && record.name.trim() ? record.name : 'Mango',
+    csrf:record.csrf,
+    isOps:opsAccess(record, owners) === 200,
+  };
+}

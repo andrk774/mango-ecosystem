@@ -113,16 +113,27 @@ def take(providers):
         if not job:
             return
         p = s.role(c, job["author"], job["project"], "edit", job["rev"])
+        provider = job["provider"]
+        if provider != "shell":
+            # Recheck at handoff, before loading the project or sharing any file.
+            reason = None
+            if (
+                provider not in assist.CLOUD
+                or p["role"] != "owner"
+                or not assist.cloud_allowed(job["author"])
+                or int(os.getenv("DAILY_CLOUD_TASKS", "10")) <= 0
+                or int(os.getenv("DAILY_TASKS", "100")) <= 0
+            ):
+                reason = "Облачные запросы отключены"
+            elif providers.get(provider) != job["model"]:
+                reason = "Настройки модели изменены"
+            if reason:
+                c.execute(
+                    "UPDATE jobs SET status='failed',answer=?,updated=? WHERE id=?",
+                    (reason, s.now(), job["id"]),
+                )
+                return
         data = s.read(c, p["id"], p["rev"])
-        if (
-            job["provider"] != "shell"
-            and providers.get(job["provider"]) != job["model"]
-        ):
-            c.execute(
-                "UPDATE jobs SET status='failed',answer='Настройки модели изменены' WHERE id=?",
-                (job["id"],),
-            )
-            return
         lease = s.token()
         c.execute(
             "UPDATE jobs SET status='running',updated=?,lease=? WHERE id=?",

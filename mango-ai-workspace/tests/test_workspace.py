@@ -348,6 +348,84 @@ class Workspace(unittest.TestCase):
             self.assertEqual(self.a.get(self.u).json()["cloudToday"], 1)
             self.assertEqual(self.a.get(self.u).json()["usage"][0]["cost"], 0.01)
 
+    def test_cloud_access_rechecked_before_dispatch(self):
+        cfg = {"claude": "test"}
+        manage.take(cfg)
+        with patch.dict(os.environ, CLOUD_USERS="anna", DAILY_CLOUD_TASKS="2"):
+            for change in ({"CLOUD_USERS": "boris"}, {"DAILY_CLOUD_TASKS": "0"}):
+                self.ask("claude").raise_for_status()
+                with patch.dict(os.environ, change), patch.object(s, "read") as read:
+                    self.assertIsNone(manage.take(cfg))
+                    read.assert_not_called()
+                self.assertEqual(
+                    self.a.get(self.u + "/jobs").json()[0]["status"], "failed"
+                )
+            self.assertEqual(self.ask("claude").status_code, 429)
+            project = self.a.get(self.u).json()
+            self.assertEqual((project["today"], project["cloudToday"]), (2, 2))
+            self.assertEqual(project["usage"][0]["priced"], 0)
+
+    def test_cloud_reservation_uses_one_utc_day(self):
+        from fastapi import HTTPException
+
+        midnight = (s.now() // 86400 + 1) * 86400
+        with patch.dict(os.environ, DAILY_CLOUD_TASKS="1"):
+            with s.db(True) as c:
+                project = s.role(c, "anna", self.id)
+                c.execute(
+                    "INSERT INTO usage(id,owner,project,ts,provider,model) VALUES(?,?,?,?,?,?)",
+                    ("prior", "anna", self.id, midnight - 2, "claude", "test"),
+                )
+            args = (project, "anna", "chat", "claude", "main.py", "help", "test")
+            # Midnight between reservation and quota validation must not reset the counter.
+            with (
+                self.assertRaises(HTTPException) as rejected,
+                patch.object(s, "now", side_effect=[midnight - 1] + [midnight] * 6),
+                s.db(True) as c,
+            ):
+                assist.enqueue(c, *args)
+            self.assertEqual(rejected.exception.status_code, 429)
+            with patch.object(s, "now", return_value=midnight), s.db(True) as c:
+                self.assertEqual(
+                    c.execute("SELECT count(*) FROM usage").fetchone()[0], 1
+                )
+                self.assertEqual(assist.enqueue(c, *args)["status"], "queued")
+                self.assertEqual(assist.cloud_usage(c, "anna", midnight), 1)
+
+    def test_cloud_usage_requires_worker_and_never_counts_a_retry_twice(self):
+        cfg = {"claude": "test"}
+        manage.take(cfg)
+        with patch.dict(os.environ, CLOUD_USERS="anna", DAILY_CLOUD_TASKS="2"):
+            task = dict(
+                provider="claude", confirm=True, question="help", rev=1, path="main.py"
+            )
+            self.assertEqual(
+                self.a.post(self.u + "/ask", json=dict(task, cost=0)).status_code, 422
+            )
+            self.assertEqual(self.a.get(self.u).json()["cloudToday"], 0)
+            self.ask("claude").raise_for_status()
+            job = manage.take(cfg)
+            self.assertFalse(
+                manage.finish(dict(job, lease="stale", result=["text", 1, 2, 1]))
+            )
+            self.assertTrue(
+                manage.finish(dict(job, result=["text", -1, True, float("inf")]))
+            )
+            self.assertFalse(manage.finish(dict(job, result=["repeat", 5, 4, 12])))
+            usage = self.a.get(self.u).json()["usage"][0]
+            self.assertEqual(
+                (usage["input"], usage["output"], usage["cost"]), (None, None, None)
+            )
+            self.assertEqual((usage["requests"], usage["priced"]), (1, 0))
+            self.ask("claude").raise_for_status()
+            job = manage.take(cfg)
+            self.assertTrue(manage.finish(dict(job, result=["text", 0, 4, 0.02])))
+            usage = self.a.get(self.u).json()["usage"][0]
+            self.assertEqual(
+                (usage["input"], usage["output"], usage["cost"]), (0, 4, 0.02)
+            )
+            self.assertEqual((usage["requests"], usage["priced"]), (2, 1))
+
     def test_sandbox_arguments(self):
         with patch.dict(os.environ, WORKSPACE_RUNTIME="runsc"):
             args = worker.build("test", "shell", {})

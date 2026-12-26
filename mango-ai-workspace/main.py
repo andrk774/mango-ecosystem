@@ -232,7 +232,7 @@ def project(req: Request, pid: str):
                 "SELECT ts,author,note FROM events WHERE project=? ORDER BY id DESC LIMIT 60",
                 pid,
             ),
-            cloudToday=assist.cloud_usage(c, p["owner"])
+            cloudToday=assist.cloud_usage(c, p["owner"], start)
             if p["role"] == "owner"
             else None,
             usage=rows(

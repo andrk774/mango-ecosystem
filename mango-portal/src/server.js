@@ -1,6 +1,7 @@
 import {loginPath} from './login-path.js';
 import {createTeam} from './team.js';
 import http from 'node:http';
+import {validSubject} from './owner-access.js';
 import {publicResponse} from './public-response.js';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
@@ -9,7 +10,7 @@ import {createRemoteJWKSet, jwtVerify, customFetch as joseFetch} from 'jose';
 import {createClient} from 'redis';
 import {random, equal, httpsURL, secret, trustedFetch, validateLogout} from './security.js';
 import {page} from './view.js';
-import {opsAccess} from './ops-access.js';
+import {opsAccess,requestSession} from './ops-access.js';
 import {createOps} from './ops-history.js';
 import {createAntivirusAdmin} from './antivirus-admin.js';
 import {readPolicy,hasLabRole} from './lab-policy.js';
@@ -117,7 +118,7 @@ const server = http.createServer(async (req,res)=>{
       const c=await provider();
       const tokens=await oidc.authorizationCodeGrant(c,externalURL,{pkceCodeVerifier:tx.verifier,expectedState:state,expectedNonce:tx.nonce,idTokenExpected:true});
       const claims=tokens.claims();
-      if(!claims?.sub)throw new Error('Missing subject');
+      if(!validSubject(claims?.sub))throw new Error('Invalid subject');
       const id=random(); const s={id,sub:claims.sub,sid:claims.sid,issued:claims.iat,name:claims.name||claims.preferred_username||'Mango',csrf:random(),idToken:tokens.id_token};
       // Atomic logout cutoff check + insertion closes callback/backchannel race.
       const result=await redis.eval(`local a=tonumber(redis.call('GET',KEYS[1]) or '0'); local b=tonumber(redis.call('GET',KEYS[2]) or '0'); if math.max(a,b)>=tonumber(ARGV[1]) then return 0 end; redis.call('SET',KEYS[3],ARGV[2],'EX',28800); redis.call('SADD',KEYS[4],KEYS[3]); redis.call('EXPIRE',KEYS[4],28800); if ARGV[3]=='1' then redis.call('SADD',KEYS[5],KEYS[3]); redis.call('EXPIRE',KEYS[5],28800) end; return 1`,{keys:[indexKey('cut-sub',s.sub),indexKey('cut-sid',s.sid||''),sessionKey(id),indexKey('sub',s.sub),indexKey('sid',s.sid||'')],arguments:[String(s.issued),JSON.stringify(s),s.sid?'1':'0']});
@@ -136,8 +137,12 @@ const server = http.createServer(async (req,res)=>{
       return send(res,200,'ok','text/plain');
     }
     const raw=jar[sessionCookie]?await redis.get(sessionKey(jar[sessionCookie])):null;
-    const session=raw?JSON.parse(raw):null;
-    if(session){session.isOps=opsAccess(session,opsOwners)===200;session.labMember=!session.isOps&&url.pathname==='/'&&hasLabRole(await readPolicy(redis),session.sub);session.labReady=(session.isOps||session.labMember)&&(await labConfiguration(redis,labAgentToken)).ready;}
+    const storedSession=raw?JSON.parse(raw):null;
+    const session=requestSession(storedSession,jar[sessionCookie],opsOwners);
+    if(session){
+      session.labMember=!session.isOps&&url.pathname==='/'&&hasLabRole(await readPolicy(redis),session.sub);
+      session.labReady=(session.isOps||session.labMember)&&(await labConfiguration(redis,labAgentToken)).ready;
+    }
     if(consoleMode&&url.pathname==='/'&&req.method==='GET'){
       const access=opsAccess(session,opsOwners);
       if(access===303)return redirect(res,'/login');
@@ -153,8 +158,8 @@ const server = http.createServer(async (req,res)=>{
     if(url.pathname==='/logout'&&req.method==='POST') {
       const form=await body(req);
       if(!session||req.headers.origin!==origin||!equal(form.get('csrf'),session.csrf))return send(res,403,'Запрос отклонён');
-      await revoke(session);res.setHeader('Set-Cookie',cookie(sessionCookie,'',0));
-      try {return redirect(res,oidc.buildEndSessionUrl(await provider(),{id_token_hint:session.idToken,post_logout_redirect_uri:origin+mount+'/'}));}catch{return redirect(res,origin+mount+'/');}
+      await revoke(storedSession);res.setHeader('Set-Cookie',cookie(sessionCookie,'',0));
+      try {return redirect(res,oidc.buildEndSessionUrl(await provider(),{id_token_hint:storedSession.idToken,post_logout_redirect_uri:origin+mount+'/'}));}catch{return redirect(res,origin+mount+'/');}
     }
     if(['/', '/about'].includes(url.pathname)&&req.method==='GET'){
       const html=page(session,session?.csrf,{origin,issuer,path:url.pathname,catalog:await store.catalog(),lang:url.searchParams.get('lang')==='en'?'en':'ru'});

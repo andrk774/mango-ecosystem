@@ -27,10 +27,14 @@ NAMES = {
 CLOUD = ("claude", "codex", "gemini")
 
 
-def cloud_usage(c, owner):
+def cloud_allowed(name):
+    return name in os.getenv("CLOUD_USERS", "").split(",")
+
+
+def cloud_usage(c, owner, start):
     return c.execute(
         "SELECT count(*) FROM usage WHERE owner=? AND ts>=? AND provider IN (?,?,?)",
-        (owner, s.now() // 86400 * 86400, *CLOUD),
+        (owner, start, *CLOUD),
     ).fetchone()[0]
 
 
@@ -40,8 +44,9 @@ def providers(c, name):
     if u:
         result["ollama"] = os.getenv("OLLAMA_MODEL", "qwen2.5-coder:0.5b")
     row = c.execute("SELECT * FROM worker WHERE seen>=?", (s.now() - 45,)).fetchone()
-    if row and name in os.getenv("CLOUD_USERS", "").split(","):
-        result.update(json.loads(row["providers"]))
+    if row and cloud_allowed(name):
+        models = json.loads(row["providers"])
+        result.update({key: models[key] for key in CLOUD if models.get(key)})
     return result, bool(row)
 
 
@@ -194,6 +199,14 @@ def record(c, j, result):
     answer, inc, out, cost = result
     if not isinstance(answer, str) or not answer.strip() or len(answer) > 65536:
         raise ValueError("Недопустимый ответ")
+    # Optional telemetry must not invalidate an answer or count as a free task.
+    # Keep counters within SQLite integer sums and JSON's exact integer range.
+    inc, out = (
+        value if type(value) is int and 0 <= value < 2**31 else None
+        for value in (inc, out)
+    )
+    if type(cost) not in (int, float) or not 0 <= cost < 2**53:
+        cost = None
     if not c.execute(
         "UPDATE jobs SET status='done',answer=?,updated=?,lease=NULL WHERE id=? AND status='running'",
         (answer, s.now(), j["id"]),
@@ -213,6 +226,7 @@ def expire(c):
 
 def enqueue(c, p, name, kind, provider, path, question, model):
     t = s.now()
+    start = t - t % 86400
     pid = p["id"]
     key = s.secrets.token_hex(12)
     expire(c)
@@ -222,14 +236,14 @@ def enqueue(c, p, name, kind, provider, path, question, model):
         s.error("Дождитесь завершения задания", 409)
     if c.execute(
         "SELECT count(*) FROM usage WHERE owner=? AND ts>=?",
-        (p["owner"], t - t % 86400),
+        (p["owner"], start),
     ).fetchone()[0] >= int(os.getenv("DAILY_TASKS", "100")):
         s.error("Исчерпан дневной лимит задач владельца", 429)
     c.execute(
         "INSERT INTO usage(id,owner,project,ts,provider,model) VALUES(?,?,?,?,?,?)",
         (key, p["owner"], pid, t, provider, model),
     )
-    if provider in CLOUD and cloud_usage(c, p["owner"]) > int(
+    if provider in CLOUD and cloud_usage(c, p["owner"], start) > int(
         os.getenv("DAILY_CLOUD_TASKS", "10")
     ):
         s.error("Исчерпан дневной лимит облачных запросов", 429)
