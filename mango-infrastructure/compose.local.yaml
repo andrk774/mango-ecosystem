@@ -4,7 +4,7 @@ x-logs: &logs
   options: {max-size: 10m, max-file: '3'}
 services:
   db:
-    image: postgres:17.12-alpine
+    image: postgres:19.0-alpine
     command: [postgres, -c, password_encryption=scram-sha-256, -c, log_connections=on, -c, log_disconnections=on]
     security_opt: [no-new-privileges:true]
     environment:
