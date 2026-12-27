@@ -19,4 +19,13 @@ CREATE TABLE IF NOT EXISTS subscription_choices(
  owner TEXT NOT NULL REFERENCES profiles, fingerprint TEXT NOT NULL,
  accepted INTEGER NOT NULL CHECK(accepted IN (0,1)), decided INTEGER NOT NULL,
  PRIMARY KEY(owner,fingerprint));
+CREATE TABLE IF NOT EXISTS payment_favorites(
+ id INTEGER PRIMARY KEY, owner TEXT NOT NULL REFERENCES profiles,
+ target TEXT NOT NULL, UNIQUE(owner,target));
+CREATE TABLE IF NOT EXISTS payment_templates(
+ id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL REFERENCES profiles,
+ label TEXT NOT NULL, label_key TEXT NOT NULL,
+ kind TEXT NOT NULL CHECK(kind IN ('transfer','service')), target TEXT NOT NULL,
+ amount INTEGER NOT NULL CHECK(amount BETWEEN 1 AND 100000000), note TEXT NOT NULL,
+ UNIQUE(owner,label_key), UNIQUE(owner,kind,target,amount,note));
 """

@@ -21,6 +21,8 @@ def run():
             "PATH": os.environ["PATH"],
             "PYTHONDONTWRITEBYTECODE": "1",
         }
+        if os.name == "nt":
+            env["SystemRoot"] = os.environ["SystemRoot"]
 
         def check(*args, out=False):
             return subprocess.run(

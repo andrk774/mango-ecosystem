@@ -1,0 +1,169 @@
+.pay-layout {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: minmax(0, 1.55fr) minmax(310px, 1fr);
+  align-items: start;
+}
+.pay-column { display: grid; gap: 20px; min-width: 0; }
+.pay-methods { grid-column: 1 / -1; padding-block: 19px; }
+.pay-shortcuts { display: flex; align-items: center; gap: 7px; }
+.pay-shortcuts .mini { display: none; }
+.pay-catalog { scroll-margin-top: 12px; }
+.pay-scan { gap: 4px; }
+.pay-scan svg { margin-right: 5px; }
+.pay-layout p { margin-top: 12px; font-size: 14px; color: #54647f; }
+.pay-arrows:not([hidden]), .pay-terms > div { display: flex; gap: 8px; }
+.pay-arrows button {
+  width: 34px;
+  height: 34px;
+  border: 1px solid #dce3f1;
+  border-radius: 50%;
+  color: var(--blue);
+}
+.pay-arrows button:disabled { opacity: .35; cursor: default; }
+.pay-rail {
+  margin: 12px -5px -4px;
+  padding: 5px;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scroll-padding: 5px;
+  scrollbar-width: none;
+}
+.pay-rail::-webkit-scrollbar { display: none; }
+.pay-rail button {
+  flex: 1 0 113px;
+  flex-direction: column;
+  justify-content: start;
+  gap: 9px;
+  padding: 6px 1px;
+  scroll-snap-align: start;
+  font-size: 13px;
+  line-height: 1.32;
+}
+.pay-symbol {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  flex-shrink: 0;
+}
+.pay-rail .pay-symbol { width: 52px; height: 52px; border-radius: 18px; }
+.pay-rail .pay-symbol svg { width: 24px; height: 24px; }
+.pay-upcoming {
+  color: white;
+  border: none;
+  background:
+    radial-gradient(ellipse at 110% 125%, #5db6f7, transparent 55%),
+    linear-gradient(118deg, #2747cc 10%, #5344e1);
+}
+.pay-upcoming .mini { color: white; background: #ffffff1c; }
+.pay-upcoming p, .pay-due > span { color: #eff4ff; }
+.pay-upcoming .actions { margin-top: 16px; flex-wrap: wrap; }
+.pay-upcoming .actions button { min-height: 42px; padding: 10px 13px; }
+.pay-due { display: grid; gap: 5px; margin-top: 13px; }
+.pay-due span, .pay-later { font-size: 13px; }
+.pay-due strong { font-size: clamp(23px, 4vw, 32px); letter-spacing: -.04em; line-height: 1.2; }
+.pay-later {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid #ffffff44;
+  overflow-wrap: anywhere;
+}
+.pay-later b { white-space: nowrap; }
+.pay-find {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #f3f5fa;
+  border-radius: 14px;
+  padding: 0 15px;
+  margin: 18px 0 10px;
+  color: #53617b;
+}
+.pay-find input { width: 100%; height: 48px; color: var(--ink); font-size: 16px; }
+.pay-find input::placeholder { color: #596881; font-size: 14px; }
+.pay-find:focus-within { outline: 2px solid var(--blue); }
+.pay-find input:focus { outline: none; }
+.pay-cats { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); column-gap: 20px; }
+.pay-item {
+  width: 100%;
+  padding: 12px 3px;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 12px;
+  font-size: 14px;
+  min-height: 62px;
+}
+.pay-item > span:last-of-type { flex: 1; overflow-wrap: anywhere; }
+.pay-item > svg { color: #71809c; }
+.pay-item small { display: block; color: #54647f; font-weight: 550; }
+.pay-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  gap: 6px;
+}
+.pay-row + .pay-row { border-top: 1px solid var(--line); }
+.pay-row .mini, [data-act=payFavorite] {
+  flex-shrink: 0;
+  width: 44px;
+  min-height: 44px;
+  color: #66738a;
+}
+[data-act=payFavorite][aria-pressed=true] svg { fill: #ffc33d; stroke: #af6300; }
+.pay-group { margin-top: 15px; }
+.pay-group > .line > small { font-weight: 750; color: #54647f; }
+.pay-terms > div { margin-top: 14px; flex-wrap: wrap; }
+.pay-terms button { flex: 1; padding-inline: 8px; }
+@media (max-width: 1080px) {
+  .pay-rail button { flex-basis: 103px; font-size: 12px; }
+  .pay-cats { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 800px) {
+  .pay-column { display: contents; }
+  .pay-methods { grid-area: methods; }
+  .pay-upcoming { grid-area: upcoming; }
+  .pay-catalog { grid-area: catalog; }
+  #pay-saved { grid-area: saved; }
+  .pay-terms { grid-area: terms; }
+  .pay-shortcuts .mini { display: flex; color: var(--blue); background: white; width: 40px; height: 40px; }
+  .pay-layout {
+    gap: 13px;
+    grid-template-columns: minmax(0,1fr);
+    grid-template-areas: "methods" "upcoming" "saved" "catalog" "terms";
+  }
+  .pay-layout:not(:has(.pay-group)) {
+    grid-template-areas: "methods" "upcoming" "catalog" "saved" "terms";
+  }
+  .pay-scan span { display: none; }
+  .pay-scan { padding: 10px 13px; }
+  .pay-rail { gap: 3px; margin-top: 8px; }
+  .pay-rail button { flex: 0 0 calc((100% - 9px) / 4); font-size: 12px; }
+  .pay-rail .pay-symbol { width: 46px; height: 46px; border-radius: 15px; }
+  .pay-rail button span:last-child { max-width: 93px; overflow-wrap: anywhere; }
+  .pay-item { padding-block: 8px; min-height: 56px; }
+  .pay-layout h2 { font-size: 18px; }
+  .pay-upcoming .actions { margin-top: 12px; }
+  .pay-upcoming .actions button { font-size: 13px; }
+  .pay-due { margin-top: 8px; }
+  .pay-find { padding-inline: 10px; gap: 7px; }
+  .pay-find input::placeholder { font-size: 13px; }
+}
+@media (max-width: 450px) {
+  .pay-rail button { flex-basis: calc((100% - 6px) / 3); }
+}
+@media (max-width: 380px) {
+  .pay-rail button { font-size: 11px; }
+  .pay-scan { padding-inline: 9px; }
+  .pay-layout h2 { font-size: 16px; }
+  .pay-upcoming .actions button { padding-inline: 9px; gap: 5px; }
+  .pay-find input::placeholder { font-size: 12px; }
+}

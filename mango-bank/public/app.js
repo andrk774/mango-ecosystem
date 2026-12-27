@@ -56,6 +56,7 @@ const types = {
 };
 const routes = {
   home: ["Обзор", "LayoutDashboard"],
+  payments: ["Платежи", "Wallet"],
   send: ["Переводы", "ArrowRightLeft"],
   budget: ["Финансы", "ChartPie"],
   bills: ["Приём оплат", "ReceiptText"],
@@ -117,7 +118,9 @@ async function api(path, body, scope = data?.owner) {
     headers: {
       "Content-Type": "application/json",
       "X-Mango": "1",
-      ...(path === "assistant" && actor ? { "X-Mango-User": actor } : {}),
+      ...(actor && (path === "assistant" || path.startsWith("payment-prefs"))
+        ? { "X-Mango-User": actor }
+        : {}),
       ...(scope ? { "X-Mango-Shop": scope } : {}),
     },
     body: JSON.stringify(body),
@@ -246,11 +249,12 @@ function home() {
  </div>`;
 }
 function sendForm(to = "") {
-  return `<div class="grid"><section class="panel"><h2>Перевод по логину</h2><form id="transfer">
+  return `<div class="grid"><section class="panel">${title("Перевод по логину", btn("payments", "Все платежи", "Wallet", "link"))}<form id="transfer">
  ${field("Получатель", "recipient", 'required pattern="[a-z][a-z0-9_.\\-]{1,39}" placeholder="Логин без @" maxlength="40"', to)}
  ${amount()}${field("Сообщение", "note", 'maxlength="80" placeholder="Необязательно"')}
  <p>Доступно на демо-счёте · ${rub(data.balance)}</p><div role="alert"></div>
- ${data.user.frozen ? btn("card", "Разморозить карту", "Snowflake", "primary") : '<button class="primary">Проверить перевод</button>'}</form></section>
+ ${data.user.frozen ? btn("card", "Разморозить карту", "Snowflake", "primary") : '<button class="primary">Проверить перевод</button>'}
+ ${btn("paySave", "Сохранить шаблон", "Copy", "secondary")}</form></section>
  <div class="stack"><section class="panel">${title("Получатели")}${contacts()}</section><section class="panel">${title("Переводы за месяц")}${transactions(data.history.filter((e) => e.category === "Переводы").slice(0, 6))}</section></div></div>`;
 }
 function budgets() {
@@ -301,9 +305,10 @@ function invoicePage() {
 function render(to = "") {
   const u = data.user;
   if (view === "bills" && !u.merchant) view = "home";
+  const activeTab = view === "send" ? "payments" : view;
   const menu = Object.entries(routes)
-    .filter(([k]) => k !== "bills" || u.merchant)
-    .map(([k, [title, ico]]) => btn(k, title, ico, view === k ? "active" : ""))
+    .filter(([k]) => k !== "send" && (k !== "bills" || u.merchant))
+    .map(([k, [title, ico]]) => btn(k, title, ico, activeTab === k ? "active" : ""))
     .join("");
   const now = date(month + "-01", { year: "numeric", month: "long" }).replace(
     " г.",
@@ -311,12 +316,14 @@ function render(to = "") {
   );
   app.innerHTML = `<header><div class="bar">${logo}<nav>${menu}</nav><div class="profile">${btn("desk", "Сервисы", "Settings", "desklink")}<span class="avatar">${initials(u.label)}</span><b>${esc(u.label.split(" ")[0])}</b>${mini("logout", "Выйти", "LogOut")}</div></div></header>
  <main><div class="line pageTitle"><div class="actions"><h1>${view === "desk" ? "Сервисы" : view === "budget" ? "Личные финансы" : routes[view][0]}</h1>
- ${["home", "send"].includes(view) ? '<span class="pill demo">Демо-режим</span>' : ""}</div>
- ${!["bills", "desk"].includes(view) ? `<label class="period">${icon("CalendarDays", 17)}${now}${icon("ChevronDown", 16)}<input type="month" value="${month}" aria-label="Месяц"></label>` : ""}</div>
- ${["home", "desk", "bills"].includes(view) ? shopBar() : ""}${view === "home" ? quickBar() : ""}${view === "home" && data.notices.length ? notices() : ""}${view === "desk" ? deskView() : view === "home" ? home() : view === "send" ? sendForm(to) : view === "budget" ? finance() : invoicePage()}
+ ${["home", "send", "payments"].includes(view) ? '<span class="pill demo">Демо-режим</span>' : ""}</div>
+ ${view === "payments" ? payScanButton() : !["bills", "desk"].includes(view) ? `<label class="period">${icon("CalendarDays", 17)}${now}${icon("ChevronDown", 16)}<input type="month" value="${month}" aria-label="Месяц"></label>` : ""}</div>
+ ${["home", "desk", "bills"].includes(view) ? shopBar() : ""}${view === "home" ? quickBar() : ""}${view === "home" && data.notices.length ? notices() : ""}${view === "desk" ? deskView() : view === "home" ? home() : view === "payments" ? paymentsPage() : view === "send" ? sendForm(to) : view === "budget" ? finance() : invoicePage()}
  <footer>${icon("ShieldCheck", 16)} Mango Bank · Учебные счета и личный учёт. Сервис не является банком.</footer></main>`;
+  $("nav .active")?.setAttribute("aria-current", "page");
+  if (view === "payments") setupPayments();
 }
-async function load(to = "") {
+async function load(to = "", keepDraft = false) {
   const tick = ++revision;
   const info = await api("state?month=" + encodeURIComponent(month));
   if (data && data.user.name !== info.user.name) {
@@ -331,12 +338,26 @@ async function load(to = "") {
           info.owner,
         )
       : null;
+  if (view === "payments") {
+    const [prefs, plans] = await Promise.all([
+      api("payment-prefs", undefined, info.owner),
+      api("plans", undefined, info.owner),
+    ]);
+    info.payPrefs = prefs;
+    info.calendar = plans.calendar;
+  }
   if (tick !== revision) return;
+  const transfer = keepDraft && view === "send" && $("#transfer");
+  const draft = transfer && new FormData(transfer);
   if (data && data.owner !== info.owner) close();
   deskData = desk;
   data = info;
   month = info.month;
-  render(to);
+  render(draft ? draft.get("recipient") : to);
+  if (draft) {
+    for (const field of ["amount", "note"])
+      $("#transfer").elements[field].value = draft.get(field);
+  }
 }
 const catList = () =>
   '<datalist id="cats">' +
@@ -404,6 +425,7 @@ async function changed(msg) {
   message(msg);
 }
 async function act(a, id, button) {
+  if (/^pay[A-Z]/.test(a)) return paymentAction(a, id, button);
   if (a === "assistant" || a.startsWith("ai")) return aiAction(a, id);
   if (a.startsWith("family")) return familyAction(a, id);
   if (a.startsWith("v4")) return v4action(a, id, button);
@@ -413,6 +435,7 @@ async function act(a, id, button) {
     return login();
   }
   if (Object.hasOwn(routes, a)) {
+    if (modal.open) close();
     view = a;
     await load(id);
     window.scrollTo(0, 0);
@@ -689,7 +712,7 @@ document.addEventListener("visibilitychange", async () => {
   const open = modal.open && modal.querySelector("[data-order]")?.dataset.order;
   if (modal.open && !open) return;
   try {
-    await load();
+    await load("", true);
     if (open && modal.open) {
       const b = await api("bills/" + open);
       if (modal.querySelector("[data-order]")?.dataset.order === open)

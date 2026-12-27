@@ -26,6 +26,7 @@ import identity
 import insights
 import journal
 import operations
+import payment_prefs
 import payments
 import personal
 import planning
@@ -57,6 +58,7 @@ for routes in (
     services.router,
     journal.router,
     personal.router,
+    payment_prefs.router,
     business.router,
     connectors.router,
     operations.router,

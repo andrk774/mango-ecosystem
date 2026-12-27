@@ -197,6 +197,8 @@ with s.db() as c:
                 PAYMENT_MODE="offline",
                 PYTHONDONTWRITEBYTECODE="1",
                 PATH=os.environ["PATH"],
+                # Windows needs its system directory to load the socket provider.
+                **({"SystemRoot": os.environ["SystemRoot"]} if os.name == "nt" else {}),
             ),
             check=True,
             timeout=30,

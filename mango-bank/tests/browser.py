@@ -17,6 +17,8 @@ shots = Path(os.getenv("BANK_SHOTS", ROOT / "var" / "shots"))
 shots.mkdir(parents=True, exist_ok=True)
 with tempfile.TemporaryDirectory() as tmp:
     env = {"BANK_HOME": tmp, "PATH": os.environ["PATH"], "PAYMENT_MODE": "offline"}
+    if os.name == "nt":
+        env["SystemRoot"] = os.environ["SystemRoot"]
     users = dict(
         x.split()
         for x in subprocess.check_output(
@@ -118,7 +120,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 act("card")
                 submit()
                 done()
-                page.click('nav [data-act="send"]')
+                page.click('nav [data-act="payments"]')
+                page.click('.pay-rail [data-act="send"]')
                 fill("recipient", "anna")
                 fill("amount", "105,45")
                 page.click("#transfer button")

@@ -238,7 +238,7 @@ class Assistant(Lab):
 
     def test_guide_regression_and_declines(self):
         for q, expected in json.loads(
-            Path(__file__).with_name("guide_cases.json").read_text()
+            Path(__file__).with_name("guide_cases.json").read_text(encoding="utf-8")
         ):
             with self.subTest(question=q):
                 answer = self.ask(q, mode="help")

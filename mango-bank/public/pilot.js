@@ -695,6 +695,7 @@ async function pilotAction(a, id) {
         "Сохранить",
         async (d) => {
           await api("plans", { ...d, amount: money(d.amount, 1000000000) });
+          if (view === "payments") await load();
           await planList();
         },
       );
