@@ -43,7 +43,7 @@ try:
             break
         except OSError:
             time.sleep(0.1)
-    assert health == {"version": "0.4.0", "status": "ok"}
+    assert health == {"version": "0.4.1", "status": "ok"}
     call("/api/login", {"name": "alex", "password": demo["alex"]})
     assert call("/api/state")["gateways"] == {"demo": "demo"}
     bid = call(
@@ -69,6 +69,17 @@ try:
     )["id"]
     call("/api/goals/move", dict(origin=0, dest=goal, amount=150))
     assert call("/api/plans")["goals"][0]["monthly"] == 350
+    fid = call("/api/families", {"title": "Лето"})["id"]
+    call("/api/families/" + fid + "/invite", {"login": "anna"})
+    assert len(call("/api/families/" + fid)["members"]) == 1
+    assert (
+        call("/api/find", {"q": "кафе за прошлую неделю"})["parsed"][
+            "category"
+        ].casefold()
+        == "кафе"
+    )
+    assert "period" in call("/api/report?month=" + call("/api/state")["today"][:7])
+    assert isinstance(call("/api/subscriptions/suggestions"), list)
     manage("backup", "test.sqlite")
     assert json.loads(manage("drill", "/state/test.sqlite"))["totals"]["bills"] == [
         1,
@@ -80,7 +91,7 @@ try:
         "OK container, non-root uid",
         os.getuid(),
         health,
-        "login, invoice, search, reserve, goal, summary, backup, restore",
+        "login, invoice, search, reserve, goal, family, suggestions, report, backup, restore",
     )
 finally:
     server.terminate()

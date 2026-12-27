@@ -2,9 +2,12 @@ import calendar
 import datetime as dt
 import re
 from collections import Counter
-from fastapi import APIRouter, Request, Query
-from controls import rows, Input
+
+from fastapi import APIRouter, Query, Request
+
 import store as s
+from controls import Input, rows
+from personal import today as utc_today
 
 router = APIRouter()
 
@@ -74,10 +77,13 @@ def hint(req: Request, d: Hint):
 def report(
     req: Request, month: str, category: str = "", page: int = Query(0, ge=0, le=1000000)
 ):
-    day = dt.date.fromisoformat(month + "-01")
+    try:
+        day = dt.date.fromisoformat(month + "-01")
+    except ValueError:
+        s.error("Неверный месяц")
     if day.isoformat()[:7] != month:
         s.error("Неверный месяц")
-    today = dt.datetime.now(dt.timezone.utc).date()
+    today = utc_today()
     days = calendar.monthrange(day.year, day.month)[1]
     with s.db() as c:
         n = s.user(c, req)
@@ -90,16 +96,36 @@ def report(
         budgets = rows(c, "SELECT * FROM budgets WHERE name=? AND month=?", n, month)
         plans = {b["category"]: b["amount"] for b in budgets}
         for category in sorted(plans.keys() - {g["category"] for g in groups}):
-            groups.append(dict(name=n,month=month,category=category,income=0,spent=0,count=0))
+            groups.append(
+                dict(name=n, month=month, category=category, income=0, spent=0, count=0)
+            )
+        current = month == today.isoformat()[:7]
+        actual = (
+            dict(
+                c.execute(
+                    """SELECT category,-sum(amount) FROM entries
+            WHERE name=? AND day BETWEEN ? AND ? AND amount<0 GROUP BY category""",
+                    (n, str(day), str(today)),
+                )
+            )
+            if current
+            else {}
+        )
         for g in groups:
             g["budget"] = plans.get(g["category"])
             g["estimate"] = (
-                (g["spent"] * days + today.day // 2) // today.day
-                if month == today.isoformat()[:7]
+                (actual.get(g["category"], 0) * days + today.day // 2) // today.day
+                if current
                 else None
             )
         return dict(
             groups=groups,
+            period=dict(
+                start=day,
+                end=day.replace(day=days),
+                through=today if current else None,
+                days=days,
+            ),
             items=rows(
                 c,
                 "SELECT day,category,title,amount FROM entries WHERE name=? AND substr(day,1,7)=? AND (?='' OR category=?) ORDER BY day,id LIMIT 50 OFFSET ?",

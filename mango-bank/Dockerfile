@@ -1,5 +1,5 @@
 FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
-LABEL ru.mango.bank="0.4.0"
+LABEL ru.mango.bank="0.4.1"
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 BANK_HOME=/state
 WORKDIR /app
 RUN --mount=type=bind,target=/src --mount=type=secret,id=build_ca \

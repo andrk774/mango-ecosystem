@@ -1,6 +1,6 @@
 services:
   backup:
-    image: mango-bank:0.4.0
+    image: mango-bank:0.4.1
     profiles: ["backup"]
     network_mode: none
     read_only: true

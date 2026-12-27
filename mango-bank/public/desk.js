@@ -669,21 +669,16 @@ async function monthly(category = "", page = 0) {
     .reduce((n, e) => n + e.count, 0);
   dialog(
     "Отчёт за " + month,
-    "<p>Прогноз расходов на конец текущего месяца рассчитан по среднему расходу за день.</p>" +
-      r.groups
-        .map((g) =>
-          item(
-            g.category,
-            "Доход " +
-              rub(g.income) +
-              " · расход " +
-              rub(g.spent) +
-              (g.budget ? " · план " + rub(g.budget) : "") +
-              (g.estimate !== null ? " · прогноз " + rub(g.estimate) : ""),
-            choose("category", "Строки", g.category),
-          ),
-        )
-        .join("") +
+    "<p>Личный журнал · " +
+      r.period.start +
+      " — " +
+      r.period.end +
+      "</p>" +
+      group(
+        r.groups,
+        (g) => reportCard(g, r.period),
+        "В этом месяце нет записей и лимитов",
+      ) +
       (category ? choose("report", "Все категории") : "") +
       `<a class="btn secondary" href="/api/export?${esc(query)}">CSV · ${esc(category || "весь месяц")}</a>` +
       transactions(r.items) +

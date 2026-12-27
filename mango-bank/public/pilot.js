@@ -1,6 +1,7 @@
 "use strict";
 const tools = {
   find: ["Поиск", "Search"],
+  family: ["Семейный журнал", "Users"],
   goals: ["Цели", "ChartPie"],
   calendar: ["Календарь", "CalendarDays"],
   files: ["Документы", "ReceiptText"],
@@ -35,6 +36,9 @@ function quickBar() {
       .map((k) => btn("tool", tools[k][0], tools[k][1], "shortcut", k))
       .join("") +
     btn("allTools", "Все действия", "LayoutDashboard", "link") +
+    (data.family_invites
+      ? choose("family", "Приглашения в семью · " + data.family_invites)
+      : "") +
     (data.pending
       ? choose("approvals", "На подтверждение · " + data.pending)
       : "") +
@@ -191,13 +195,43 @@ async function searchPage(filters = {}, page = 0) {
     ...(data.owner ? { bills: "Счета магазина" } : {}),
   };
   const result = await api("find", { ...filters, page });
+  const phrase = result.parsed ? filters.q : "";
+  if (result.parsed) filters = { ...filters, ...result.parsed, literal: true };
   const downloadable =
     !data.owner ||
+    !!filters.category ||
     data.rights.includes("export") ||
     ["ledger", "entries"].includes(filters.source);
   dialog(
     "Поиск операций",
-    field("Название, сумма в ₽ или номер", "q", 'maxlength="100"', filters.q) +
+    field(
+      "Название, сумма в ₽, номер или фраза",
+      "q",
+      'maxlength="100" placeholder="Кафе за прошлую неделю"',
+      filters.q,
+    ) +
+      (phrase
+        ? '<p class="hint" role="status">«' +
+          esc(phrase) +
+          "» · " +
+          esc(filters.start) +
+          " — " +
+          esc(filters.end) +
+          " (UTC)" +
+          (filters.category ? " · категория " + esc(filters.category) : "") +
+          ". Фильтры можно изменить.</p>"
+        : "<small>Например, «кафе за прошлую неделю» или «метро вчера». Даты определяются по UTC.</small>") +
+      field(
+        "Категория",
+        "category",
+        'maxlength="32" list="cats" placeholder="Любая"',
+        filters.category,
+      ) +
+      catList() +
+      '<label class="match-literal"><input name="literal" type="checkbox" value="1" ' +
+      (filters.literal ? "checked" : "") +
+      ">Искать без разбора фразы</label>" +
+      choose("find", "Сбросить фильтры") +
       selectBox("Где искать", "source", sources, filters.source) +
       '<div class="datepair">' +
       field("С", "start", 'type="date"', filters.start) +
@@ -337,10 +371,18 @@ const dateField = (label, name = "day", future = true) =>
     data.today,
   );
 async function planList() {
-  const { calendar } = await api("plans");
+  const [{ calendar }, suggestions] = await Promise.all([
+    api("plans"),
+    api("subscriptions/suggestions"),
+  ]);
   dialog(
     "Календарь",
     "<p>Напоминания в кабинете за три дня по UTC. Списаний нет. Подписки повторяются ежемесячно.</p>" +
+      (suggestions.length
+        ? "<h3>Возможные подписки</h3>" +
+          suggestions.map(suggestionCard).join("") +
+          "<h3>Мои платежи</h3>"
+        : "") +
       group(calendar, (p) =>
         item(
           p.title + " · " + rub(p.amount),
@@ -631,6 +673,12 @@ async function pilotAction(a, id) {
         },
       );
     }
+    case "subscribeYes":
+    case "subscribeNo":
+      await api("subscriptions/suggestions/" + id, {
+        accept: a === "subscribeYes",
+      });
+      return planList();
     case "calendar":
       return planList();
     case "plan":

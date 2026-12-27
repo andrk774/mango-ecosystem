@@ -54,6 +54,8 @@ def integrity(c):
 
 
 def sanitize(c):
+    if c.execute("PRAGMA user_version").fetchone()[0] >= 5:
+        c.execute("DELETE FROM family_access WHERE accepted IS NULL")
     for t in ("sessions", "attempts", "oidc"):
         c.execute("DELETE FROM " + t)
     c.execute("DELETE FROM approvals")
@@ -115,7 +117,14 @@ def balances(c):
           WHERE m.owner!=a.owner OR m.owner!=b.owner""").fetchone()
         ):
             raise ValueError("Нарушен учёт кошельков")
-    return personal, journal, wallets
+    shared = ()
+    if c.execute("PRAGMA user_version").fetchone()[0] >= 5:
+        shared = tuple(
+            c.execute(
+                "SELECT family,count(*),sum(amount) FROM family_entries GROUP BY family ORDER BY family"
+            )
+        )
+    return personal, journal, wallets, shared
 
 
 def restore(filename, folder):

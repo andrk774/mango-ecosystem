@@ -300,6 +300,9 @@ with tempfile.TemporaryDirectory() as tmp:
                     page.goto(base)
                     page.wait_for_selector(".hero")
                 pilot_browser.preview04(page, base, act, fill, submit, resize, shot)
+                pilot_browser.preview041(
+                    page, base, users, act, fill, submit, resize, shot
+                )
                 act("logout")
                 page.wait_for_selector("#signin")
                 assert not errors, errors

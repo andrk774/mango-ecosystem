@@ -267,13 +267,13 @@ function finance() {
   ]
     .map(
       ([label, value, name], i) =>
-        `<div class="panel metric"><span class="symbol c${[1, 2, 0][i]}">${icon(name)}</span><div><small>${label}</small><h2>${rub(value)}</h2></div></div>`,
+        `<div class="panel metric"><span class="symbol c${[1, 2, 0][i]}">${icon(name)}</span><div><small>${label}</small><h2>${rub(value)}</h2>${financeHint(i)}</div></div>`,
     )
     .join("")}</div>
  <div class="grid"><section class="panel recent">
  ${title("Личные операции", btn("add", "Добавить", "Plus", "primary"))}
  <div class="actions csv">${btn("upload", "Импорт CSV", "Upload", "secondary")}<a class="btn secondary" href="/api/export?month=${month}">${icon("Download", 17)} Скачать CSV</a></div>
- ${btn("report", "Отчёт и прогноз", "ChartPie", "link")}${transactions(data.entries, true)}${t.count > 500 ? "<p>Показано 500 операций. Весь месяц доступен в CSV.</p>" : ""}</section>
+ <div class="actions">${btn("report", "Отчёт и прогноз", "ChartPie", "link")}${btn("family", "Семейный журнал", "Users", "link")}${btn("calendar", "Подписки", "CalendarDays", "link")}</div>${transactions(data.entries, true)}${t.count > 500 ? "<p>Показано 500 операций. Весь месяц доступен в CSV.</p>" : ""}</section>
  <div class="stack"><section class="panel">${title("Бюджеты", btn("budgetEdit", "Лимит", "Plus", "link"))}${budgets()}</section>
  <section class="panel summary">${title("По категориям")}${chart(data.personal)}</section></div></div>`;
 }
@@ -397,6 +397,7 @@ async function changed(msg) {
   message(msg);
 }
 async function act(a, id, button) {
+  if (a.startsWith("family")) return familyAction(a, id);
   if (a.startsWith("v4")) return v4action(a, id, button);
   if (a === "close") return close();
   if (a === "logout") {

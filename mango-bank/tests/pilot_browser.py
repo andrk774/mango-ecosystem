@@ -299,3 +299,142 @@ def preview04(page, base, act, fill, submit, resize, shot):
     print(
         "PASS 0.4 browser · wallets, daily, cart, fulfill, payout, dashboard, offline, private cache isolation"
     )
+
+
+def preview041(page, base, users, act, fill, submit, resize, shot):
+    """Two real browser sessions, isolated demo accounts, no external bank."""
+    import datetime as dt
+
+    def check_layout():
+        assert page.evaluate("""() => {
+          const box=document.querySelector('dialog[open]') || document.documentElement;
+          return box.scrollWidth<=box.clientWidth+1;
+        }""")
+
+    def tool(name):
+        act("allTools")
+        page.click("dialog [data-act=tool][data-id=" + name + "]")
+
+    resize(390)
+    tool("family")
+    act("familyNew")
+    fill("title", "Наш дом")
+    submit()
+    act("familyEntry")
+    fill("title", "Продукты к ужину")
+    fill("amount", "825.50")
+    fill("category", "Продукты")
+    submit()
+    page.wait_for_selector("dialog:has-text('Продукты к ужину')")
+    act("familyInvite")
+    fill("login", "anna")
+    submit()
+    page.wait_for_selector("[data-act=familyRevoke]")
+    member = page.context.browser.new_page(
+        viewport={"width": 360, "height": 800}, locale="ru-RU"
+    )
+    member.set_default_timeout(5000)
+    try:
+        member.goto(base)
+        member.fill("#signin [name=name]", "anna")
+        member.fill("#signin [name=password]", users["anna"])
+        member.click("#signin button")
+        member.click(".quick [data-act=family]")
+        assert "Продукты к ужину" not in member.locator("dialog").inner_text()
+        member.click("[data-act=familyAccept]")
+        member.wait_for_selector("dialog:has-text('Продукты к ужину')")
+        assert not member.locator("dialog [data-act=familyDelete]").count()
+        member.click("[data-act=familyEntry]")
+        for name, value in {
+            "title": "Пополнение из бюджета",
+            "amount": "3500",
+            "category": "Дом",
+        }.items():
+            member.fill(f"dialog input[name={name}]", value)
+        member.select_option("dialog select[name=sign]", "1")
+        member.click("dialog button[type=submit]")
+        member.wait_for_selector("dialog:has-text('Пополнение из бюджета')")
+        act("family")
+        act("familyOpen")
+        page.wait_for_selector("dialog:has-text('Пополнение из бюджета')")
+        read_page(page, ["Общий остаток", "Отозвать доступ", "Общие операции"])
+        check_layout()
+        shot("family")
+        act("familyRevoke")
+        submit()
+        page.wait_for_selector("[data-act=familyRevoke]", state="detached")
+        member.reload()
+        member.wait_for_selector(".hero")
+        member.click("[data-act=allTools]")
+        member.click("dialog [data-act=tool][data-id=family]")
+        member.wait_for_selector("[data-act=familyNew]")
+        assert "Наш дом" not in member.locator("dialog").inner_text()
+    finally:
+        member.close()
+    act("close")
+    today = dt.date.fromisoformat(page.evaluate("data.today"))
+    monday = today - dt.timedelta(days=today.weekday() + 7)
+
+    def entry(day, category, title, amount):
+        page.evaluate(
+            "async d=>api('entries',d)",
+            dict(day=day.isoformat(), category=category, title=title, amount=amount),
+        )
+
+    entry(monday, "Кафе", "Кофе с собой", -26500)
+    entry(monday + dt.timedelta(days=1), "Кафе", "Обед в бистро", -62500)
+    first = today.replace(day=1)
+    for i in range(3):
+        entry(first, "Подписки", "Онлайн-кинотеатр", -39900)
+        first = (first - dt.timedelta(days=1)).replace(day=1)
+    tool("find")
+    fill("q", "кафе за прошлую неделю")
+    submit()
+    page.wait_for_selector("dialog:has-text('Фильтры можно изменить')")
+    assert page.input_value("dialog input[name=start]") == monday.isoformat()
+    assert page.input_value("dialog input[name=category]").casefold() == "кафе"
+    check_layout()
+    page.set_viewport_size({"width": 430, "height": 1140})
+    shot("phrase")
+    fill("start", (monday + dt.timedelta(days=1)).isoformat())
+    submit()
+    page.wait_for_selector("#matches:visible:has-text('Обед в бистро')")
+    assert "Кофе с собой" not in page.inner_text("#matches")
+    with page.expect_download() as output:
+        page.click("dialog [data-act=v4csv]")
+    csv = output.value.path().read_text()
+    assert "Обед в бистро" in csv and "Кофе с собой" not in csv
+    page.click("dialog [data-act=find]")
+    page.wait_for_selector('dialog input[name=start][value=""]')
+    assert not page.input_value("dialog input[name=start]")
+    act("close")
+    resize(390)
+    page.click("nav [data-act=budget]")
+    page.wait_for_selector(".metrics .metric-note")
+    assert page.locator(".metrics .metric-note").count() == 3
+    for metric in page.locator(".metrics .metric-note").all():
+        metric.locator("summary").focus()
+        page.keyboard.press("Enter")
+        assert metric.locator("dd").count() == 4
+        check_layout()
+        page.keyboard.press("Enter")
+    act("calendar")
+    page.wait_for_selector(".recurring:has-text('Онлайн-кинотеатр')")
+    read_page(page, ["Возможная подписка", "Добавить в календарь", "Пропустить"])
+    check_layout()
+    shot("recurring")
+    page.click(".recurring:has-text('Онлайн-кинотеатр') [data-act=subscribeYes]")
+    page.wait_for_selector(".deskitem:has-text('Онлайн-кинотеатр') [data-act=stop]")
+    act("close")
+    act("report")
+    page.wait_for_selector("dialog .report-card")
+    for card in page.locator("dialog .report-card").all():
+        assert card.locator("details").count() == 2
+        assert card.locator("dd").count() == 8
+    page.locator("dialog .report-card").first.locator("summary").first.click()
+    check_layout()
+    shot("metrics")
+    act("close")
+    print(
+        "PASS 0.4.1 · household invitation, sharing, revocation, recurring expenses, glossary, search and filtered CSV"
+    )

@@ -148,3 +148,93 @@ dialog [role="alert"]:not(:empty) {
 #action [hidden] {
   display: none;
 }
+.family-total {
+  border-radius: 18px;
+  padding: 18px;
+  background: linear-gradient(115deg, #153b3c, #186451);
+  color: white;
+}
+.family-total small,
+.family-total h2 {
+  color: white;
+}
+.family-total h2 {
+  margin: 6px 0;
+}
+.family-total span {
+  font-size: 0.82rem;
+  color: #d9faee;
+}
+.recurring,
+.report-card {
+  padding: 14px;
+  border: 1px solid #d5dff8;
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+}
+.recurring {
+  background: #f5f8ff;
+}
+.recurring .deskitem,
+.report-card .deskitem {
+  padding-top: 0;
+}
+.recurring li {
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+}
+.match-literal {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  font-weight: 500;
+}
+.match-literal input[type="checkbox"] {
+  width: 19px;
+  height: 19px;
+  flex-shrink: 0;
+  accent-color: #2651dd;
+}
+.metric {
+  align-items: flex-start;
+}
+.metric > div {
+  min-width: 0;
+}
+.metric-note {
+  font-size: 13px;
+  line-height: 1.55;
+  margin-top: 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.metric-note summary {
+  color: #2747b8;
+  cursor: pointer;
+  font-weight: 700;
+  padding: 6px 0;
+}
+.metric-note dt {
+  margin-top: 8px;
+  color: #17244a;
+  font-weight: 700;
+}
+.metric-note dd {
+  margin: 0;
+  color: #465b7d;
+}
+.metric-note dl {
+  margin: 0;
+}
+@media (max-width: 550px) {
+  .metrics:has(details[open]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .metrics .metric:last-child:has(details[open]) div {
+    display: block;
+  }
+  .metric-note summary {
+    font-size: 12px;
+  }
+}

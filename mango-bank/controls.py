@@ -7,12 +7,13 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 import schema4
+import schema5
 import store as s
 from schema3 import SCHEMA as EXTRA
 
 router = APIRouter()
 
-VERSION = 4
+VERSION = 5
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS grants(name TEXT REFERENCES profiles,role TEXT,scope TEXT,PRIMARY KEY(name,role,scope));
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,at INTEGER,actor TEXT,event TEXT,ref TEXT,environment TEXT);
@@ -71,14 +72,21 @@ def migrate(c):
     old = c.execute("PRAGMA user_version").fetchone()[0]
     if old > VERSION:
         raise ValueError("База новее приложения")
-    c.executescript("BEGIN IMMEDIATE;\n" + s.SCHEMA + SCHEMA + EXTRA + schema4.SCHEMA)
+    c.executescript(
+        "BEGIN IMMEDIATE;\n"
+        + s.SCHEMA
+        + SCHEMA
+        + EXTRA
+        + schema4.SCHEMA
+        + schema5.SCHEMA
+    )
     # One tracking row per legacy bill, never use creation as a payment timestamp.
     if old < 2:
         c.execute(
             """INSERT OR IGNORE INTO checks(bill,due)
           SELECT id, CASE WHEN gateway!='demo' AND remote IS NOT NULL AND status IN ('pending','unknown') THEN created END FROM bills"""
         )
-    c.execute("PRAGMA user_version=4")
+    c.execute("PRAGMA user_version=5")
     c.commit()
 
 

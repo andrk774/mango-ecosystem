@@ -35,18 +35,18 @@ with tempfile.TemporaryDirectory() as tmp:
     env["DEMO_PASSWORD"] = dict(
         x.split() for x in run(OLD, "manage.py", "demo").splitlines()
     )["alex"]
-    env["EXPECTED"] = "0.3.0"
+    env["EXPECTED"] = "0.4.0"
     total = run(OLD, "-c", CHECK)
     run(OLD, "manage.py", "backup", "rollback.sqlite")
-    env["EXPECTED"] = "0.4.0"
+    env["EXPECTED"] = "0.4.1"
     assert run(ROOT, "-c", CHECK) == total
     dest = Path(tmp) / "rollback"
     record = json.loads(
         run(OLD, "manage.py", "restore", str(Path(tmp) / "rollback.sqlite"), str(dest))
     )
     env["BANK_HOME"] = str(dest)
-    env["EXPECTED"] = "0.3.0"
+    env["EXPECTED"] = "0.4.0"
     assert run(OLD, "-c", CHECK) == total
     print(
-        "PASS 0.3.0 snapshot -> 0.4.0 migration -> 0.3.0 isolated offline login + balance"
+        "PASS 0.4.0 snapshot -> 0.4.1 migration -> 0.4.0 isolated offline login + balance"
     )

@@ -19,7 +19,9 @@ from pydantic import BaseModel, ConfigDict, Field
 import business
 import connectors
 import controls as ctl
+import family
 import identity
+import insights
 import journal
 import operations
 import payments
@@ -57,6 +59,8 @@ for routes in (
     connectors.router,
     operations.router,
     planning.router,
+    family.router,
+    insights.router,
 ):
     app.include_router(routes)
 app.mount("/static", StaticFiles(directory=BASE / "public"), name="assets")
@@ -116,7 +120,7 @@ def index():
 def health():
     with s.db() as c:
         c.execute("SELECT 1 FROM profiles LIMIT 1")
-    return dict(status="ok", version="0.4.0")
+    return dict(status="ok", version="0.4.1")
 
 
 class Input(BaseModel):

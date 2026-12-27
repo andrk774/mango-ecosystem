@@ -11,6 +11,7 @@ from typing import Literal
 from fastapi import APIRouter, Request, Response
 from pydantic import Field
 
+import insights
 import payments
 import store as s
 from controls import Input, event, rows, shop
@@ -34,6 +35,7 @@ class Pins(Input):
             "panic",
             "entry",
             "approvals",
+            "family",
         ]
     ] = Field(max_length=3)
 
@@ -54,6 +56,10 @@ def summary(c, n):
     pins = c.execute("SELECT actions FROM shortcuts WHERE owner=?", (n,)).fetchone()
     return dict(
         pins=json.loads(pins[0]) if pins else ["find", "goals", "calendar"],
+        family_invites=c.execute(
+            "SELECT count(*) FROM family_access WHERE member=? AND accepted IS NULL AND expires>?",
+            (n, s.now()),
+        ).fetchone()[0],
         pending=c.execute(
             "SELECT count(*) FROM permissions WHERE helper=? AND state='pending' AND expires>?",
             (n, s.now()),
@@ -64,6 +70,8 @@ def summary(c, n):
 class Search(Input):
     source: Literal["all", "ledger", "entries", "bills"] = "all"
     q: str = ""
+    category: str = Field(default="", max_length=32)
+    literal: bool = False
     start: dt.date | None = None
     end: dt.date | None = None
     download: bool = False
@@ -82,14 +90,24 @@ def find(req: Request, d: Search):
     )
     if len(q) > 100 or not 0 <= page <= 1000000 or (start and end and start > end):
         s.error("Проверьте период и запрос")
-    term = q.strip().casefold()
-    cents = None
-    if re.fullmatch(r"[0-9]{1,10}([,.][0-9]{1,2})?", term):
-        rub, _, kop = term.replace(",", ".").partition(".")
-        cents = int(rub) * 100 + int(kop.ljust(2, "0"))
     with s.db(download) as c:
         n = s.user(c, req)
         p, caps = shop(c, n, req=req)
+        category = d.category
+        parsed = None
+        if not d.literal and not (start or end or category) and source != "bills":
+            parsed = insights.parse_search(c, n, q, today())
+            if parsed:
+                q, category, start, end = (
+                    parsed[k] for k in ("q", "category", "start", "end")
+                )
+        if category and source == "bills":
+            s.error("У счетов магазина нет личной категории")
+        term = q.strip().casefold()
+        cents = None
+        if re.fullmatch(r"[0-9]{1,10}([,.][0-9]{1,2})?", term):
+            rub, _, kop = term.replace(",", ".").partition(".")
+            cents = int(rub) * 100 + int(kop.ljust(2, "0"))
         queries = []
         args = []
         for table, key in (("ledger", "tx"), ("entries", "cast(id as text)")):
@@ -98,24 +116,35 @@ def find(req: Request, d: Search):
                     f"SELECT '{table}' source,{key} ref,day,title,amount,category detail FROM {table} WHERE name=?"
                 )
                 args.append(n)
-        if source == "bills" or (source == "all" and p):
+        if source == "bills" or (source == "all" and p and not category):
             if not p or download and "export" not in caps:
                 s.error("Нет полномочий магазина", 403)
             queries.append("""SELECT 'bills' source,b.id ref,date(b.created,'unixepoch') day,b.title,b.amount,
                        b.mode||' · '||b.status||coalesce(' · '||a.external,'') detail
                        FROM bills b LEFT JOIN partners a ON a.bill=b.id WHERE b.name=?""")
             args.append(p["name"])
+        c.create_function("normalized", 1, insights.normalize)
         c.create_function("fold", 1, lambda text: str(text).casefold())
         sql = (
             "SELECT * FROM ("
             + " UNION ALL ".join(queries)
             + """) WHERE day BETWEEN ? AND ?
+           AND (?='' OR normalized(detail)=?)
            AND (instr(fold(title||' '||detail||' '||ref),?) OR abs(amount)=?) ORDER BY day DESC,source,ref DESC"""
         )
-        args.extend([str(start or dt.date.min), str(end or dt.date.max), term, cents])
+        args.extend(
+            [
+                str(start or dt.date.min),
+                str(end or dt.date.max),
+                category,
+                insights.normalize(category),
+                term,
+                cents,
+            ]
+        )
         if not download:
             found = rows(c, sql + " LIMIT 51 OFFSET ?", *args, page * 50)
-            return dict(items=found[:50], more=len(found) > 50)
+            return dict(items=found[:50], more=len(found) > 50, parsed=parsed)
         out = io.StringIO()
         writer = csv.writer(out, delimiter=";")
         writer.writerow(["source", "id", "day", "title", "rub", "detail"])
