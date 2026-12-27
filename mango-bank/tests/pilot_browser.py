@@ -438,3 +438,97 @@ def preview041(page, base, users, act, fill, submit, resize, shot):
     print(
         "PASS 0.4.1 · household invitation, sharing, revocation, recurring expenses, glossary, search and filtered CSV"
     )
+
+
+def preview05(page, act, fill, submit, resize, shot):
+    import datetime as dt
+
+    today = dt.date.fromisoformat(page.evaluate("data.today"))
+
+    def entry(day, price, title, category):
+        page.evaluate(
+            "async d=>api('entries',d)",
+            dict(day=str(day), amount=price, title=title, category=category),
+        )
+
+    first = today.replace(day=1)
+    for i in range(5):
+        prior = first - dt.timedelta(days=1)
+        first = prior.replace(day=1)
+        entry(first, -123500, "Городской автобус", "Проезд")
+        entry(prior, -55000, "Кино", "Досуг")
+    for offset in range(1, 7):
+        entry(today - dt.timedelta(days=offset), -11500, "Поездка", "Такси")
+    entry(today, -73000, "Ночная поездка", "Такси")
+    for _ in range(2):
+        entry(today, -25900, "Кофе у дома", "Кафе")
+    entry(today, -654321, "<img src=x>", "Обучение")
+    resize(390)
+    page.click("nav [data-act=home]")
+    page.wait_for_selector(".quick [data-act=assistant]")
+    act("assistant")
+    page.wait_for_selector("dialog .ai-shell")
+    shot("assistant")
+    read_page(page, ["Вопрос", "Прогноз", "Проверить расходы"])
+
+    def answer(kind):
+        page.wait_for_selector(f'dialog [data-kind="{kind}"]')
+        assert page.evaluate(
+            "document.querySelector('dialog').scrollWidth<=document.querySelector('dialog').clientWidth+1"
+        )
+
+    def question(text, kind):
+        fill("question", text)
+        submit()
+        answer(kind)
+
+    question("Сколько я потратил на обучение?", "summary")
+    assert "6 543,21" in page.inner_text("dialog").replace("\xa0", " ")
+    assert not page.locator("dialog img").count()
+    assert "<img src=x>" in page.inner_text("dialog")
+    assert "обучение" not in page.url
+    act("aiForecast")
+    answer("forecast")
+    page.locator("dialog details summary").first.click()
+    shot("forecast")
+    act("aiEvidence")
+    answer("summary")
+    act("aiReview")
+    answer("review")
+    page.wait_for_selector("dialog:has-text('Кофе у дома')")
+    assert "Ночная поездка" in page.inner_text("dialog")
+    shot("review")
+    act("aiChanges")
+    answer("changes")
+    act("aiGroup")
+    page.wait_for_selector("dialog [data-act=aiAllGroups]")
+    act("aiAllGroups")
+    page.wait_for_selector("dialog [data-act=aiGroup]")
+    act("aiShop")
+    answer("shop")
+    question("Частичный возврат", "help")
+    page.wait_for_selector("dialog:has-text('750 ₽')")
+    assert "PREVIEW-04.md" in page.inner_text("dialog")
+    shot("knowledge")
+    question("Дайте ипотеку на Марсе", "unknown")
+    assert "750 ₽" not in page.inner_text("dialog")
+    for width in (320, 390, 768, 1280):
+        resize(width)
+        act("aiReview")
+        answer("review")
+        act("aiForecast")
+        answer("forecast")
+    act("close")
+    act("hide")
+    act("assistant")
+    question("Сколько я потратил на обучение?", "summary")
+    assert "543,21" not in page.inner_text("dialog")
+    act("close")
+    act("hide")
+    act("assistant")
+    assert not page.input_value("dialog [name=question]")
+    assert not page.locator("dialog [data-kind]").count()
+    act("close")
+    print(
+        "PASS 0.5 · local assistant, evidence, forecast validation, anomaly review, private display, help and keyboard"
+    )

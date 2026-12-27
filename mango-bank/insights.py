@@ -147,16 +147,12 @@ PERIOD = re.compile(
 )
 
 
-def parse_search(c, n, q, today):
-    """Resolve a time phrase once. Never send the query to a third party."""
-    match = PERIOD.fullmatch(" ".join(q.casefold().split()).rstrip(".?!"))
-    if not match:
-        return None
+def period_dates(span, today):
     monday = today - dt.timedelta(days=today.weekday())
     first = today.replace(day=1)
     yesterday = today - dt.timedelta(days=1)
     prev_end = first - dt.timedelta(days=1)
-    start, end = {
+    return {
         "прошлую неделю": (
             monday - dt.timedelta(days=7),
             monday - dt.timedelta(days=1),
@@ -167,7 +163,15 @@ def parse_search(c, n, q, today):
         "этот месяц": (first, today),
         "вчера": (yesterday, yesterday),
         "сегодня": (today, today),
-    }[match["span"]]
+    }[span]
+
+
+def parse_search(c, n, q, today):
+    """Resolve a time phrase once. Never send the query to a third party."""
+    match = PERIOD.fullmatch(" ".join(q.casefold().split()).rstrip(".?!"))
+    if not match:
+        return None
+    start, end = period_dates(match["span"], today)
     term = match["term"] or ""
     categories = {
         normalize(x): x

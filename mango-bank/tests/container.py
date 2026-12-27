@@ -43,9 +43,32 @@ try:
             break
         except OSError:
             time.sleep(0.1)
-    assert health == {"version": "0.4.1", "status": "ok"}
+    assert health == {"version": "0.5.0", "status": "ok"}
     call("/api/login", {"name": "alex", "password": demo["alex"]})
     assert call("/api/state")["gateways"] == {"demo": "demo"}
+    import handbook
+
+    assert len(handbook.index.candidates) == len(handbook.SOURCES)
+    assert (
+        call("/api/assistant", {"q": "Как работает прогноз Mango AI?"})["items"][0][
+            "id"
+        ]
+        == "ai-forecast"
+    )
+    call(
+        "/api/entries",
+        dict(
+            day=call("/api/state")["today"],
+            title="Обед",
+            category="Кафе",
+            amount=-15450,
+        ),
+    )
+    assert (
+        call("/api/assistant", {"q": "Сколько я потратил на кафе?"})["spent"] == 15450
+    )
+    assert call("/api/assistant", {"mode": "forecast"})["spent"] == 15450
+    assert call("/api/assistant", {"mode": "review"})["count"] == 0
     bid = call(
         "/api/bills",
         dict(

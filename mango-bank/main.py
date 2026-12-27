@@ -16,10 +16,12 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
+import assistant
 import business
 import connectors
 import controls as ctl
 import family
+import handbook
 import identity
 import insights
 import journal
@@ -61,6 +63,7 @@ for routes in (
     planning.router,
     family.router,
     insights.router,
+    assistant.router,
 ):
     app.include_router(routes)
 app.mount("/static", StaticFiles(directory=BASE / "public"), name="assets")
@@ -120,7 +123,7 @@ def index():
 def health():
     with s.db() as c:
         c.execute("SELECT 1 FROM profiles LIMIT 1")
-    return dict(status="ok", version="0.4.1")
+    return dict(status="ok", version=handbook.VERSION)
 
 
 class Input(BaseModel):

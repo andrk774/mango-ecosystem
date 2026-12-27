@@ -117,6 +117,7 @@ async function api(path, body, scope = data?.owner) {
     headers: {
       "Content-Type": "application/json",
       "X-Mango": "1",
+      ...(path === "assistant" && actor ? { "X-Mango-User": actor } : {}),
       ...(scope ? { "X-Mango-Shop": scope } : {}),
     },
     body: JSON.stringify(body),
@@ -140,6 +141,12 @@ async function api(path, body, scope = data?.owner) {
     throw Error("Контекст изменился. Обновите страницу");
   return val;
 }
+modal.addEventListener("close", () => {
+  if (!modal.open && modal.querySelector(".ai-shell")) {
+    modal.replaceChildren();
+    handler = null;
+  }
+});
 function close() {
   modal.close();
   modal.replaceChildren();
@@ -397,6 +404,7 @@ async function changed(msg) {
   message(msg);
 }
 async function act(a, id, button) {
+  if (a === "assistant" || a.startsWith("ai")) return aiAction(a, id);
   if (a.startsWith("family")) return familyAction(a, id);
   if (a.startsWith("v4")) return v4action(a, id, button);
   if (a === "close") return close();
