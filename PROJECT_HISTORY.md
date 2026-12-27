@@ -2,6 +2,14 @@
 
 [К обзору проекта](README.md)
 
+## Перенос проектов в отдельные репозитории
+
+[Mango Bank](https://github.com/andrk774/mango-bank/tree/41365882809de7f710067b9c09bad85811f6e2f0) · [Mango Studio](https://github.com/andrk774/mango-studio/tree/96a935e95d996d3f1d41f07a827308cd156e1157) · [Mango AI Workspace](https://github.com/andrk774/mango-ai-workspace/tree/283d35d30cff5bb993f911febd0c5a7542a7fad7)
+
+Ссылки открывают первые самостоятельные версии с историей проектов. [Состояние общего репозитория до переноса](https://github.com/andrk774/mango-ecosystem/tree/70f9e308c051fca21ddf005c1c7ac8a0f726bd93). Настройки Mango ID и портала сохранены.
+
+---
+
 Сведения относятся к датам проверок. Состояние новой установки зависит от версии и настроек.
 
 [Продукты и направления Mango — готовность и список идей](docs/PRODUCT_REVIEW_2026-12-12.md).

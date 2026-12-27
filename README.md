@@ -12,8 +12,9 @@ Mango ID объединяет вход в приложения. Портал п�
 | --- | --- | --- |
 | [SocialNet](https://social.mangoecosystem.ru/) | Создать сообщество, собрать материалы встречи или поделиться клипом | [Исходники и запуск](https://github.com/andrk774/socialnet) |
 | [Messenger](https://messenger.mangoecosystem.ru/web/) | Обсудить работу, поставить задачу и следить за её выполнением на доске | [Исходники и запуск](https://github.com/andrk774/mango-messenger) |
-| [Mango Bank](mango-bank/README.md) | Демо-переводы, личный бюджет и приём оплат продавцом через внешнюю платёжную страницу | [Запуск и подключение](mango-bank/README.md) |
-| [Mango AI Workspace](mango-ai-workspace/README.md) | Редактировать рабочие копии, обсуждать код с локальной моделью и запускать команды в одноразовых контейнерах | [Установка на сервер и Mango NAS](mango-ai-workspace/README.md) |
+| [Mango Bank](https://github.com/andrk774/mango-bank) | Демо-переводы, личный бюджет и приём оплат продавцом через внешнюю платёжную страницу | [Запуск и подключение](https://github.com/andrk774/mango-bank) |
+| [Mango Studio](https://github.com/andrk774/mango-studio) | Собирать схемы и проходить трассы в симуляторе FPV | [Автономный HTML](https://github.com/andrk774/mango-studio/blob/main/Mango-Studio.html) |
+| [Mango AI Workspace](https://github.com/andrk774/mango-ai-workspace) | Редактировать рабочие копии, обсуждать код с локальной моделью и запускать команды в одноразовых контейнерах | [Установка на сервер и Mango NAS](https://github.com/andrk774/mango-ai-workspace) |
 | [CloudBox](https://cloud.mangoecosystem.ru/) | Открыть доступ к папке, сравнить версии документа и найти копии файлов | [Исходники и запуск](https://github.com/andrk774/cloudbox) |
 
 Для каждого приложения есть отдельная инструкция запуска. При подключении общего входа проверьте адреса возврата, права и доступность служб в [мастере настройки](docs/QUICK_SETUP_2026-12-13.md). [Каталог продуктов](docs/PRODUCT_REVIEW_2026-12-12.md) и [план SocialNet](docs/SOCIALNET_ROADMAP_2026-12-12.md) разделяют реализованные сценарии и запланированные изменения.
@@ -45,9 +46,9 @@ Mango ID объединяет вход в приложения. Портал п�
 
 ## Mango Studio
 
-**[Mango Studio 0.7.0 Preview](mango-lab/README.md)** объединяет мастерскую электроники и симулятор Mango FPV. [Скачайте автономный HTML](mango-lab/Mango-Studio.html) через **Download raw file**. Соберите виртуальную лампу, пройдите [лётную школу](mango-lab/docs/FPV.md) и изучите графики полёта в лаборатории. Учётная запись не нужна.
+**[Mango Studio 0.7.0 Preview](https://github.com/andrk774/mango-studio)** объединяет мастерскую электроники и симулятор Mango FPV. [Скачайте автономный HTML](https://github.com/andrk774/mango-studio/blob/main/Mango-Studio.html) через **Download raw file**. Соберите виртуальную лампу, пройдите [лётную школу](https://github.com/andrk774/mango-studio/blob/main/docs/FPV.md) и изучите графики полёта в лаборатории. Учётная запись не нужна.
 
-Перед обновлением сохраните копию профиля в JSON или ZIP. [Инструкция по запуску и восстановлению](mango-lab/docs/studio07.md) · [Что реализовано и что осталось проверить](mango-lab/docs/STATUS-070.md)
+Перед обновлением сохраните копию профиля в JSON или ZIP. [Инструкция по запуску и восстановлению](https://github.com/andrk774/mango-studio/blob/main/docs/studio07.md) · [Что реализовано и что осталось проверить](https://github.com/andrk774/mango-studio/blob/main/docs/STATUS-070.md)
 
 ### Лаборатория Android
 
@@ -67,7 +68,9 @@ Mango ID объединяет вход в приложения. Портал п�
 | Mango ID | [Запуск](mango-id/docs/RUNNING_RU.md) | Отдельный IdP или единый вход |
 | Mango Portal | [Запуск](mango-portal/docs/RUNNING_RU.md) | Требует OIDC + Redis |
 | Mango Docs | [Запуск](mango-docs/docs/RUNNING_RU.md) | Отдельный стенд или расширение CloudBox |
-| Mango Studio | [Запуск и сборка](mango-lab/README.md) · [Гонки](mango-lab/docs/ARENA.md) | Один HTML или локальный сервер |
+| Mango Bank | [Запуск и подключение](https://github.com/andrk774/mango-bank) | Учебный режим и отдельное подключение Mango ID |
+| Mango AI Workspace | [Установка и Mango NAS](https://github.com/andrk774/mango-ai-workspace) | Автономно или с Mango ID |
+| Mango Studio | [Запуск и сборка](https://github.com/andrk774/mango-studio) · [Гонки](https://github.com/andrk774/mango-studio/blob/main/docs/ARENA.md) | Один HTML или локальный сервер |
 | Android Lab | [Запуск](mango-android-lab/docs/RUNNING_RU.md) | Агент + защищённый Portal |
 | Identity Sync | [Запуск](mango-identity-sync/docs/RUNNING_RU.md) | Дополнительный координатор логинов |
 | SocialNet | [Запуск](https://github.com/andrk774/socialnet/blob/master/docs/RUNNING_MODES_RU.md) | Отдельно / hybrid / ecosystem при наличии интеграции |
@@ -77,6 +80,8 @@ Mango ID объединяет вход в приложения. Портал п�
 | Mango IDE | [Запуск](https://github.com/andrk774/mango-ide/blob/main/docs/RUNNING_MODES_RU.md) | Локальный редактор |
 
 ## Состав публикации
+
+Исходники [Mango Bank](mango-bank/README.md), [Mango Studio](mango-lab/README.md) и [Mango AI Workspace](mango-ai-workspace/README.md) перенесены в отдельные репозитории. Эти ссылки ведут к инструкциям перехода. Настройки общего входа остались в Mango ID. Для ссылок из портала задайте отдельные HTTPS-адреса в `MANGO_BANK_URL` и `MANGO_WORKSPACE_URL`. Перед обновлением сохраните данные и настройки, затем измените пути к каталогам в командах сборки.
 
 Включены исходники портала, аккаунт-темы/генератора Mango ID, Docs, лабораторного агента и координатора логинов. Производственные скрипты с привязкой к конкретному VPS, частные настройки, бинарные провайдеры Keycloak и результаты с пользовательскими данными исключены. Сервисы в собственных репозиториях не скопированы сюда.
 
