@@ -82,6 +82,23 @@ for _,id in ipairs(audit) do
 end
 return {rows,result,redis.call('GET',KEYS[5]) or 'null'}`;
 
+// Match the current account in Redis. Neither another account's audit rows
+// nor staff aliases should enter a personal response. A clear rotates alias.
+const personalAccess = `
+local raw=redis.call('GET',KEYS[1])
+if not raw or cjson.decode(raw).alias~=ARGV[1] then return {} end
+local result={}
+for _,id in ipairs(cjson.decode(redis.call('GET',KEYS[2]) or '[]')) do
+  local record=redis.call('GET',KEYS[3]..id)
+  if record then
+    local e=cjson.decode(record)
+    if e.action=='review' and e.account==ARGV[1] then
+      table.insert(result,cjson.encode({at=e.at,reason=e.reason}))
+    end
+  end
+end
+return result`;
+
 // Each disclosure prepends a fresh random ID. Check the head and the reviewer
 // in the same operation as deletion so a stale dialog never removes new rows.
 const clearJournal = `
@@ -124,6 +141,7 @@ export function footprintStore(redis, issuer) {
     for (let attempt=0;attempt<5;attempt++) {
       const old = await load(sub);
       const before = new Map(old.events.map(e=>[e.id,JSON.stringify(e)]));
+      const previousAlerts = new Set(old.events.filter(e=>e.risk>=40).map(e=>e.id));
       const days = old.state?.settings.days;
       const next = mutate(old.state,old.events);
       if (next===undefined) return old;
@@ -137,7 +155,7 @@ export function footprintStore(redis, issuer) {
         if (days!==state.settings.days || before.get(e.id)!==raw) {
           changed.push([e.id,raw,e.at+state.settings.days*day]);
         }
-        if (e.risk>=40 && !before.has(e.id)) added.push(e.id);
+        if (e.risk>=40 && !previousAlerts.has(e.id)) added.push(e.id);
       }
       if (state) {state.ids=[...ids]; state.revision=nonce();}
       const done = await redis.eval(commit,{keys:[key(sub),event,alerts],arguments:[
@@ -164,9 +182,16 @@ export function footprintStore(redis, issuer) {
     });
     return receipt?JSON.parse(receipt):null;
   }
+  async function access(sub,alias) {
+    if (!alias) return [];
+    const rows=await redis.eval(personalAccess,{
+      keys:[key(sub),journalKeys[0],journalKeys[1]],arguments:[alias]
+    });
+    return rows.map(item=>JSON.parse(item));
+  }
   async function allowed(sub,scope,cap) {
     const n = await redis.eval(limit,{keys:[root+'rate:'+scope+':'+principal(sub)],arguments:[]});
     return n<=cap;
   }
-  return {load,edit,review,clearAudit,allowed,principal};
+  return {load,edit,review,clearAudit,access,allowed,principal};
 }

@@ -337,3 +337,15 @@ dialog .muted {margin-block:16px 22px}
   .navigation nav {flex-wrap:wrap}
   .navigation nav a {flex:1 1 28%;min-width:0;min-height:50px}
 }
+
+/* Personal history controls */
+.trail-filters,.trail-scopes,.trail-files {display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.trail-filters .soft {min-height:40px;font-size:.88rem}
+.trail-filters [aria-pressed=true] {background:var(--teal);color:var(--surface)}
+.trail-filters+.muted,.access-row,.trail-scopes {margin-top:10px}
+.access-row {display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:12px}
+.access-row time {color:var(--muted);font-variant-numeric:tabular-nums}
+.trail-social {display:flex;align-items:center;gap:14px;border-radius:18px;padding:18px 20px;margin-top:20px;background:var(--tint);color:var(--teal);text-decoration:none}
+.trail-social .copy {flex:1;min-width:0}
+.trail-social p {margin:4px 0 0}
+.trail-social:hover strong {text-decoration:underline}

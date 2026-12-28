@@ -10,6 +10,62 @@ const services = new Map([
   ['mango-portal', 'portal'],
 ]);
 const kinds = new Map([['LOGIN', 'login'], ['LOGIN_ERROR', 'failed'], ['LOGOUT', 'logout']]);
+const accountServices = new Map([...services, ['mango-bank', 'bank'], ['mango-workspace', 'workspace']]);
+// Keycloak 26 also emits deprecated UPDATE_PASSWORD, UPDATE_TOTP and
+// REMOVE_TOTP copies. Only import the canonical credential events.
+const accountKinds = new Map([...kinds,
+  ['UPDATE_PROFILE', 'profile'], ['UPDATE_EMAIL', 'email'], ['VERIFY_EMAIL', 'email_verified'],
+  ['UPDATE_CREDENTIAL', 'credential'], ['REMOVE_CREDENTIAL', 'credential_removed'],
+  ['GRANT_CONSENT', 'permission'], ['UPDATE_CONSENT', 'permission_updated'], ['REVOKE_GRANT', 'permission_revoked'],
+  ['USER_DISABLED_BY_TEMPORARY_LOCKOUT', 'security'], ['USER_DISABLED_BY_PERMANENT_LOCKOUT', 'security'],
+]);
+const acceptedKinds = new Set([...accountKinds.values(), 'password']);
+const acceptedServices = new Set(accountServices.values());
+const scopes = ['profile', 'email', 'phone', 'address', 'offline_access'];
+export function identityFields({kind, service, scopes: granted}) {
+  if (!acceptedKinds.has(kind) || !acceptedServices.has(service)) return null;
+  const allowed = ['permission', 'permission_updated'].includes(kind) && Array.isArray(granted)
+    ? scopes.filter(scope => granted.includes(scope)) : [];
+  return {kind, service, ...(allowed.length ? {scopes: allowed} : {})};
+}
+
+// Use only typed fields. Neither profile values nor credential identifiers,
+// tokens, arbitrary scope names, IP addresses or raw details cross this boundary.
+function accountEvents(kind, service, details) {
+  const permission = (kind, target) => {
+    const scope = typeof details?.scope === 'string' ? details.scope.split(' ') : [];
+    return identityFields({kind, service: target, scopes: scope});
+  };
+  if (kind === 'login') {
+    const rows = service === 'portal' ? [] : [{kind, service}];
+    // A stored consent or a successful sign-in alone is not a new grant.
+    if (details?.consent === 'consent_granted') rows.push(permission('permission', service));
+    return rows;
+  }
+  if (kind === 'permission' || kind === 'permission_updated') {
+    const target = accountServices.get(details?.granted_client);
+    return service === 'id' && target ? [permission(kind, target)] : [];
+  }
+  if (kind === 'permission_revoked') {
+    // Token revocations also use REVOKE_GRANT. Only a consent deletion
+    // issued by the account console identifies a withdrawn permission.
+    const target = accountServices.get(details?.revoked_client);
+    return service === 'id' && target && !details.token_id && !details.refresh_token_id
+      ? [{kind, service: target}] : [];
+  }
+  if (kind === 'logout') {
+    if (service === 'portal') return [];
+    if (service === 'id' && details?.revoked_client != null) {
+      const target = accountServices.get(details.revoked_client);
+      return target ? [{kind, service: target}] : [];
+    }
+    return [{kind, service}];
+  }
+  if (kind === 'failed') return [{kind, service}];
+  if (kind === 'credential' && details?.credential_type === 'password') kind = 'password';
+  if (kind === 'profile' && (details?.updated_email != null || details?.previous_email != null)) kind = 'email';
+  return [{kind, service: 'id'}];
+}
 const pageSize = 100, limit = 500;
 const identifier = value => typeof value === 'string' && /^[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,254}$/.test(value);
 const timestamp = value => Number.isSafeInteger(value) && value >= 0 && value <= 8640000000000000;
@@ -88,7 +144,7 @@ export function createFootprintIdentity({issuer, send, env = process.env, now = 
     return pending;
   }
 
-  return async (sub, sinceMs) => {
+  return async (sub, sinceMs, {includeAccount = false} = {}) => {
     let token;
     try {
       const until = now();
@@ -96,7 +152,9 @@ export function createFootprintIdentity({issuer, send, env = process.env, now = 
       if (!validSubject(sub) || !timestamp(sinceMs) || !timestamp(until) || sinceMs > until) throw Error();
       const url = new URL(eventURL);
       url.searchParams.set('user', sub);
-      for (const type of kinds.keys()) url.searchParams.append('type', type);
+      const types = includeAccount ? accountKinds : kinds;
+      const clients = includeAccount ? accountServices : services;
+      for (const type of types.keys()) url.searchParams.append('type', type);
       url.searchParams.set('dateFrom', String(sinceMs));
       url.searchParams.set('dateTo', String(until));
       url.searchParams.set('direction', 'desc');
@@ -109,23 +167,31 @@ export function createFootprintIdentity({issuer, send, env = process.env, now = 
         const rows = await request(new URL(url), {method: 'GET', signal, headers: {authorization: 'Bearer ' + token}});
         if (!Array.isArray(rows) || rows.length > pageSize) throw Error();
         for (const row of rows) {
-          const kind = kinds.get(row?.type);
-          const service = services.get(row?.clientId);
-          // The portal itself records its completed sign-ins and sign-outs.
-          if (!kind || !service || (service === 'portal' && kind !== 'failed') ||
+          const kind = types.get(row?.type);
+          // Keycloak's own lockout events have a realm and a subject but no client.
+          const service = kind === 'security' && row.clientId == null ? 'id' : clients.get(row?.clientId);
+          if (!kind || !service || (kind !== 'failed' && row.error != null) ||
               row.userId !== sub || !timestamp(row.time) || row.time < sinceMs || row.time > until) continue;
           if (!sameRealm(row, realm, realmId)) {
             truncated = true;
             continue;
           }
-          const key = validSubject(row.id) ? ['id', row.id] : ['time', row.time, row.type, row.clientId];
-          const id = createHash('sha256').update(JSON.stringify(['footprint-v1', realmURL, sub, key])).digest('hex');
-          if (!events.has(id)) events.set(id, {kind, service, at: row.time, id});
+          const records = includeAccount ? accountEvents(kind, service, row.details)
+            : service === 'portal' && kind !== 'failed' ? [] : [{kind, service}];
+          for (const record of records) {
+            const key = validSubject(row.id) ? ['id', row.id] : ['time', row.time, row.type, row.clientId];
+            // Keep login IDs stable across upgrades and overlapping requests.
+            if (kind === 'login' && record.kind === 'permission') key.push('grant');
+            if (!validSubject(row.id) && record.service !== service) key.push(record.service);
+            const id = createHash('sha256').update(JSON.stringify(['footprint-v1', realmURL, sub, key])).digest('hex');
+            if (!events.has(id)) events.set(id, {...record, at: row.time, id});
+          }
         }
         if (rows.length < pageSize) break;
         if (first + pageSize === limit) truncated = true;
       }
-      return {events: [...events.values()].sort((a, b) => b.at - a.at), truncated};
+      const rows = [...events.values()].sort((a, b) => b.at - a.at);
+      return {events: rows.slice(0, limit), truncated: truncated || rows.length > limit};
     } catch {
       if (cached?.token === token) cached = undefined;
       // Never expose transport errors, which can contain user IDs or secrets.

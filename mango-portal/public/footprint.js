@@ -2,10 +2,16 @@
 const root = document.getElementById('footprint');
 const csrf = root.dataset.csrf;
 const api = (root.dataset.mount || '')+'/api/footprint';
-const services = {id:'Mango ID', portal:'Портал Mango', socialnet:'SocialNet', messenger:'Mango Messenger', cloudbox:'CloudBox', antifraud:'Mango Anti-Fraud'};
-const kinds = {start:'История включена', login:'Вход в аккаунт', failed:'Неудачный вход', logout:'Выход из аккаунта', launch:'Открытие сервиса', alert:'Сигнал безопасности'};
+const services = {id:'Mango ID', portal:'Портал Mango', socialnet:'SocialNet', messenger:'Mango Messenger', cloudbox:'CloudBox', antifraud:'Mango Anti-Fraud', bank:'Mango Bank', workspace:'Mango Workspace'};
+const kinds = {start:'История включена', login:'Вход в аккаунт', failed:'Неудачный вход', logout:'Выход из аккаунта', launch:'Открытие сервиса', alert:'Сигнал безопасности',
+  profile:'Изменён профиль',email:'Изменена почта',email_verified:'Почта подтверждена',
+  password:'Изменён пароль',credential:'Обновлён способ входа',credential_removed:'Удалён способ входа',
+  permission:'Разрешён доступ',permission_updated:'Изменены разрешения',permission_revoked:'Доступ отозван',
+  security:'Вход заблокирован'};
 const views = {overview:'Обзор', history:'Хронология', devices:'Устройства', transfers:'Перед переводом', settings:'Настройки'};
 const icons = {
+  bank:'M3 9 12 3l9 6H3Zm2 3v6m7-6v6m7-6v6M3 21h18',
+  workspace:'M3 7h18v13H3zM9 7V4h6v3m-12 6h18',
   back:'M20 12H4m6-6-6 6 6 6', next:'M4 12h16m-6-6 6 6-6 6',
   sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
   moon:'M20.7 14A9 9 0 0 1 10 3.3a8.3 8.3 0 0 0 10.7 10.7Z',
@@ -86,7 +92,7 @@ async function request(action = '', body, success = '') {
   try {
     const response = await fetch(api+(action ? '/'+action : ''), {
       cache:'no-store', credentials:'same-origin', mode:'same-origin', redirect:'error',
-      ...(action && {method:'POST', headers:{'Content-Type':'application/json', 'X-CSRF-Token':csrf}, body:JSON.stringify(body)})
+      ...(action && action!=='export' && {method:'POST', headers:{'Content-Type':'application/json', 'X-CSRF-Token':csrf}, body:JSON.stringify(body)})
     });
     const result = await response.json().catch(() => null);
     if (response.status===401 || response.status===403) {
@@ -104,7 +110,8 @@ async function request(action = '', body, success = '') {
     if (!result?.settings || !Array.isArray(result.events)) throw new Error();
     signalsUnavailable=false;
     data = result;
-    if (action === 'clear' || action === 'settings') { service = ''; onlyWarnings = false; limit = 25; }
+    if (action==='export' && !screened && result.settings.enabled) downloadTrail(result,body,'mango-footprint');
+    if (action === 'clear' || action === 'settings') { category='all'; service = ''; onlyWarnings = false; limit = 25; }
     if (action === 'settings' && !result.settings.enabled && location.hash) history.replaceState(null,'',location.pathname);
     render();
     if (success) notify(success);
@@ -195,8 +202,9 @@ function settings(initial = false) {
       h('p',{},'Смотрите, когда вы входили в аккаунт и какие сервисы открывали. Здесь же появятся предупреждения о необычных входах.'),
       h('p',{},'История начнётся после включения. Администраторы видят только предупреждения под псевдонимом.'))):form,
     initial ? form : box('side',
-      box('panel',h('h2',{},'Копия ваших данных'),note('Скачайте историю и настройки в формате JSON. Файл может содержать личную информацию.'),
-        download()),
+      box('panel',h('h2',{},'Копия ваших данных'),note('ZIP содержит JSON и таблицу CSV. Файлы содержат личные данные и не защищены паролем.'),
+        box('actions trail-files',download(),...['csv','zip'].map(format=>
+          button(format.toUpperCase(),'download',()=>request('export',format))))),
       box('panel',h('h2',{},'Очистить историю'),note('Настройки и отдельные журналы безопасности сохранятся. Восстановить удалённую историю нельзя.'),
         button('Очистить историю','trash',confirmClear,'danger'))));
 }
@@ -225,7 +233,48 @@ function filters() {
     h('option',{value:''},'Все сервисы'),
     Object.entries(services).map(([id,name])=>h('option',{value:id,selected:id===service},name)));
 }
+function socialTrail() {
+  return h('a',{class:'trail-social',href:'https://social.mangoecosystem.ru/settings?tab=footprint',rel:'noreferrer'},
+    ico('socialnet'),box('copy',h('strong',{},'Активность в SocialNet'),
+      note('Просмотры, музыка и рекомендации хранятся отдельно в вашем браузере.')),ico('next'));
+}
+
+function accessLog() {
+  const reasons={investigation:'Проверка аномалии',support:'Обращение в поддержку',incident:'Разбор инцидента'};
+  return h('section',{class:'panel'},h('h2',{},'Просмотры сотрудниками'),
+    note('Здесь видны сохранившиеся записи об открытии деталей ваших предупреждений под текущим псевдонимом.'),
+    data.access?.length ? data.access.map(row=>box('access-row',
+      h('strong',{},reasons[row.reason]||'Проверка'),
+      h('time',{dateTime:new Date(row.at).toISOString()},dateText(row.at)+' · '+timeText(row.at)))) :
+      note('В журнале нет таких просмотров.'));
+}
+
+const categories = {
+  all:['Все',null],
+  auth:['Входы и выходы',['login','logout','failed','security']],
+  account:['Аккаунт',['profile','email','email_verified','password','credential','credential_removed']],
+  apps:['Приложения и права',['launch','permission','permission_updated','permission_revoked']]
+};
+let category='all';
+function categoryBar() {
+  return box('trail-filters',Object.entries(categories).map(([id,[name]])=>{
+    const node=button(name,null,()=>{
+      category=id;limit=25;render();
+      pane.querySelector('.trail-filters [aria-pressed="true"]')?.focus({preventScroll:true});
+    },'soft');
+    node.setAttribute('aria-pressed',String(category===id));
+    return node;
+  }));
+}
+const scopes={profile:'Профиль',email:'Электронная почта',phone:'Телефон',address:'Адрес',offline_access:'Доступ без активного сеанса'};
+function scopeLabels(event) {
+  const labels=(event.scopes||[]).filter(key=>Object.hasOwn(scopes,key)).map(key=>scopes[key]);
+  return labels.length ? box('trail-scopes',labels.map(label=>h('span',{class:'chip'},label))) : null;
+}
+
 function timeline(events, overview = false) {
+  const selected=categories[category][1];
+  if (!overview && selected) events=events.filter(e=>selected.includes(e.kind) || (category==='apps'&&['login','logout'].includes(e.kind)&&!['portal','id'].includes(e.service)));
   const shown = onlyWarnings && !overview ? events.filter(warning) : events;
   const rows = [];
   let last;
@@ -240,7 +289,7 @@ function timeline(events, overview = false) {
       box('badge '+(alert?'warn':''),ico(alert?'alert':Object.hasOwn(services,e.service)?e.service:'portal')),
       box('record-copy',
         box('record-heading',h('strong',{},title), e.current && h('span',{class:'chip'},'Текущий вход')),
-        note([services[e.service],e.device].filter(Boolean).join(' · ')),
+        note([services[e.service],e.device].filter(Boolean).join(' · ')),scopeLabels(e),
         alert && box('reason', h('strong',{},'Риск '+e.risk+' из 100'), (e.reasons||[]).map(reason=>h('p',{},reason)))),
       alert && (e.ack ? h('span',{class:'read'},ico('check'),'Прочитано') :
         button('Прочитано','check',()=>request('ack',{id:e.id},'Отмечено как прочитанное'),'small-btn'))
@@ -250,11 +299,13 @@ function timeline(events, overview = false) {
   return h('section',{class:'panel timeline'},
     box('line',h('h2',{},overview?'Последние события':'Хронология'),overview ?
       navLink('history','Все события','text-link') : h('label',{class:'only-warnings'},checkbox,'Только новые предупреждения')),
+    !overview && categoryBar(),
+    !overview && ['account','apps'].includes(category) && note('Видны переходы с портала и события, переданные Mango ID. Список разрешений может быть неполным.'),
     !overview && root.dataset.devices && shown.some(e=>e.risk>=40) &&
       h('p',{class:'device-help'},'Не узнаёте вход? ',
         h('a',{href:root.dataset.devices,referrerpolicy:'no-referrer'},'Проверьте сеансы в Mango ID ↗')),
     rows.length ? rows : empty(onlyWarnings&&!overview?'Нет новых предупреждений':'Пока нет событий',
-      service ? 'Выберите другой сервис или снимите фильтр.' : 'Здесь появятся входы и переходы между сервисами.'),
+      service || category!=='all' ? 'Выберите другой раздел или снимите фильтр.' : 'Здесь появятся входы и переходы между сервисами.'),
     !overview && shown.length > limit && button('Показать ещё',null,()=>{limit+=25;render();},'soft more'));
 }
 function securityPanel(events) {
@@ -474,17 +525,17 @@ function render() {
   if (!enabled) content = view==='transfers' ? box('transfer-review',settings(true),transferLinks()) : settings(true);
   else if (view==='settings') content = settings();
   else if (view==='transfers') content = transferReview();
-  else if (view==='history') content = timeline(events);
+  else if (view==='history') content = box('side',timeline(events),accessLog());
   else if (view==='devices') content = box('device-grid',devicePanel(events),mapPanel(events));
   else content = box('dashboard',chart(events),securityPanel(events),timeline(events,true),
     box('side', devicePanel(events,true),interests&&topics()));
   pane.replaceChildren(header(),box('shell body',heading,enabled&&nav,
     data.truncated && view!=='settings' && box('notice',ico('history'),'Данные могут быть неполными. История вмещает до 500 событий.'),
-    content,box('foot',ico('lock'),'Личный раздел Mango',h('span',{},'Обновлено в '+timeText(data.now)))));
+    content,(!enabled||view==='settings'||view==='overview')&&socialTrail(),box('foot',ico('lock'),'Личный раздел Mango',h('span',{},'Обновлено в '+timeText(data.now)))));
   setTheme();
 }
 window.addEventListener('hashchange',()=>{
-  if (data) {limit=25;render();window.scrollTo(0,0);if(currentView()==='transfers'&&!screened)request();}
+  if (data) {limit=25;category='all';render();window.scrollTo(0,0);if(currentView()==='transfers'&&!screened)request();}
 });
 // Do not restore a previous session's personal information with Back/Forward.
 window.addEventListener('pagehide',e=>{
@@ -497,3 +548,86 @@ window.addEventListener('pageshow',e=>{if (e.persisted) location.reload();});
 pane.replaceChildren(header(),box('shell',box('blank',note('Загружаем настройки истории…'))));
 setTheme();
 request();
+
+function trailCsv(data) {
+    const lines = [];
+    function field(value) {
+        const text = value == null ? "" : String(value);
+        // Prevent formula interpretation when the file is opened by a spreadsheet.
+        const prefix = /^[\s\u0000-\u001f]*[=+@-]|^[\r\n\t]/u.test(text) ? "'" : "";
+        return '"' + prefix + text.replaceAll('"', '""') + '"';
+    }
+    function row(...values) { lines.push(values.map(field).join(",")); }
+    function walk(key, value) {
+        if (value === null || typeof value !== "object")
+            return row(key, "", value);
+        const entries = Object.entries(value);
+        if (!entries.length)
+            row(key, "", Array.isArray(value) ? "[]" : "{}");
+        for (const [k, v] of entries) {
+            if (v && typeof v === "object")
+                walk(key ? key + "." + k : k, v);
+            else
+                row(key, k, v);
+        }
+    }
+    row("Раздел", "Поле", "Значение");
+    walk("", data);
+    return "\uFEFF" + lines.join("\r\n") + "\r\n";
+}
+function trailArchive(json, csv) {
+    const utf8 = new TextEncoder();
+    const files = [], directory = [];
+    let offset = 0, size = 0;
+    for (const [name, text] of [["history.json", json], ["history.csv", csv]]) {
+        const filename = utf8.encode(name), body = utf8.encode(text);
+        let crc = -1;
+        for (const byte of body) {
+            crc ^= byte;
+            for (let i = 0; i < 8; i++)
+                crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+        }
+        const local = new DataView(new ArrayBuffer(30));
+        local.setUint32(0, 0x04034b50, true);
+        local.setUint16(4, 20, true);
+        local.setUint16(6, 0x800, true);
+        local.setUint16(12, 33, true); // 1980-01-01
+        local.setUint32(14, ~crc, true);
+        local.setUint32(18, body.length, true);
+        local.setUint32(22, body.length, true);
+        local.setUint16(26, filename.length, true);
+        const central = new DataView(new ArrayBuffer(46));
+        central.setUint32(0, 0x02014b50, true);
+        central.setUint16(4, 20, true);
+        new Uint8Array(central.buffer, 6, 26).set(new Uint8Array(local.buffer, 4));
+        central.setUint32(42, offset, true);
+        files.push(local.buffer, filename, body);
+        directory.push(central.buffer, filename);
+        offset += local.byteLength + filename.length + body.length;
+        size += central.byteLength + filename.length;
+    }
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true);
+    end.setUint16(8, 2, true);
+    end.setUint16(10, 2, true);
+    end.setUint32(12, size, true);
+    end.setUint32(16, offset, true);
+    return new Blob([...files, ...directory, end.buffer], { type: "application/zip" });
+}
+function downloadTrail(snapshot, format, name) {
+    const json = JSON.stringify(snapshot, null, 2);
+    const blob = format === "zip" ? trailArchive(json, trailCsv(snapshot))
+        : format === "csv" ? new Blob([trailCsv(snapshot)], { type: "text/csv;charset=utf-8" })
+            : new Blob([json], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name + "." + format;
+    document.body.appendChild(a);
+    try {
+        a.click();
+    }
+    finally {
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    }
+}

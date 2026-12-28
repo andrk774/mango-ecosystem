@@ -1,4 +1,5 @@
 import {day, footprintStore, hash, nonce} from './footprint-store.js';
+import {identityFields} from './footprint-identity.js';
 
 const defaultSettings = Object.freeze({enabled:false,days:30,location:false,interests:false});
 const topics = new Map([
@@ -8,6 +9,10 @@ const signals = new Map([
   ['failed_burst','Несколько неудачных попыток входа подряд'],
   ['after_failures','Вход после серии ошибок']
 ]);
+const credentials = new Set(['password','email','credential','credential_removed']);
+const changes = new Set([...credentials,'profile','permission','permission_updated']);
+const fiveMinutes = 300_000;
+const unknownDevice = 'Устройство не определено';
 export const fail = (status,message) => { throw Object.assign(new Error(message),{status,publicMessage:message}); };
 const invalid = () => fail(422,'Проверьте параметры запроса.');
 const exact = (obj,...keys) => obj && typeof obj==='object' && !Array.isArray(obj)
@@ -21,12 +26,12 @@ export function deviceLabel(agent='') {
     /windows/i.test(s)?'Windows':/macintosh/i.test(s)?'macOS':/linux/i.test(s)?'Linux':'';
   const browser=/Edg\//.test(s)?'Edge':/YaBrowser/.test(s)?'Яндекс Браузер':
     /Firefox|FxiOS/.test(s)?'Firefox':/Chrome|CriOS/.test(s)?'Chrome':/Safari/.test(s)?'Safari':'';
-  return [platform,browser].filter(Boolean).join(' · ')||'Устройство не определено';
+  return [platform,browser].filter(Boolean).join(' · ')||unknownDevice;
 }
 
 function assess(entry,events) {
-  const earlier=events.filter(e=>e.at<=entry.at);
-  const recent=earlier.filter(e=>e.at>entry.at-300_000);
+  const earlier=events.filter(e=>e.id!==entry.id && e.at<=entry.at);
+  const recent=earlier.filter(e=>e.at>entry.at-fiveMinutes);
   const failures=recent.filter(e=>e.kind==='failed').length;
   let risk=0;
   const reasons=[];
@@ -37,17 +42,70 @@ function assess(entry,events) {
   if (entry.kind==='login') {
     if (failures>=3) {risk+=45;reasons.push(signals.get('after_failures'));}
     const known=earlier.filter(e=>e.session && ['login','start'].includes(e.kind));
-    if (entry.session && known.length && entry.device!=='Устройство не определено'
+    if (entry.session && known.length && entry.device!==unknownDevice
         && !known.some(e=>e.device===entry.device)) {
       risk+=40;
-      reasons.push('Новая комбинация системы и браузера');
+      reasons.push(known.some(e=>e.device!==unknownDevice)
+        ? 'Новая комбинация системы и браузера'
+        : 'Устройство распознано впервые. Сравнить его с предыдущим не удалось');
     }
     if (recent.filter(e=>e.kind==='login'&&e.service===entry.service).length>=4) {
       risk+=40;
       reasons.push('Частые входы в один сервис за пять минут');
     }
   }
+  if (entry.kind==='security') {
+    risk+=80;
+    reasons.push('Mango ID ограничил вход после неудачных попыток');
+  }
+  if (entry.kind==='credential_removed') {
+    risk+=45;
+    reasons.push('Из аккаунта удалён способ входа. Проверьте, что это сделали вы');
+  }
+  if (changes.has(entry.kind)) {
+    if (failures>=3 || recent.some(e=>['login','alert'].includes(e.kind) && e.risk>=40)) {
+      risk+=55;
+      reasons.push('Изменение в аккаунте вскоре после ошибок или необычного входа');
+    }
+    if (credentials.has(entry.kind) && recent.some(e=>credentials.has(e.kind) &&
+        e.kind!==entry.kind && e.at<entry.at)) {
+      risk+=40;
+      reasons.push('За пять минут изменились разные настройки входа или почты');
+    }
+  }
   return {risk:Math.min(100,risk),reasons};
+}
+
+// A region describes the moment of the user's explicit mark, not necessarily
+// the login time. Older entries lack a mark time and cannot imply travel.
+// Compute only in the personal view, never in the staff alert index or score.
+function regionAlerts(state,events) {
+  const result=new Map();
+  if (!state?.settings.location) return result;
+  const marked=events.filter(e=>e.region && e.session && Number.isSafeInteger(e.markedAt))
+    .sort((a,b)=>a.markedAt-b.markedAt);
+  const rad=Math.PI/180;
+  for (let i=1;i<marked.length;i++) {
+    const a=marked[i-1], b=marked[i];
+    const hours=(b.markedAt-a.markedAt)/3_600_000;
+    if (a.session===b.session || hours<=0 || hours>6) continue;
+    const lat1=a.region.lat*rad, lat2=b.region.lat*rad;
+    const delta=(a.region.lon-b.region.lon)*rad;
+    const cosine=Math.sin(lat1)*Math.sin(lat2)+Math.cos(lat1)*Math.cos(lat2)*Math.cos(delta);
+    const km=6371*Math.acos(Math.min(1,Math.max(-1,cosine)));
+    // Discount 400 km per endpoint for rounding to the nearest 5° cell.
+    if (km>2000 && km-800>1200*hours) result.set(b.id,a.id);
+  }
+  return result;
+}
+function personalSignal(event,alerts) {
+  const previous=alerts.get(event.id);
+  if (!previous) return event;
+  return {
+    risk:Math.min(100,event.risk+45),
+    reasons:[...event.reasons,'Метки разных сеансов за короткое время оказались далеко друг от друга'],
+    ack:event.markRead===previous && (event.risk<40 || event.ack)
+  };
 }
 
 export function createFootprint({redis,issuer,identity=null,now=Date.now}) {
@@ -63,19 +121,22 @@ export function createFootprint({redis,issuer,identity=null,now=Date.now}) {
     if (kept.length>500) state.truncated=true;
     return {state,events:kept.slice(0,500)};
   }
-  function view(s,{state,events},linked=false) {
+  async function view(s,{state,events},linked=false) {
     const settings=state?.settings??defaultSettings;
     const counts=new Map();
+    const alerts=regionAlerts(state,events);
     const rows=events.map(e=>{
       if (settings.interests && e.topic===true && e.kind==='launch' && topics.has(e.service)) {
         counts.set(e.service,(counts.get(e.service)??0)+1);
       }
-      const {id,at,service,kind,device,risk,reasons,ack}=e;
+      const {id,at,service,kind,device,scopes}=e;
+      const {risk,reasons,ack}=personalSignal(e,alerts);
       const current=!!e.session && e.session===sessionTag(s) && ['login','start'].includes(e.kind);
-      return {id,at,service,kind,device,risk,reasons,ack,current,
+      return {id,at,service,kind,device,risk,reasons,ack,current,...(scopes?{scopes}:{}),
         ...(settings.location&&e.region?{region:e.region}:{})};
     });
     return {settings,events:rows,now:now(),linked,truncated:!!state?.truncated,
+      access:await store.access(s.sub,state?.alias),
       topics:[...counts].map(([id,count])=>({label:topics.get(id),count})).sort((a,b)=>b.count-a.count)};
   }
   const importing=new Map();
@@ -99,7 +160,7 @@ export function createFootprint({redis,issuer,identity=null,now=Date.now}) {
   async function importEvents(s,epoch,since,lastSync,settings,until) {
     let batch;
     try {
-      batch=await identity(s.sub,Math.max(since,lastSync-90_000,until-settings.days*day+1));
+      batch=await identity(s.sub,Math.max(since,lastSync-90_000,until-settings.days*day+1),{includeAccount:true});
     } catch {
       // A concurrent clear must win, even if the provider was down.
       return {snapshot:await store.load(s.sub),linked:false};
@@ -107,16 +168,28 @@ export function createFootprint({redis,issuer,identity=null,now=Date.now}) {
     const snapshot=await store.edit(s.sub,(state,events)=>{
       if (state?.epoch!==epoch || state.lastSync>until) return;
       const ids=new Set(events.map(e=>e.id));
+      const lateFailures=[];
       for (const row of batch.events.slice(0,500).sort((a,b)=>a.at-b.at)) {
-        if (!['login','failed','logout'].includes(row.kind) ||
-          !['portal','id','socialnet','messenger','cloudbox'].includes(row.service) ||
+        const fields=identityFields(row);
+        if (!fields ||
           !Number.isSafeInteger(row.at) || row.at<state.since || row.at>until ||
           row.at<=until-state.settings.days*day || !row.id) continue;
         const id=hash(epoch,row.id).slice(0,32);
         if (ids.has(id)) continue;
         ids.add(id);
-        const event={...make(state,{},row.kind,row.service,''),at:row.at,id};
+        const event={...make(state,{},row.kind,row.service,''),...fields,at:row.at,id};
+        if (event.kind==='failed') lateFailures.push(event.at);
         events.unshift({...event,...assess(event,events)});
+      }
+      // A local portal login can already exist when its preceding Keycloak
+      // failures arrive. Publish a newly elevated alert once, on that login.
+      if (lateFailures.length) {
+        const affected=events.filter(e=>(e.kind==='login'||changes.has(e.kind)) &&
+          lateFailures.some(at=>at<e.at && e.at-at<fiveMinutes)).sort((a,b)=>a.at-b.at);
+        for (const event of affected) {
+          const signal=assess(event,events);
+          if (signal.risk>event.risk) Object.assign(event,signal,{ack:false});
+        }
       }
       state.lastSync=until;
       if (batch.truncated) state.truncated=true;
@@ -139,7 +212,11 @@ export function createFootprint({redis,issuer,identity=null,now=Date.now}) {
           state={alias:nonce().slice(0,16),epoch:nonce(),since:now(),settings:defaultSettings};
           events=[make(state,s,'start','portal',ua)];
         }
-        if (!body.location) for (const event of events) delete event.region;
+        if (!body.location) for (const event of events) {
+          delete event.region;
+          delete event.markedAt;
+          delete event.markRead;
+        }
         if (!body.interests) for (const event of events) delete event.topic;
         // Increasing retention must not backfill an already expired period.
         state.since=Math.max(state.since,now()-Math.min(body.days,state.settings.days)*day+1);
@@ -153,16 +230,21 @@ export function createFootprint({redis,issuer,identity=null,now=Date.now}) {
         if (!state) denied();
         if (action==='ack') {
           if (!exact(body,'id') || typeof body.id!=='string') invalid();
-          const event=events.find(e=>e.id===body.id && e.risk>=40);
+          const alerts=regionAlerts(state,events);
+          const event=events.find(e=>e.id===body.id && (e.risk>=40 || alerts.has(e.id)));
           if (!event) fail(404,'Предупреждение не найдено.');
-          event.ack=true;
+          if (event.risk>=40) event.ack=true;
+          if (alerts.has(event.id)) event.markRead=alerts.get(event.id);
         } else if (action==='region') {
           if (!state.settings.location) fail(403,'Отметки входов на карте выключены.');
           if (!exact(body,'lat','lon')||![body.lat,body.lon].every(n=>Number.isInteger(n)&&n%5===0)
               ||Math.abs(body.lat)>90||Math.abs(body.lon)>180) invalid();
           const current=events.find(e=>e.session && e.session===sessionTag(s) && ['login','start'].includes(e.kind));
           if (!current) fail(409,'Для текущего сеанса нет записи. Войдите в портал ещё раз.');
+          if (current.markedAt && current.region?.lat===body.lat && current.region.lon===body.lon) return;
           current.region={lat:body.lat,lon:body.lon};
+          current.markedAt=now();
+          delete current.markRead;
         } else invalid();
       }
       return pack(state,events);
@@ -218,7 +300,11 @@ export function createFootprint({redis,issuer,identity=null,now=Date.now}) {
     const snapshot=await store.load(s.sub);
     // Never wait on the identity provider to serve the main page.
     if (identity && snapshot.state) void sync(s,snapshot).catch(()=>{});
-    return {enabled:!!snapshot.state, unread:snapshot.events.filter(e=>e.risk>=40&&!e.ack).length};
+    const alerts=regionAlerts(snapshot.state,snapshot.events);
+    return {enabled:!!snapshot.state, unread:snapshot.events.filter(e=>{
+      const {risk,ack}=personalSignal(e,alerts);
+      return risk>=40 && !ack;
+    }).length};
   }
   return {read,change,record,review,clearAudit,notice,observeRisk,allowed:store.allowed};
 }
