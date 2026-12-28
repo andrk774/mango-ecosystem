@@ -80,7 +80,28 @@ for _,id in ipairs(audit) do
   local record=redis.call('GET',KEYS[4]..id)
   if record then table.insert(result,record) end
 end
-return {rows,result}`;
+return {rows,result,redis.call('GET',KEYS[5]) or 'null'}`;
+
+// Each disclosure prepends a fresh random ID. Check the head and the reviewer
+// in the same operation as deletion so a stale dialog never removes new rows.
+const clearJournal = `
+local ids=cjson.decode(redis.call('GET',KEYS[1]) or '[]')
+if ids[1]~=ARGV[1] then return nil end
+local latest=redis.call('GET',KEYS[2]..ids[1])
+if not latest or cjson.decode(latest).actor~=ARGV[2] then return nil end
+local keys={KEYS[1]}
+local count=0
+for _,id in ipairs(ids) do
+  local key=KEYS[2]..id
+  if redis.call('GET',key) then
+    table.insert(keys,key)
+    count=count+1
+  end
+end
+local receipt=cjson.encode({actor=ARGV[2],at=tonumber(ARGV[3]),count=count})
+redis.call('SET',KEYS[3],receipt,'EX',7776000)
+redis.call('DEL',unpack(keys))
+return receipt`;
 
 const limit = `
 local count=redis.call('INCR',KEYS[1])
@@ -91,6 +112,8 @@ export function footprintStore(redis, issuer) {
   const root = 'mango:portal:footprint:v1:' + hash(issuer) + ':';
   const event = root + 'event:';
   const alerts = root + 'alerts';
+  const journalKeys = [root+'audit',root+'access:',root+'last-clear'];
+  const reviewer = sub => hash('reviewer',issuer,sub).slice(0,16);
   const principal = sub => hash('footprint', issuer, sub);
   const key = sub => root + 'account:' + principal(sub);
   async function load(sub) {
@@ -125,17 +148,25 @@ export function footprintStore(redis, issuer) {
     throw Error('Footprint busy');
   }
   async function review(sub,id='',reason='') {
-    const record = {actor:hash('reviewer',issuer,sub).slice(0,16),action:id?'review':'list',account:'',reason,at:Date.now()};
-    const [rows,log] = await redis.eval(inspect,{
-      keys:[alerts,event,root+'audit',root+'access:'], arguments:[JSON.stringify(record),id,nonce()]
+    const record = {actor:reviewer(sub),action:id?'review':'list',account:'',reason,at:Date.now()};
+    const auditVersion=nonce();
+    const [rows,log,receipt] = await redis.eval(inspect,{
+      keys:[alerts,event,...journalKeys], arguments:[JSON.stringify(record),id,auditVersion]
     });
     if (!rows) return null;
     const data=rows.map(item=>JSON.parse(item)).sort((a,b)=>b.at-a.at);
-    return {...(id?{alert:data[0]}:{alerts:data}),now:record.at,audit:log.map(item=>JSON.parse(item))};
+    return {...(id?{alert:data[0]}:{alerts:data}),now:record.at,audit:log.map(item=>JSON.parse(item)),
+      auditVersion,lastClear:JSON.parse(receipt)};
+  }
+  async function clearAudit(sub,version) {
+    const receipt=await redis.eval(clearJournal,{
+      keys:journalKeys, arguments:[version,reviewer(sub),String(Date.now())]
+    });
+    return receipt?JSON.parse(receipt):null;
   }
   async function allowed(sub,scope,cap) {
     const n = await redis.eval(limit,{keys:[root+'rate:'+scope+':'+principal(sub)],arguments:[]});
     return n<=cap;
   }
-  return {load,edit,review,allowed,principal};
+  return {load,edit,review,clearAudit,allowed,principal};
 }

@@ -22,6 +22,7 @@ const paths = {
   next: 'm9 5 7 7-7 7',
   prev: 'm15 5-7 7 7 7',
   close: 'M6 6l12 12M18 6 6 18',
+  trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
   seen: 'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0m5 0 3 3 5-6'
 };
 function el(tag, className = '', ...children) {
@@ -68,6 +69,7 @@ const status = el('div','fp-status');
 status.setAttribute('role','status');
 
 let alerts = [], audit = [], current = 'alerts', page = 0, highOnly = false;
+let auditVersion = null;
 const pageSize = 10;
 const signalsTab = button('Сигналы', 'fp-tab', () => switchView('alerts'), icon('activity'), 'Сигналы');
 const auditTab = button('Журнал доступа', 'fp-tab', () => switchView('audit'), icon('history'), 'Журнал доступа');
@@ -98,6 +100,12 @@ const reset = button('Сбросить фильтры','fp-link', () => {
   search.focus();
 }, 'Сбросить');
 const filters = el('div','fp-filters', el('label', 'fp-search', icon('search'), search), type, high, reset);
+const lastClear = el('p','fp-last-clear');
+lastClear.setAttribute('role','status');
+const clearAudit = button('Очистить журнал','fp-clear-audit',openClear,icon('trash'),'Очистить журнал');
+const auditTools = el('div','fp-audit-tools',el('div','fp-audit-heading',
+  el('h2','','Журнал действий сотрудников'),
+  el('p','','Просмотры списка сигналов и подробностей каждого сигнала.'),lastClear),clearAudit);
 search.addEventListener('input',resetPage);
 type.addEventListener('change',resetPage);
 const body = el('div','fp-table');
@@ -106,12 +114,26 @@ results.setAttribute('aria-live','polite');
 const prev = button('Предыдущая страница','fp-small', () => changePage(-1), icon('prev'));
 const next = button('Следующая страница','fp-small', () => changePage(1), icon('next'));
 const pager = el('div','fp-pager', prev, next);
-const panel = el('div','fp-panel', tabs, filters, body, el('div','fp-footer',results,pager));
+const panel = el('div','fp-panel', tabs, filters, auditTools, body, el('div','fp-footer',results,pager));
 const privacy = el('p','fp-privacy',icon('lock'),'Содержимое, IP-адреса и геолокация скрыты. Время указано в вашем часовом поясе.');
 const modal = el('dialog','fp-dialog');
 modal.setAttribute('aria-labelledby', 'fp-review-title');
 root.replaceChildren(header, intro, status, panel, privacy, modal);
 
+function setAudit(data) {
+  audit = data.audit;
+  auditVersion = typeof data.auditVersion === 'string' && /^[a-f0-9]{32}$/.test(data.auditVersion)
+    ? data.auditVersion : null;
+  clearAudit.disabled = !auditVersion;
+  clearAudit.hidden = !csrf || !auditVersion || !audit.length;
+  const receipt = data.lastClear;
+  lastClear.replaceChildren();
+  if (receipt && typeof receipt.actor === 'string' && Number.isFinite(receipt.at) &&
+      Number.isInteger(receipt.count) && receipt.count > 0) {
+    lastClear.append('Последняя очистка · ',time(receipt.at),' · администратор ',
+      el('code','',receipt.actor),' · удалено записей — ',String(receipt.count));
+  }
+}
 function switchView(view) {
   if (view === current) return;
   current = view;
@@ -179,6 +201,7 @@ function render() {
   scope.textContent = isSignals ? 'До 100 последних сигналов' : 'До 250 обращений за 90 дней';
   panel.classList.toggle('fp-audit', !isSignals);
   filters.hidden = !isSignals;
+  auditTools.hidden = isSignals;
   highCount.textContent = String(highRisk.length);
   high.setAttribute('aria-pressed', String(highOnly));
   reset.hidden = !(type.value || highOnly || query);
@@ -205,10 +228,10 @@ function render() {
   }
 }
 
-let listRequest, reviewRequest;
-async function request(signal, payload) {
+let listRequest, reviewRequest, clearRequest;
+async function request(signal, path = '', payload) {
   if (payload && !csrf) throw new Error('access');
-  const response = await fetch(api.pathname + (payload ? '/review' : ''), {
+  const response = await fetch(api.pathname + path, {
     method:payload ? 'POST' : 'GET',
     cache:'no-store', credentials:'same-origin', redirect:'error', referrerPolicy:'no-referrer', signal,
     headers:payload ? {'Content-Type':'application/json','X-CSRF-Token':csrf} : {},
@@ -216,6 +239,7 @@ async function request(signal, payload) {
   });
   if ([401,403].includes(response.status)) throw new Error('access');
   if (response.status === 429) throw new Error('limit');
+  if (response.status === 409) throw new Error('stale');
   if (response.status === 404 && payload) throw new Error('gone');
   if (!response.ok) throw new Error('unavailable');
   return response.json();
@@ -228,7 +252,7 @@ function errorMessage(error) {
 }
 function clearList() {
   alerts = [];
-  audit = [];
+  setAudit({audit:[]});
   panel.hidden = true;
   body.replaceChildren();
   updated.replaceChildren();
@@ -247,7 +271,7 @@ async function load() {
     if (listRequest !== controller) return;
     if (!Array.isArray(data.alerts) || !Array.isArray(data.audit)) throw new Error('invalid');
     alerts = data.alerts.slice(0,100);
-    audit = data.audit;
+    setAudit(data);
     render();
     updated.replaceChildren('Обновлено в ',time(data.now,timeFormat));
     status.textContent = '';
@@ -263,6 +287,7 @@ async function load() {
 }
 
 function closeReview() {
+  if (clearRequest) return;
   reviewRequest?.abort();
   reviewRequest = null;
   if (modal.open) modal.close();
@@ -276,6 +301,64 @@ function dialogHeader(title) {
   const h2 = el('h2','',title);
   h2.id = 'fp-review-title';
   return el('div','fp-dialog-header',h2,button('Закрыть','fp-small',closeReview,icon('close')));
+}
+function openClear() {
+  if (current !== 'audit' || !auditVersion || !audit.length || modal.open) return;
+  const version = auditVersion;
+  const cancel = button('Отмена','fp-cancel-clear',closeReview,'Отмена');
+  const confirm = button('Удалить записи','fp-confirm-clear',submitClear,'Удалить записи');
+  const notice = el('p','fp-error');
+  notice.setAttribute('role','alert');
+  modal.replaceChildren(dialogHeader('Очистить журнал?'),
+    el('p','fp-clear-summary','Записей на всех страницах — ',el('strong','',String(audit.length)),
+      '. Удаление необратимо. Сигналы и личная история пользователей сохранятся.'),
+    el('p','fp-hint',icon('lock'),'В отметке о последней очистке останутся ваш псевдоним, время и число удалённых записей.'),
+    notice,el('div','fp-actions',cancel,confirm));
+  modal.showModal();
+  cancel.focus();
+
+  async function submitClear() {
+    if (clearRequest || version !== auditVersion || !modal.open) return;
+    const controller = clearRequest = new AbortController();
+    const timeout = setTimeout(() => controller.abort(),15000);
+    const close = modal.querySelector('.fp-dialog-header button');
+    cancel.disabled = close.disabled = confirm.disabled = true;
+    confirm.textContent = 'Удаляем…';
+    try {
+      const data = await request(controller.signal,'/audit/clear',{confirm:true,version});
+      if (clearRequest !== controller) return;
+      if (!Array.isArray(data.audit) || data.audit.length || !data.lastClear) throw new Error('invalid');
+      clearRequest = null;
+      closeReview();
+      setAudit(data);
+      resetPage();
+      updated.replaceChildren('Обновлено в ',time(data.now,timeFormat));
+      auditTab.focus({preventScroll:true});
+    } catch (error) {
+      if (clearRequest !== controller) return;
+      clearRequest = null;
+      if (error.message === 'access') {
+        closeReview();
+        clearList();
+        status.textContent = errorMessage(error);
+        return;
+      }
+      // A timeout may have happened after the server committed. Require a new snapshot.
+      auditVersion = null;
+      clearAudit.disabled = true;
+      close.disabled = cancel.disabled = false;
+      cancel.textContent = 'Закрыть';
+      cancel.setAttribute('aria-label','Закрыть окно');
+      confirm.hidden = true;
+      notice.textContent = error.message === 'stale'
+        ? 'Журнал изменился. Обновите данные и проверьте записи перед повторным подтверждением.'
+        : error.message === 'limit' ? errorMessage(error)
+        : 'Не удалось подтвердить очистку. Обновите данные и проверьте журнал.';
+      cancel.focus();
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
 }
 function details(row) {
   const fields = el('dl');
@@ -322,11 +405,11 @@ function openReview(row) {
     submit.textContent = 'Загрузка…';
     notice.textContent = '';
     try {
-      const data = await request(controller.signal,{id:row.id,reason});
+      const data = await request(controller.signal,'/review',{id:row.id,reason});
       if (reviewRequest !== controller) return;
       if (data.alert?.id !== row.id || data.alert?.account !== row.account ||
           !Array.isArray(data.alert?.reasons) || !Array.isArray(data.audit)) throw new Error('invalid');
-      audit = data.audit;
+      setAudit(data);
       details(data.alert);
     } catch (error) {
       if (reviewRequest !== controller) return;
@@ -351,6 +434,8 @@ function openReview(row) {
 window.addEventListener('pagehide', () => {
   listRequest?.abort();
   listRequest = null;
+  clearRequest?.abort();
+  clearRequest = null;
   closeReview();
   clearList();
   search.value = '';

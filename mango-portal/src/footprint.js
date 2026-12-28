@@ -207,11 +207,18 @@ export function createFootprint({redis,issuer,identity=null,now=Date.now}) {
     if (!result) fail(404,'Предупреждение больше недоступно.');
     return result;
   }
+  async function clearAudit(s,body) {
+    if (!exact(body,'confirm','version') || body.confirm!==true ||
+        typeof body.version!=='string' || !/^[a-f0-9]{32}$/.test(body.version)) invalid();
+    const lastClear=await store.clearAudit(s.sub,body.version);
+    if (!lastClear) fail(409,'Журнал изменился. Обновите список и подтвердите очистку заново.');
+    return {now:lastClear.at,audit:[],auditVersion:null,lastClear};
+  }
   async function notice(s) {
     const snapshot=await store.load(s.sub);
     // Never wait on the identity provider to serve the main page.
     if (identity && snapshot.state) void sync(s,snapshot).catch(()=>{});
     return {enabled:!!snapshot.state, unread:snapshot.events.filter(e=>e.risk>=40&&!e.ack).length};
   }
-  return {read,change,record,review,notice,observeRisk,allowed:store.allowed};
+  return {read,change,record,review,clearAudit,notice,observeRisk,allowed:store.allowed};
 }

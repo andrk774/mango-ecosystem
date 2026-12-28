@@ -185,14 +185,17 @@ test('real HTTP, mounted console and privacy endpoints',options,async t=>{
   const init=()=>createFootprintRoutes({redis,origin,issuer,signal:async()=>{signals++;},owners:new Set([owner.sub]),consoleMode,mount:consoleMode?adminMount:'',identity:null});
   handler=init();
   const api='/api/footprint';
+  const clearAudit=api+'/admin/audit/clear';
   const call=(path,body,headers={})=>fetch(origin+(consoleMode?adminMount:'')+path,{
     redirect:'manual',method:body?'POST':'GET',body:body&&JSON.stringify(body),
     headers:{origin,'content-type':'application/json','X-CSRF-Token':current?.csrf||'none',...headers}
   });
   assert.equal((await call(api)).status,401);
+  assert.equal((await call(clearAudit,{confirm:true})).status,401);
   assert.equal((await call('/footprint')).status,303);
   current={...user,isOps:true};
   assert.equal((await call(api+'/admin')).status,403);
+  assert.equal((await call(clearAudit,{confirm:true})).status,403);
   assert.equal((await call(api+'/settings',on,{origin:'https://other.invalid'})).status,403);
   assert.equal((await call(api+'/settings',on,{'X-CSRF-Token':'wrong'})).status,403);
   assert.equal((await call(api+'/settings',on,{'Content-Type':'text/plain'})).status,415);
@@ -219,8 +222,78 @@ test('real HTTP, mounted console and privacy endpoints',options,async t=>{
   const page=await call('/admin/footprint');
   assert.match(await page.text(),new RegExp('data-mount="'+adminMount+'"'));
   const row=(await (await call(api+'/admin')).json()).alerts[0];
-  assert.equal((await call(api+'/admin/review',{id:row.id,reason:'support'})).status,200);
+  const review=await call(api+'/admin/review',{id:row.id,reason:'support'});
+  assert.equal(review.status,200);
+  const {auditVersion:version}=await review.json();
+  assert.match(version,/^[a-f0-9]{32}$/);
+  const payload={confirm:true,version};
+  assert.equal((await call(clearAudit)).status,405);
+  assert.equal((await call(clearAudit,payload,{origin:'https://other.invalid'})).status,403);
+  assert.equal((await call(clearAudit,payload,{'X-CSRF-Token':'wrong'})).status,403);
+  current={...user,isOps:true};
+  assert.equal((await call(clearAudit,payload)).status,403);
+  current=owner;
+  for (const bad of [{version},{confirm:false,version},{confirm:'true',version},
+    {confirm:true,version:'*'},{...payload,sub:user.sub}]) {
+    assert.equal((await call(clearAudit,bad)).status,422);
+  }
+  const receipt=await call(clearAudit,payload);
+  assert.equal(receipt.status,200);
+  assert.match(receipt.headers.get('cache-control'),/no-store/);
+  const cleared=await receipt.json();
+  assert.deepEqual(cleared.audit,[]);
+  assert.equal(cleared.auditVersion,null);
+  assert.equal(cleared.lastClear.count,2);
+  assert.equal((await call(clearAudit,payload)).status,409);
+  const after=await (await call(api+'/admin')).json();
+  assert.deepEqual(after.lastClear,cleared.lastClear);
+  assert.equal(after.audit.length,1);
+  assert.equal(after.audit[0].action,'list');
+  assert.equal(after.alerts[0].id,row.id);
   assert.equal((await call(api)).status,404);
+});
+
+test('staff journal clear removes only the reviewed issuer records, retaining one minimal receipt',options,async t=>{
+  const {trail,redis,issuer}=await fixture(t);
+  const second=createFootprint({redis,issuer:issuer+'-second'});
+  await activate(trail);
+  await trail.record({...user,id:'new'},'login',android);
+  const before=await trail.read(user);
+  const list=await trail.review(owner);
+  assert.equal(list.lastClear,null);
+  const reviewed=await trail.review(owner,{id:list.alerts[0].id,reason:'incident'});
+  const unrelated=await second.review(owner);
+  const key='mango:portal:footprint:v1:'+hash(issuer)+':';
+  const ids=JSON.parse(await redis.get(key+'audit'));
+  assert.equal(ids.length,2);
+  const clear={confirm:true,version:reviewed.auditVersion};
+  await assert.rejects(trail.clearAudit(owner,{...clear,version:list.auditVersion}),{status:409});
+  await assert.rejects(trail.clearAudit(other,clear),{status:409});
+  await assert.rejects(second.clearAudit(owner,clear),{status:409});
+  assert.equal(await redis.exists(key+'audit'),1);
+  const result=await trail.clearAudit(owner,clear);
+  assert.deepEqual(result.lastClear,{actor:reviewed.audit[0].actor,count:2,at:result.now});
+  assert.equal(await redis.exists(key+'audit'),0);
+  for (const id of ids) assert.equal(await redis.exists(key+'access:'+id),0);
+  const ttl=await redis.ttl(key+'last-clear');
+  assert.ok(ttl>89*86400 && ttl<=90*86400);
+  assert.deepEqual((await trail.read(user)).events,before.events);
+  assert.equal((await second.review(owner)).audit.length,unrelated.audit.length+1);
+  const next=await trail.review(owner);
+  assert.deepEqual(next.lastClear,result.lastClear);
+  assert.equal(next.audit.length,1);
+  assert.deepEqual(next.alerts,list.alerts);
+});
+
+test('two confirmations of one journal snapshot can clear it only once',options,async t=>{
+  const {trail}=await fixture(t);
+  const snapshot=await trail.review(owner);
+  const clear=()=>trail.clearAudit(owner,{confirm:true,version:snapshot.auditVersion});
+  const results=await Promise.allSettled([clear(),clear()]);
+  assert.deepEqual(results.map(r=>r.reason?.status??200).sort(),[200,409]);
+  const fresh=await trail.review(owner);
+  await assert.rejects(clear(),{status:409});
+  assert.equal((await trail.review(owner)).audit.length,fresh.audit.length+1);
 });
 
 test('consent is per launch even when preference changes share a timestamp',options,async t=>{

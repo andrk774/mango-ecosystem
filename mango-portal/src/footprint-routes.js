@@ -9,10 +9,12 @@ import {createFootprintIdentity} from './footprint-identity.js';
 const personal='/footprint';
 const admin='/admin/footprint';
 const base='/api/footprint';
+const clearAudit=base+'/admin/audit/clear';
 const files=new Map(['footprint.js','footprint.css','footprint-admin.js','footprint-admin.css','footprint-links.js']
   .map(file=>['/'+file, new URL('../public/'+file,import.meta.url)]));
 const endpoints=new Map([
   [base,'GET'],[base+'/notice','GET'],[base+'/export','GET'],[base+'/admin','GET'],[base+'/admin/review','POST'],
+  [clearAudit,'POST'],
   ...['ack','clear','settings','launch','region'].map(action=>[base+'/'+action,'POST'])
 ]);
 function render(admin,csrf,mount,issuer) {
@@ -56,7 +58,7 @@ export function createFootprintRoutes({redis,issuer,send,owners,origin,consoleMo
     };
     const redirect=dest=>{res.writeHead(303,{Location:dest,'Cache-Control':'no-store'});res.end();return true;};
     try {
-      const staff=path===admin||path===base+'/admin'||path===base+'/admin/review';
+      const staff=path===admin||path===base+'/admin'||path.startsWith(base+'/admin/');
       const method=endpoints.get(path)||'GET';
       if (req.method!==method) {res.setHeader('Allow',method);return answer(405,{error:'Метод не поддерживается.'});}
       if (files.has(path)) return answer(200,readFileSync(files.get(path),'utf8'),
@@ -80,6 +82,7 @@ export function createFootprintRoutes({redis,issuer,send,owners,origin,consoleMo
       const body=method==='POST'?await parse(req):null;
       const scope=staff?'staff':path===base+'/export'?'export':method==='POST'?'write':'read';
       if (!(await trail.allowed(session.sub,scope,scope==='export'?5:60))) fail(429,'Повторите через минуту.');
+      if (path===clearAudit) return answer(200,await trail.clearAudit(session,body));
       if (staff) return answer(200,await trail.review(session,body));
       if (path===base+'/notice') return answer(200,await trail.notice(session));
       if (path===base+'/launch') {
