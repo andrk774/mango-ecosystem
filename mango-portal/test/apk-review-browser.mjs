@@ -19,5 +19,8 @@ try {
   assert.match(await page.locator('#admin-app-list').innerText(), /Ссылки запуска · добавлено/);
   assert.equal(await page.locator('#admin-app-list img').count(), 0);
   assert.equal(await page.evaluate(() => window.injected), undefined);
+  await page.locator('.mp-catalog button').click();
+  assert.equal(await page.locator('#app-choice').inputValue(), 'demo');
+  assert.equal(await page.locator('input[name=title]').inputValue(), 'Demo');
   console.log('PASS: owner release card displays inventory/differences as text; injected HTML stays inert');
 } finally { await browser.close(); }
