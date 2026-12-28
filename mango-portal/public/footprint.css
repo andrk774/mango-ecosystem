@@ -320,3 +320,20 @@ dialog .muted {margin-block:16px 22px}
 
 .device-help {margin:18px 0;font-size:.94rem;line-height:1.6}
 .device-help a {color:var(--accent);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+
+.transfer-review {display:grid;gap:18px;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);align-items:start}
+.transfer-review .panel {min-width:0;overflow-wrap:anywhere}
+.transfer-review li {margin:10px 0}
+.transfer-review ul {padding-left:20px}
+.transfer-status,.transfer-link {padding:16px;border-radius:18px;margin:16px 0;background:var(--soft)}
+.transfer-status.attention {background:var(--caution);color:var(--warn)}
+.transfer-link {display:flex;align-items:center;gap:12px;min-height:78px}
+.transfer-link .copy {flex:1;min-width:0}
+.transfer-link:hover {background:var(--tint)}
+.transfer-review p {margin:6px 0 0}
+@media(max-width:860px){.transfer-review{grid-template-columns:minmax(0,1fr)}}
+.transfer-review .primary + h3 {margin-top:16px}
+@media(max-width:460px){
+  .navigation nav {flex-wrap:wrap}
+  .navigation nav a {flex:1 1 28%;min-width:0;min-height:50px}
+}

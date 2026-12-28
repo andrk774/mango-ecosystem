@@ -4,7 +4,7 @@ const csrf = root.dataset.csrf;
 const api = (root.dataset.mount || '')+'/api/footprint';
 const services = {id:'Mango ID', portal:'Портал Mango', socialnet:'SocialNet', messenger:'Mango Messenger', cloudbox:'CloudBox', antifraud:'Mango Anti-Fraud'};
 const kinds = {start:'История включена', login:'Вход в аккаунт', failed:'Неудачный вход', logout:'Выход из аккаунта', launch:'Открытие сервиса', alert:'Сигнал безопасности'};
-const views = {overview:'Обзор', history:'Хронология', devices:'Устройства', settings:'Настройки'};
+const views = {overview:'Обзор', history:'Хронология', devices:'Устройства', transfers:'Перед переводом', settings:'Настройки'};
 const icons = {
   back:'M20 12H4m6-6-6 6 6 6', next:'M4 12h16m-6-6 6 6-6 6',
   sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
@@ -20,6 +20,7 @@ const icons = {
   portal:'M3 4h18v16H3ZM3 9h18M7 6.5h.1m3 0h.1', messenger:'M4 16a9 8 0 1 1 4 3l-5 2zm4-6h8m-8 4h5',
   cloudbox:'M7 19a5 5 0 1 1-.7-10 6 6 0 0 1 11.7 1 4.5 4.5 0 0 1-.5 9Z',
   socialnet:'M11 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0M2 20a5.5 5.5 0 0 1 11 0m2-15a3.5 3.5 0 0 1 0 7m1 3a5.5 5.5 0 0 1 6 5',
+  transfers:'M3 7h17l-4-4m5 14H4l4 4',
   antifraud:'M12 2 4 5v6q0 7 8 11 8-4 8-11V5Zm-4 10 3 3 5-6',
   alert:'M12 9v4m0 3v.5M10.3 4.5a2 2 0 0 1 3.4 0l8.1 13.8A1.8 1.8 0 0 1 20.2 21H3.8a1.8 1.8 0 0 1-1.6-2.7Z',
   trash:'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7',
@@ -101,6 +102,7 @@ async function request(action = '', body, success = '') {
       throw error;
     }
     if (!result?.settings || !Array.isArray(result.events)) throw new Error();
+    signalsUnavailable=false;
     data = result;
     if (action === 'clear' || action === 'settings') { service = ''; onlyWarnings = false; limit = 25; }
     if (action === 'settings' && !result.settings.enabled && location.hash) history.replaceState(null,'',location.pathname);
@@ -108,7 +110,7 @@ async function request(action = '', body, success = '') {
     if (success) notify(success);
   } catch (error) {
     const msg = error.userMessage || 'Не удалось связаться с Mango. Повторите попытку.';
-    if (data) notify(msg, true);
+    if (data) {signalsUnavailable=true;if(currentView()==='transfers')render();notify(msg, true);}
     else pane.replaceChildren(header(), box('shell', box('panel blank', ico('alert'), h('h2',{},'История недоступна'), note(msg), button('Повторить','refresh',()=>request(),'primary'))));
   } finally {
     pane.inert = false;
@@ -420,19 +422,58 @@ function mapPanel(events) {
         (current.region ? note('Регион текущего входа уже добавлен.') :
         button('Разрешить и добавить регион','pin',addRegion,'primary add-region')));
 }
+// Only use the signed-in owner's existing risk signals. No transfer data is
+// received from the wallet, added to analytics or passed in the URL.
+function transferReview() {
+  const flagged=signalsUnavailable?[]:data.events.filter(warning);
+  const top=flagged.reduce((a,b)=>!a||b.risk>a.risk?b:a,null);
+  return box('transfer-review',
+    box('panel',box('line',h('h2',{},ico('antifraud'),'Mango Anti-Fraud')),
+      box('transfer-status'+((top||signalsUnavailable)?' attention':''),
+        h('strong',{},signalsUnavailable?'Не удалось обновить предупреждения':top?'Отложите перевод и проверьте входы':
+          data.truncated?'Доступна часть истории':data.events.length?'Новых предупреждений в истории нет':'Пока нет данных о входах'),
+        note(signalsUnavailable?'Повторите проверку перед переводом.':top?'Событий, требующих внимания — '+flagged.length+'. '+(top.reasons?.[0]||'Не подтверждайте перевод, если не узнаёте вход.'):
+          'Оценка относится к событиям вашего аккаунта. Проверьте получателя самостоятельно.')),
+      top && button('Показать предупреждения','alert',()=>{service='';onlyWarnings=true;location.hash='history'},'primary'),
+      h('h3',{},'Перед отправкой'),
+      h('ul',{},h('li',{},'Сравните имя и сумму с договорённостью.'),
+        h('li',{},'Проверьте, нет ли похожего списания в кошельке.'),
+        h('li',{},'Если просят назвать код, торопят или обещают возврат, свяжитесь с получателем другим способом.')),
+      button('Проверить ещё раз','refresh',()=>request(),'soft')),
+    transferLinks());
+}
+function transferLinks() {
+  return box('panel',h('h2',{},'Сервисы SocialNet'),
+      h('a',{class:'transfer-link',href:'https://social.mangoecosystem.ru/wallet',rel:'noreferrer'},
+        ico('lock'),box('copy',h('strong',{},'Личный кошелёк'),note('Приватный режим, квитанции, видимость подарков и взносов')),ico('next')),
+      h('a',{class:'transfer-link',href:'https://social.mangoecosystem.ru/videos?cinema=1',rel:'noreferrer'},
+        ico('socialnet'),box('copy',h('strong',{},'Российское кино'),note('Подборка фильмов и фильтр по стране')),ico('next')));
+}
+let screened=false, signalsUnavailable=false;
+function privacyToggle(){
+  const b=button(screened?'Показать данные':'Скрыть данные','lock',()=>{screened=!screened;render();if(!screened)request();document.getElementById('fp-screen')?.focus()});
+  b.id='fp-screen';b.setAttribute('aria-pressed',String(screened));return b;
+}
+
 function render() {
   const {enabled, days, interests} = data.settings;
+  if(screened) {
+    pane.replaceChildren(header(),box('shell body',box('panel blank',ico('lock'),
+      h('h2',{},'Личные данные скрыты'),note('Режим действует на этой странице до обновления.'),privacyToggle())));
+    setTheme();return;
+  }
   const view=currentView();
   const events = service ? data.events.filter(e=>e.service===service) : data.events;
   const status=box('summary',h('span',{class:enabled?'on':'off'},enabled?'История включена':'История выключена'),
     enabled&&h('span',{},'За '+days+' дней'), h('span',{},data.linked?'Mango ID подключён':'Без синхронизации с Mango ID'));
-  const heading=box('heading',box('title',h('h1',{},'Цифровой след'),status),enabled&&download());
+  const heading=box('heading',box('title',h('h1',{},'Цифровой след'),status),privacyToggle(),enabled&&download());
   const nav = box('navigation', h('nav',{'aria-label':'Цифровой след'},
     Object.entries(views).map(([id,label])=>h('a',{href:'#'+id,'aria-current':view===id?'page':null},ico(id),label))),
-    view!=='settings'&&filters());
+    view!=='settings'&&view!=='transfers'&&filters());
   let content;
-  if (!enabled) content = settings(true);
+  if (!enabled) content = view==='transfers' ? box('transfer-review',settings(true),transferLinks()) : settings(true);
   else if (view==='settings') content = settings();
+  else if (view==='transfers') content = transferReview();
   else if (view==='history') content = timeline(events);
   else if (view==='devices') content = box('device-grid',devicePanel(events),mapPanel(events));
   else content = box('dashboard',chart(events),securityPanel(events),timeline(events,true),
@@ -443,7 +484,7 @@ function render() {
   setTheme();
 }
 window.addEventListener('hashchange',()=>{
-  if (data) {limit=25;render();window.scrollTo(0,0);}
+  if (data) {limit=25;render();window.scrollTo(0,0);if(currentView()==='transfers'&&!screened)request();}
 });
 // Do not restore a previous session's personal information with Back/Forward.
 window.addEventListener('pagehide',e=>{
