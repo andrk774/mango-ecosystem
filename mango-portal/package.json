@@ -10,6 +10,7 @@
     "start": "node src/server.js",
     "test": "node --test test/*.test.js",
     "check": "node --check src/server.js",
+    "apk:compare": "node tools/compare-apk.mjs",
     "test:design": "node test/design-check.mjs",
     "test:lab": "node test/lab-browser.mjs"
   },

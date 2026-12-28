@@ -5,7 +5,7 @@ export function readManifest(b){
  const need=(at,size,end=b.length)=>{if(at<0||size<0||at+size>end)fail()};
  const u16=at=>{need(at,2);return b.readUInt16LE(at)},u32=at=>{need(at,4);return b.readUInt32LE(at)};
  if(b.length>4*1024*1024||u16(0)!==3||u16(2)!==8||u32(4)!==b.length)fail();
- let strings=null,depth=0;const result={minSdk:1,debuggable:false};
+ let strings=null,depth=0,filter=null;const elements=[],permissions=new Set(),links=new Map();const result={minSdk:1,debuggable:false};
  for(let p=8;p<b.length;){
   need(p,8);const type=u16(p),header=u16(p+2),size=u32(p+4),end=p+size;
   if(header<8||size<header||end>b.length)fail();
@@ -38,12 +38,50 @@ export function readManifest(b){
     if(name!=='manifest'||result.packageName)fail();result.packageName=attrs.get('package');result.versionCode=android('versionCode');
     if(android('versionCodeMajor'))fail();result.versionName=android('versionName');
     if(attrs.has('split'))fail();
-   }else if(depth===1&&name==='uses-sdk'){const sdk=android('minSdkVersion');if(!Number.isInteger(sdk))fail();result.minSdk=sdk}
+   }else if(depth===1&&name==='uses-sdk'){
+    const sdk=android('minSdkVersion'),target=android('targetSdkVersion');
+    if(!Number.isInteger(sdk)||sdk<1||(target!==undefined&&(!Number.isInteger(target)||target<1)))fail();
+    result.minSdk=sdk;if(target!==undefined)result.targetSdk=target;
+   }
+   else if(depth===1&&['uses-permission','uses-permission-sdk-23','uses-permission-sdk-m'].includes(name)){
+    const permission=android('name');if(typeof permission==='string')permissions.add(permission);
+   }
    else if(depth===1&&name==='application'){const debug=android('debuggable');if(debug!==undefined&&debug!==0&&debug!==0xffffffff&&debug!==1)fail();result.debuggable=!!debug}
+   if(depth===3&&name==='intent-filter'&&['activity','activity-alias'].includes(elements[depth-1]))filter={depth,view:false,browsable:false,data:[]};
+   if(filter&&depth===filter.depth+1){
+    if(name==='action'&&android('name')==='android.intent.action.VIEW')filter.view=true;
+    if(name==='category'&&android('name')==='android.intent.category.BROWSABLE')filter.browsable=true;
+    if(name==='data'){
+     const data={};for(const key of ['scheme','host','port','path','pathPrefix','pathPattern','pathAdvancedPattern','mimeType']){const value=android(key);if(typeof value==='string')data[key]=value;}
+     if(Object.keys(data).length)filter.data.push(data);
+    }
+   }
+   elements.push(name);
    depth++;
-  }else if(type===0x103){if(--depth<0)fail()}
+  }else if(type===0x103){
+   if(--depth<0)fail();elements.pop();
+   if(filter&&depth===filter.depth){
+    if(filter.view&&filter.browsable)for(const data of filter.data)links.set(JSON.stringify(data),data);
+    filter=null;
+   }
+  }
   p=end;
  }
  if(depth!==0||typeof result.packageName!=='string'||!/^\w+(\.\w+)+$/.test(result.packageName)||!Number.isInteger(result.versionCode)||result.versionCode<1)fail();
- return {...result,channel:result.debuggable?'debug':'release'};
+ return {...result,targetSdk:result.targetSdk??result.minSdk,permissions:[...permissions].sort(),deepLinks:[...links.values()].sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))),channel:result.debuggable?'debug':'release'};
+}
+
+// A missing inventory in an older catalogue is unknown, not an empty set.
+export function compareManifests(before, after){
+ const key=value=>typeof value==='string'?value:JSON.stringify(Object.fromEntries(Object.entries(value).sort(([a],[b])=>a.localeCompare(b))));
+ const difference=(old,next)=>{
+  if(!Array.isArray(old)||!Array.isArray(next))return null;
+  const a=new Map(old.map(v=>[key(v),v])),b=new Map(next.map(v=>[key(v),v]));
+  return {added:[...b].filter(([k])=>!a.has(k)).map(([,v])=>v),removed:[...a].filter(([k])=>!b.has(k)).map(([,v])=>v)};
+ };
+ const fields={};
+ for(const name of ['packageName','versionCode','versionName','minSdk','targetSdk','debuggable','channel']){
+  if(before&&before[name]!==undefined&&after[name]!==undefined&&before[name]!==after[name])fields[name]={before:before[name],after:after[name]};
+ }
+ return {baselineAvailable:!!before,fields,permissions:difference(before?.permissions,after.permissions),deepLinks:difference(before?.deepLinks,after.deepLinks)};
 }
