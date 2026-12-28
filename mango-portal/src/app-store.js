@@ -156,12 +156,16 @@ export function createStore({directory,owners,origin,updateOrigin='https://socia
       // APK archives need the daemon's 180-second scan budget plus transfer/queue time.
       await f.sync();await f.close();await scan(tmp,{timeout:240000});const android=await inspectApk(tmp,{details:true});
       const sha256=h.digest('hex'),previous=data.apps.find(a=>a.id===m.id);
+      const publishedBaseline=previous?.publishedBaseline||(previous?.published&&previous.android?{android:previous.android,sha256:previous.sha256}:null);
       if(previous?.android){
        if(previous.android.packageName!==android.packageName||previous.android.channel!==android.channel)throw error(400,'Для другого приложения или канала создайте отдельную карточку.');
        if(m.published&&(android.versionCode<previous.android.versionCode||(android.versionCode===previous.android.versionCode&&sha256!==previous.sha256)))throw error(409,'Увеличьте versionCode: эта версия уже сохранена или новее загружаемой.');
       }
+      if(m.published&&publishedBaseline&&(android.versionCode<publishedBaseline.android.versionCode||(android.versionCode===publishedBaseline.android.versionCode&&sha256!==publishedBaseline.sha256)))throw error(409,'Увеличьте versionCode: эта версия уже опубликована или новее загружаемой.');
       if(managed&&(android.packageName!==managed.android.packageName||android.channel!==managed.android.channel))throw error(409,'Карточка принадлежит каналу SocialNet.');
       const app={...m,android,manifestChanges:compareManifests(previous?.android||managed?.android,android),version:android.versionName||m.version,size,sha256,updatedAt:new Date().toISOString()};
+      if(m.published)app.publishedBaseline={android,sha256};
+      else if(publishedBaseline)app.publishedBaseline=publishedBaseline;
       if(!app.version)throw error(400,'Укажите версию: в APK она задана ссылкой на ресурс.');
       if(android.packageName==='com.socialnet.mobile'){
        if(!android.versionName)throw error(400,'Для обновлений SocialNet нужен APK с versionName.');

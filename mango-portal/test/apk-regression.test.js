@@ -73,6 +73,12 @@ test('all catalogue apps retain manifest differences and reject incompatible rep
     assert.equal((await upload({ versionCode: 1 })).status, 409);
     const saved = JSON.parse(await readFile(join(directory, 'catalog.json'), 'utf8'));
     assert.equal(saved.apps[0].android.versionCode, 2);
+    metadata.published = false;
+    assert.equal((await upload({ versionCode: 1 })).status, 201, 'an older draft can be inspected');
+    metadata.published = true;
+    assert.equal((await upload({ versionCode: 1 })).status, 409, 'a draft must not reset the published version baseline');
+    assert.equal((await upload({ versionCode: 2 })).status, 409, 'different bytes cannot reuse the published version after a draft');
+    assert.equal((await upload({ versionCode: 2, permissions: ['android.permission.CAMERA'] })).status, 201, 'the identical published artifact remains valid');
   } finally {
     await new Promise(resolve => server.close(resolve));
     await rm(directory, { recursive: true, force: true });
