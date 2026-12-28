@@ -1,3 +1,4 @@
+import {createFootprintRoutes} from './footprint-routes.js';
 import {loginPath} from './login-path.js';
 import {createTeam} from './team.js';
 import http from 'node:http';
@@ -74,6 +75,9 @@ const configuration=createConfiguration({redis,owners:opsOwners,origin,agentToke
 const ops=createOps({redis,consoleMode,owners:opsOwners,origin,readStatus:()=>JSON.parse(readFileSync('/run/mango-ops/status.json','utf8'))});
 const antivirusAdmin=createAntivirusAdmin({owners:opsOwners,origin});
 const team=createTeam(origin);
+const footprint=createFootprintRoutes({
+  redis,issuer,send:fetch,owners:opsOwners,origin,consoleMode,mount,consoleDestination
+});
 const server = http.createServer(async (req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; form-action 'self' " + new URL(issuer).origin + "; base-uri 'none'; frame-ancestors 'none'");
@@ -123,6 +127,7 @@ const server = http.createServer(async (req,res)=>{
       // Atomic logout cutoff check + insertion closes callback/backchannel race.
       const result=await redis.eval(`local a=tonumber(redis.call('GET',KEYS[1]) or '0'); local b=tonumber(redis.call('GET',KEYS[2]) or '0'); if math.max(a,b)>=tonumber(ARGV[1]) then return 0 end; redis.call('SET',KEYS[3],ARGV[2],'EX',28800); redis.call('SADD',KEYS[4],KEYS[3]); redis.call('EXPIRE',KEYS[4],28800); if ARGV[3]=='1' then redis.call('SADD',KEYS[5],KEYS[3]); redis.call('EXPIRE',KEYS[5],28800) end; return 1`,{keys:[indexKey('cut-sub',s.sub),indexKey('cut-sid',s.sid||''),sessionKey(id),indexKey('sub',s.sub),indexKey('sid',s.sid||'')],arguments:[String(s.issued),JSON.stringify(s),s.sid?'1':'0']});
       if(result!==1)throw new Error('Session logged out');
+      await footprint.observe(s,'login',req.headers['user-agent']);
       if(jar[sessionCookie]){const previous=await redis.get(sessionKey(jar[sessionCookie]));if(previous)await revoke(JSON.parse(previous));}
       res.setHeader('Set-Cookie',[cookie(sessionCookie,id,28800),cookie(bindingCookie,'',0)]);
       return redirect(res,origin+loginPath(tx.next));
@@ -139,6 +144,7 @@ const server = http.createServer(async (req,res)=>{
     const raw=jar[sessionCookie]?await redis.get(sessionKey(jar[sessionCookie])):null;
     const storedSession=raw?JSON.parse(raw):null;
     const session=requestSession(storedSession,jar[sessionCookie],opsOwners);
+    if(await footprint.route(req,res,url,session && {...session,id:storedSession.id}))return;
     if(session){
       session.labMember=!session.isOps&&url.pathname==='/'&&hasLabRole(await readPolicy(redis),session.sub);
       session.labReady=(session.isOps||session.labMember)&&(await labConfiguration(redis,labAgentToken)).ready;
@@ -158,10 +164,13 @@ const server = http.createServer(async (req,res)=>{
     if(url.pathname==='/logout'&&req.method==='POST') {
       const form=await body(req);
       if(!session||req.headers.origin!==origin||!equal(form.get('csrf'),session.csrf))return send(res,403,'Запрос отклонён');
-      await revoke(storedSession);res.setHeader('Set-Cookie',cookie(sessionCookie,'',0));
+      await revoke(storedSession);
+      await footprint.observe(storedSession,'logout',req.headers['user-agent']);
+      res.setHeader('Set-Cookie',cookie(sessionCookie,'',0));
       try {return redirect(res,oidc.buildEndSessionUrl(await provider(),{id_token_hint:storedSession.idToken,post_logout_redirect_uri:origin+mount+'/'}));}catch{return redirect(res,origin+mount+'/');}
     }
     if(['/', '/about'].includes(url.pathname)&&req.method==='GET'){
+      if (session && url.pathname==='/') session.footprint=await footprint.notice(storedSession);
       const html=page(session,session?.csrf,{origin,issuer,path:url.pathname,catalog:await store.catalog(),lang:url.searchParams.get('lang')==='en'?'en':'ru'});
       if(!session&&!consoleMode)return publicResponse(req,res,html,'text/html; charset=utf-8');
       return send(res,200,html);

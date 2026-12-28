@@ -1,0 +1,458 @@
+// Only this account's server response is displayed. The theme is the only local preference.
+const root = document.getElementById('footprint');
+const csrf = root.dataset.csrf;
+const api = (root.dataset.mount || '')+'/api/footprint';
+const services = {id:'Mango ID', portal:'Портал Mango', socialnet:'SocialNet', messenger:'Mango Messenger', cloudbox:'CloudBox', antifraud:'Mango Anti-Fraud'};
+const kinds = {start:'История включена', login:'Вход в аккаунт', failed:'Неудачный вход', logout:'Выход из аккаунта', launch:'Открытие сервиса', alert:'Сигнал безопасности'};
+const views = {overview:'Обзор', history:'Хронология', devices:'Устройства', settings:'Настройки'};
+const icons = {
+  back:'M20 12H4m6-6-6 6 6 6', next:'M4 12h16m-6-6 6 6-6 6',
+  sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
+  moon:'M20.7 14A9 9 0 0 1 10 3.3a8.3 8.3 0 0 0 10.7 10.7Z',
+  refresh:'M20 4v6h-6M4 20v-6h6M4 10a8 8 0 0 1 15-2l1 2M4 14l1 2a8 8 0 0 0 15-2',
+  download:'M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
+  overview:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  history:'M3 5v5h5M3 10a9 9 0 1 1 1 7m8-10v5l3 2',
+  devices:'M13 17H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2M6 21h6m-2 0v-4M15 10h7v11h-7z',
+  settings:'M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+  check:'m4 12 5 5L20 6', lock:'M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2M8 10V7a4 4 0 1 1 8 0v3m-4 5v2',
+  id:'M3 5h18v14H3zM8.5 12a2 2 0 1 1 0-4 2 2 0 0 1 0 4M5.5 16a3 3 0 0 1 6 0m3-6H18m-3.5 4H17',
+  portal:'M3 4h18v16H3ZM3 9h18M7 6.5h.1m3 0h.1', messenger:'M4 16a9 8 0 1 1 4 3l-5 2zm4-6h8m-8 4h5',
+  cloudbox:'M7 19a5 5 0 1 1-.7-10 6 6 0 0 1 11.7 1 4.5 4.5 0 0 1-.5 9Z',
+  socialnet:'M11 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0M2 20a5.5 5.5 0 0 1 11 0m2-15a3.5 3.5 0 0 1 0 7m1 3a5.5 5.5 0 0 1 6 5',
+  antifraud:'M12 2 4 5v6q0 7 8 11 8-4 8-11V5Zm-4 10 3 3 5-6',
+  alert:'M12 9v4m0 3v.5M10.3 4.5a2 2 0 0 1 3.4 0l8.1 13.8A1.8 1.8 0 0 1 20.2 21H3.8a1.8 1.8 0 0 1-1.6-2.7Z',
+  trash:'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7',
+  pin:'M20 10q0 5-8 12-8-7-8-12a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+  chart:'M4 20v-6m5 6V4m6 16V9m5 11V6', close:'M5 5l14 14M19 5 5 19', bell:'M5 11a7 7 0 1 1 14 0v3l2 3H3l2-3Zm5 9a2.5 2.5 0 0 0 4 0'
+};
+function element(tag, attrs, children, svg = false) {
+  const node = svg ? document.createElementNS('http://www.w3.org/2000/svg', tag) : document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (typeof value === 'function') node.addEventListener(key, value);
+    else if (value !== false && value != null) node.setAttribute(key, String(value));
+  }
+  for (const child of children.flat(Infinity)) if (child != null && child !== false) node.append(child instanceof Node ? child : String(child));
+  return node;
+}
+const h = (tag, attrs, ...children) => element(tag, attrs, children);
+const s = (tag, attrs, ...children) => element(tag, attrs, children, true);
+const box = (cls, ...children) => h('div', {class:cls}, ...children);
+const note = text => h('p', {class:'muted'}, text);
+const ico = name => s('svg', {viewBox:'0 0 24 24', class:'ico', 'aria-hidden':'true'}, s('path', {d:icons[name]}));
+const button = (label, icon, click, cls = 'soft') => h('button', {type:'button', class:cls, click}, icon && ico(icon), label);
+const count = n => Number(n).toLocaleString('ru-RU');
+const dateText = (at, options = {day:'numeric',month:'long'}) => new Date(at).toLocaleDateString('ru-RU', options);
+const timeText = at => new Date(at).toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'});
+const plural = (n, forms) => forms[{one:0,few:1,many:2}[new Intl.PluralRules('ru').select(n)] ?? 2];
+const warning = event => event.risk >= 40 && !event.ack;
+const currentView = () => Object.hasOwn(views, location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
+function navLink(view, label, cls = '') {
+  return h('a', {href:'#'+view, class:cls, click:()=>{if (view==='history') onlyWarnings=false;}}, label, ico('next'));
+}
+const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+let manualTheme;
+try { manualTheme = localStorage.getItem('mango.footprint.theme'); } catch {}
+function setTheme() {
+  const dark = manualTheme ? manualTheme === 'dark' : systemTheme.matches;
+  document.documentElement.dataset.mangoTheme = dark ? 'dark' : 'light';
+  const button = document.getElementById('theme');
+  if (button) {
+    button.setAttribute('aria-label', dark ? 'Светлая тема' : 'Тёмная тема');
+    button.title = button.getAttribute('aria-label');
+    button.replaceChildren(ico(dark ? 'sun' : 'moon'));
+  }
+}
+setTheme();
+systemTheme.addEventListener('change', setTheme);
+let data, busy = false, service = '', limit = 25, byHour = false, onlyWarnings = false;
+const flash = h('div', {role:'status', class:'flash', hidden:true});
+const pane = box('fp-page');
+root.replaceChildren(pane, flash);
+let flashTimer;
+function notify(message, error = false) {
+  clearTimeout(flashTimer);
+  flash.textContent = message;
+  flash.classList.toggle('error', error);
+  flash.hidden = false;
+  flashTimer = setTimeout(() => {flash.hidden = true;}, error ? 7500 : 3500);
+}
+async function request(action = '', body, success = '') {
+  if (busy) return;
+  busy = true;
+  pane.inert = true;
+  root.setAttribute('aria-busy','true');
+  try {
+    const response = await fetch(api+(action ? '/'+action : ''), {
+      cache:'no-store', credentials:'same-origin', mode:'same-origin', redirect:'error',
+      ...(action && {method:'POST', headers:{'Content-Type':'application/json', 'X-CSRF-Token':csrf}, body:JSON.stringify(body)})
+    });
+    const result = await response.json().catch(() => null);
+    if (response.status===401 || response.status===403) {
+      data=null;
+      pane.replaceChildren(header(),box('shell',box('panel blank',ico('lock'),
+        h('h2',{},'Проверьте сеанс Mango ID'),note('Обновите страницу, чтобы продолжить.'),
+        button('Обновить страницу','refresh',()=>location.reload(),'primary'))));
+      return;
+    }
+    if (result?.error || !response.ok) {
+      const error = new Error();
+      error.userMessage = result?.error || 'Не удалось выполнить запрос. Проверьте вход в аккаунт и повторите попытку.';
+      throw error;
+    }
+    if (!result?.settings || !Array.isArray(result.events)) throw new Error();
+    data = result;
+    if (action === 'clear' || action === 'settings') { service = ''; onlyWarnings = false; limit = 25; }
+    if (action === 'settings' && !result.settings.enabled && location.hash) history.replaceState(null,'',location.pathname);
+    render();
+    if (success) notify(success);
+  } catch (error) {
+    const msg = error.userMessage || 'Не удалось связаться с Mango. Повторите попытку.';
+    if (data) notify(msg, true);
+    else pane.replaceChildren(header(), box('shell', box('panel blank', ico('alert'), h('h2',{},'История недоступна'), note(msg), button('Повторить','refresh',()=>request(),'primary'))));
+  } finally {
+    pane.inert = false;
+    root.removeAttribute('aria-busy');
+    busy = false;
+    setTheme();
+  }
+}
+function header() {
+  const theme = button('',null,()=>{
+    manualTheme = document.documentElement.dataset.mangoTheme === 'dark' ? 'light' : 'dark';
+    try { localStorage.setItem('mango.footprint.theme', manualTheme); } catch {}
+    setTheme();
+  },'icon-btn');
+  theme.id = 'theme';
+  const refresh = button('', 'refresh', ()=>request('', null, 'Данные обновлены'), 'icon-btn');
+  refresh.title = 'Обновить данные';
+  refresh.setAttribute('aria-label',refresh.title);
+  return h('header', {}, box('shell head-inner',
+    h('a',{href:'/',class:'brand'},h('img',{src:'/favicon.svg',width:34,height:34,alt:''}), 'Mango'),
+    h('a',{href:'/',class:'back'},ico('back'),'К сервисам'),
+    box('tools',theme,refresh)
+  ));
+}
+
+// Decorative illustration. No coordinates, dates or statistics are encoded here.
+function seal() {
+  const rings = Array.from({length:17}, (_,i)=>s('ellipse', {
+    cx:180, cy:132, rx:72+i*5.6, ry:68+i*1.1, transform:'rotate('+(-42+i*5)+' 180 132)',
+    fill:'none', stroke:'#bff7c8', 'stroke-width':1, opacity:.25+i*.018
+  }));
+  return s('svg',{viewBox:'0 0 360 264', class:'seal', 'aria-hidden':'true'},
+    rings,
+    s('path',{d:'M55 126Q110 42 227 82T306 141Q275 207 140 183T55 126',stroke:'#ffc659',fill:'none','stroke-width':1.5}),
+    [[64,112,6],[289,162,5],[265,69,3],[108,203,4]].map(([cx,cy,r])=>s('circle',{cx,cy,r,fill:'#ffd56b'})),
+    s('circle',{cx:180,cy:132,r:66,fill:'#143d34', stroke:'#7da994'}),
+    s('path',{d:'M180 84Q197 98 219 99V129Q218 161 180 181Q142 161 141 129V99Q164 98 180 84Z',fill:'#fec654'}),
+    s('path',{d:'M171 124V118a9 9 0 1 1 18 0v6M166 124h28v22h-28Z',stroke:'#143d34',fill:'none','stroke-width':4,'stroke-linejoin':'round'}),
+    s('path',{d:'M180 133v4',stroke:'#143d34','stroke-width':4,'stroke-linecap':'round'}));
+}
+function setting(name, label, help, checked) {
+  return h('label',{class:'switch'},box('copy',h('strong',{},label),note(help)),
+    h('input',{type:'checkbox',role:'switch',name,checked}));
+}
+function settings(initial = false) {
+  const {enabled, interests, location, days} = data.settings;
+  const duration = h('select',{name:'days',id:'retention'},[7,30,90].map(n=>h('option',{value:n,selected:days===n},n+' дней')));
+  const form = h('form',{class:'panel preferences',submit:event=>{
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const active = initial || fields.has('enabled');
+    const next = {
+      enabled:active, days:Number(fields.get('days')),
+      location:active && fields.has('location'), interests:active && fields.has('interests')
+    };
+    const save = () => request('settings',next,initial ? 'История включена' : 'Настройки сохранены');
+    const lost = [];
+    if (location && !next.location) lost.push('все точки карты');
+    if (interests && !next.interests && data.topics?.length) lost.push('результаты анализа интересов');
+    if (days > next.days) lost.push('события старше '+next.days+' дней');
+    if (enabled && !active) confirmation('Выключить историю?', 'Вся личная история будет удалена. Отдельные журналы безопасности сохранятся. Отменить удаление нельзя.', 'Выключить и удалить',save);
+    else if (lost.length) confirmation('Изменить настройки?', 'Будут удалены '+lost.join(' и ')+'. Отменить удаление нельзя.', 'Сохранить изменения',save);
+    else save();
+  }},
+  h('h2',{},initial ? 'Что сохранять' : 'Хранение данных'),
+  !initial && setting('enabled','История действий','Входы, выходы и переходы между сервисами. При выключении вся история удаляется.',enabled),
+  h('label',{class:'switch',for:'retention'},h('strong',{},'Срок хранения'),duration),
+  setting('interests','Анализ интересов','Категории по числу переходов в сервисы после включения анализа.',interests),
+  setting('location','Приблизительный регион','Добавление на карту вручную для каждого входа. Отключение удалит все точки.',location),
+  h('button',{class:'primary save',type:'submit'},initial ? 'Включить историю' : 'Сохранить настройки',ico(initial ? 'next':'check')));
+  const switcher = form.elements.enabled;
+  if (switcher) {
+    const sync = () => {
+      form.elements.location.disabled = !switcher.checked;
+      form.elements.interests.disabled = !switcher.checked;
+    };
+    switcher.addEventListener('change',sync);
+    sync();
+  }
+  return box('settings-grid'+(initial?' welcome':''),
+    initial ? box('intro',seal(),box('intro-text',h('h2',{},'История под вашим контролем'),
+      h('p',{},'Смотрите, когда вы входили в аккаунт и какие сервисы открывали. Здесь же появятся предупреждения о необычных входах.'),
+      h('p',{},'История начнётся после включения. Администраторы видят только предупреждения под псевдонимом.'))):form,
+    initial ? form : box('side',
+      box('panel',h('h2',{},'Копия ваших данных'),note('Скачайте историю и настройки в формате JSON. Файл может содержать личную информацию.'),
+        download()),
+      box('panel',h('h2',{},'Очистить историю'),note('Настройки и отдельные журналы безопасности сохранятся. Восстановить удалённую историю нельзя.'),
+        button('Очистить историю','trash',confirmClear,'danger'))));
+}
+const download = () => h('a',{class:'soft export',href:api+'/export',download:'mango-footprint.json'},ico('download'),'Скачать JSON');
+function confirmClear() {
+  confirmation('Очистить всю историю?', 'Удалятся события всех сервисов, в том числе скрытые фильтром. Настройки и отдельные журналы безопасности сохранятся. Отменить действие нельзя.', 'Удалить историю', ()=>request('clear',{confirm:true},'История очищена'));
+}
+function confirmation(title, message, action, onConfirm) {
+  const dialog = h('dialog',{'aria-labelledby':'clear-title'},
+    h('h2',{id:'clear-title'},title), note(message),
+    box('actions',button('Отмена',null,()=>dialog.close()),button(action,'trash',()=>{
+      dialog.close();onConfirm();
+    },'danger solid')));
+  root.append(dialog);
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  dialog.showModal();
+}
+function empty(title, desc, icon='history') {
+  return box('blank',ico(icon),h('h3',{},title),note(desc));
+}
+function section(title, ...children) {
+  return h('section',{class:'panel'},h('h2',{},title), ...children);
+}
+function filters() {
+  return h('select',{'aria-label':'Фильтр по сервису',change:e=>{service=e.target.value;limit=25;render();}},
+    h('option',{value:''},'Все сервисы'),
+    Object.entries(services).map(([id,name])=>h('option',{value:id,selected:id===service},name)));
+}
+function timeline(events, overview = false) {
+  const shown = onlyWarnings && !overview ? events.filter(warning) : events;
+  const rows = [];
+  let last;
+  for (const e of shown.slice(0,overview ? 4 : limit)) {
+    const day = dateText(e.at, {day:'numeric',month:'long', year:'numeric'});
+    if (day!==last) rows.push(h('h3',{class:'day'},day));
+    last = day;
+    const title = kinds[e.kind] || 'Событие';
+    const alert = e.risk>=40;
+    rows.push(h('article',{class:'record'},
+      h('time',{dateTime:new Date(e.at).toISOString()},timeText(e.at)),
+      box('badge '+(alert?'warn':''),ico(alert?'alert':Object.hasOwn(services,e.service)?e.service:'portal')),
+      box('record-copy',
+        box('record-heading',h('strong',{},title), e.current && h('span',{class:'chip'},'Текущий вход')),
+        note([services[e.service],e.device].filter(Boolean).join(' · ')),
+        alert && box('reason', h('strong',{},'Риск '+e.risk+' из 100'), (e.reasons||[]).map(reason=>h('p',{},reason)))),
+      alert && (e.ack ? h('span',{class:'read'},ico('check'),'Прочитано') :
+        button('Прочитано','check',()=>request('ack',{id:e.id},'Отмечено как прочитанное'),'small-btn'))
+    ));
+  }
+  const checkbox = h('input',{type:'checkbox',checked:onlyWarnings,change:e=>{onlyWarnings=e.target.checked;limit=25;render();}});
+  return h('section',{class:'panel timeline'},
+    box('line',h('h2',{},overview?'Последние события':'Хронология'),overview ?
+      navLink('history','Все события','text-link') : h('label',{class:'only-warnings'},checkbox,'Только новые предупреждения')),
+    !overview && root.dataset.devices && shown.some(e=>e.risk>=40) &&
+      h('p',{class:'device-help'},'Не узнаёте вход? ',
+        h('a',{href:root.dataset.devices,referrerpolicy:'no-referrer'},'Проверьте сеансы в Mango ID ↗')),
+    rows.length ? rows : empty(onlyWarnings&&!overview?'Нет новых предупреждений':'Пока нет событий',
+      service ? 'Выберите другой сервис или снимите фильтр.' : 'Здесь появятся входы и переходы между сервисами.'),
+    !overview && shown.length > limit && button('Показать ещё',null,()=>{limit+=25;render();},'soft more'));
+}
+function securityPanel(events) {
+  const alerts = events.filter(warning);
+  const top = alerts.reduce((acc,e)=>!acc||e.risk>acc.risk ? e : acc,null);
+  return h('section',{class:'safety'+(top?' attention':'')},
+    box('line',h('h2',{},ico('antifraud'),'Безопасность')),
+    seal(),
+    box('safety-summary',h('strong',{},top ? alerts.length+' '+plural(alerts.length,['предупреждение','предупреждения','предупреждений']) :
+        events.length ? 'Нет новых предупреждений' : 'Ожидаем события'),
+      h('p',{},top ? 'Наибольший риск — '+top.risk+' из 100. '+(top.reasons?.[0]||'Проверьте, узнаёте ли вы этот вход.') :
+        'Здесь появятся события с оценкой риска от 40 из 100.')),
+    button(top?'Проверить события':'Открыть хронологию',null,()=>{onlyWarnings=Boolean(top);location.hash='history';},'inverted'));
+}
+function topics() {
+  const topics = data.topics || [];
+  const list = topics.filter(t=>t.count>0);
+  const total = list.reduce((sum,t)=>sum+t.count,0);
+  return section('Ваши интересы',
+    note('Категории по числу переходов во всех сервисах.'),
+    list.length ? list.map(t=>box('topic',box('line',h('strong',{},t.label),h('span',{},count(t.count))),h('progress',{value:t.count,max:total,'aria-label':t.label}))) :
+      empty('Пока нет переходов','Откройте сервис через портал Mango.','chart'));
+}
+
+function chart(events) {
+  const bins = [];
+  const clock = new Date(data.now);
+  const midnight = new Date(clock.getFullYear(),clock.getMonth(),clock.getDate());
+  // A rolling retention interval can include a partial local day at both ends.
+  const firstDay = new Date(midnight);
+  firstDay.setDate(firstDay.getDate()-data.settings.days+1);
+  const n = byHour ? 24 : data.settings.days + Number(events.some(e=>e.at<firstDay.getTime()));
+  for (let i=0;i<n;i++) {
+    const day = new Date(midnight);
+    day.setDate(day.getDate()-(n-i-1));
+    bins.push({key:byHour?i:day.toDateString(),label:byHour?String(i).padStart(2,'0')+':00':dateText(day,{day:'numeric',month:'short'}),value:0});
+  }
+  const index = new Map(bins.map(item=>[item.key,item]));
+  for (const e of events) {
+    const d = new Date(e.at);
+    const bin = index.get(byHour?d.getHours():d.toDateString());
+    if (bin) bin.value++;
+  }
+  const max = Math.max(1,...bins.map(b=>b.value));
+  const status = h('p',{class:'hint','aria-live':'polite'});
+  const graph = box('graph');
+  const graphNote = () => {
+    status.textContent = (byHour?'За весь период по часам':'По местному времени')+' · Максимум '+max+' '+plural(max,['событие','события','событий']);
+  };
+  graphNote();
+  const bars = box('bars');
+  const choose = i => {
+    const item = bins[i];
+    status.textContent = item.label+' · '+count(item.value)+' '+plural(item.value,['событие','события','событий']);
+    for (const el of bars.children) el.classList.remove('active');
+    bars.children[i].classList.add('active');
+  };
+  bins.forEach(({label,value},i)=>{
+    const height = 98*value/max;
+    const bar = h('button',{type:'button',class:'bar','aria-label':label+', событий '+value,
+      tabindex:i===0?'0':'-1',click:()=>choose(i),pointerenter:()=>choose(i),focus:()=>choose(i),
+      keydown:e=>{
+        if (!['ArrowRight','ArrowLeft'].includes(e.key)) return;
+        e.preventDefault();
+        const next = (i+(e.key==='ArrowRight'?1:-1)+n)%n;
+        bars.children[next].focus();
+      }},
+      s('svg',{viewBox:'0 0 10 100',preserveAspectRatio:'none','aria-hidden':'true'},
+        s('rect',{x:0,y:100-height,width:10,height,rx:.85,ry:3})));
+    bars.append(bar);
+  });
+  bars.addEventListener('pointerleave',()=>{graphNote();for(const el of bars.children)el.classList.remove('active');});
+  const ticks = n<=8 ? [0,2,4,n-1] : [0,Math.round(n/4),Math.round(n/2),Math.round(n*.75),n-1];
+  graph.append(bars,box('ticks',ticks.map(i=>h('span',{},bins[i].label))),status);
+  const mode = (label, hour) => h('button',{type:'button','aria-pressed':String(hour===byHour),click:()=>{
+    byHour=hour;
+    render();
+    pane.querySelector('.segment [aria-pressed=true]')?.focus({preventScroll:true});
+  }},label);
+  const metrics = [
+    ['События',events.length],['Входы',events.filter(e=>e.kind==='login').length],
+    ['Переходы',events.filter(e=>e.kind==='launch').length]
+  ];
+  return h('section',{class:'panel chart'},
+    box('line',h('h2',{},'Активность'),box('segment',mode('Дни',false),mode('Часы',true))),
+    box('numbers',metrics.map(([label,v])=>box('metric',h('span',{},label),h('strong',{},count(v))))),
+    events.length ? graph : empty('Пока нет активности',service?'Измените фильтр по сервису.':'График появится, когда будут события.','chart'));
+}
+
+// Approximate land outlines in longitude/latitude. No map tiles or external geocoding.
+function earth(regions) {
+  const land = [
+    '-168,65 -157,71 -137,69 -121,73 -107,70 -95,74 -77,72 -61,61 -57,51 -78,44 -81,25 -85,29 -97,26 -91,18 -78,9 -81,7 -104,18 -114,30 -124,39 -127,52 -142,60 -160,55 -154,62',
+    '-81,9 -72,12 -59,7 -49,1 -35,-6 -42,-23 -55,-36 -68,-55 -74,-51 -73,-34 -77,-13 -81,-5',
+    '-73,78 -57,83 -22,81 -19,68 -45,60 -54,67',
+    '-17,15 -9,30 1,36 11,37 24,32 34,31 43,10 51,11 42,0 39,-15 32,-28 22,-35 17,-34 12,-20 8,-5 9,4 -5,5 -15,11',
+    '-10,36 -9,43 3,49 9,55 5,59 20,70 31,70 39,65 58,70 74,72 94,77 109,73 133,72 144,69 165,70 179,65 164,60 158,51 152,61 138,55 132,42 121,38 122,28 110,20 109,11 102,5 99,14 91,22 83,17 77,7 71,23 57,26 50,30 55,18 43,13 35,30 26,37 20,41 15,44 17,38 10,45 4,43 -2,36',
+    '113,-22 121,-18 131,-12 137,-15 143,-10 153,-26 149,-37 139,-36 132,-32 116,-35',
+    '105,-5 113,-6 123,-8 117,-10 102,-8','110,7 118,6 115,-4 109,-3','131,-3 142,-3 153,-9 140,-9',
+    '141,45 145,43 139,34 130,32 136,36','48,-13 50,-17 45,-25 43,-23','-7,57 -4,58 1,51 -5,50',
+    '173,-35 178,-38 168,-46 166,-45','-25,66 -15,66 -14,64 -23,63'
+  ];
+  return s('svg',{viewBox:'-12 -14 744 382',class:'world','aria-hidden':'true'},
+    s('g',{transform:'translate(360 177) scale(2 -2)'},land.map(points=>s('polygon',{points}))),
+    [...regions].map(([key,region])=>s('g',{transform:'translate('+(360+region.lon*2)+' '+(177-region.lat*2)+')'},
+      s('title',{},key),s('circle',{r:14,class:'halo'}),s('circle',{r:6,class:'point'}))));
+}
+function addRegion(event) {
+  const trigger = event.currentTarget;
+  if (!navigator.geolocation) return notify('Геолокация недоступна в этом браузере.',true);
+  trigger.disabled=true;
+  trigger.textContent='Определяем регион…';
+  const error = ()=>{
+    trigger.disabled=false;
+    trigger.textContent='Разрешить и добавить регион';
+    notify('Регион не добавлен. Проверьте разрешение на геолокацию в браузере.',true);
+  };
+  const round = x=>Math.round(x/5)*5;
+  const id = data.events.find(e=>e.current)?.id;
+  navigator.geolocation.getCurrentPosition(({coords})=>{
+    if (!trigger.isConnected || !data.settings.location || !data.settings.enabled || !id ||
+        data.events.find(e=>e.current)?.id!==id) return;
+    trigger.disabled=false;
+    trigger.textContent='Разрешить и добавить регион';
+    request('region',{lat:round(coords.latitude),lon:round(coords.longitude)},'Регион добавлен к текущему входу');
+  },error,{enableHighAccuracy:false,timeout:15000,maximumAge:0});
+}
+function devicePanel(events, overview=false) {
+  const list = new Map();
+  for (const e of events) {
+    if (!e.device || e.device==='Устройство не определено') continue;
+    const row = list.get(e.device) || {at:e.at,current:false,n:0};
+    row.current ||= e.current;
+    row.n++;
+    list.set(e.device,row);
+  }
+  const rows = [...list.entries()].sort((a,b)=>Number(b[1].current)-Number(a[1].current));
+  return h('section',{class:'panel devices'},
+    box('line',h('h2',{},'Устройства'),overview && navLink('devices','Все','text-link')),
+    !overview && note('Одинаковые описания объединены. Время указано по последнему событию.'),
+    rows.length ? rows.slice(0,overview?3:rows.length).map(([name,info])=>box('device',box('badge',ico('devices')),
+      box('copy',h('strong',{},name),note((info.current?'Текущий вход · ':'')+dateText(info.at)+', '+timeText(info.at)),
+        !overview && note('Событий: '+count(info.n))))) : empty('Нет устройств','Здесь появятся сведения об устройствах.','devices'));
+}
+function mapPanel(events) {
+  const regions = new Map();
+  const current = data.events.find(e=>e.current && ['start','login'].includes(e.kind));
+  if (data.settings.location) for (const e of events) {
+    const point=e.region;
+    if (!point || !['start','login'].includes(e.kind) || !Number.isFinite(point.lat) || !Number.isFinite(point.lon)) continue;
+    const lat=Math.round(point.lat/5)*5, lon=Math.round(point.lon/5)*5;
+    const key=Math.abs(lat)+'° '+(lat<0?'ю. ш.':'с. ш.')+' · '+Math.abs(lon)+'° '+(lon<0?'з. д.':'в. д.');
+    const item = regions.get(key) || {lat,lon,n:0};
+    item.n++;
+    regions.set(key,item);
+  }
+  return section('Карта входов',
+    note('Условная карта регионов. По вашему разрешению браузер округлит координаты до 5° перед отправкой. Точный адрес не сохраняется.'),
+    regions.size ? [earth(regions),[...regions].map(([key,item])=>box('region',ico('pin'),key,h('strong',{},'× '+item.n)))] :
+      empty(data.settings.location?'Регионов пока нет':'Карта выключена',
+        data.settings.location?'Здесь будут видны входы с добавленными регионами.':'Чтобы отмечать регионы входов, включите эту возможность в настройках.','pin'),
+    !data.settings.location ? navLink('settings','Открыть настройки','text-link') :
+      !current ? note('Для этого сеанса нет записи о входе. Войдите в портал повторно, чтобы добавить регион.') :
+      service && current.service!==service ? note('Снимите фильтр, чтобы увидеть текущий вход.') :
+        (current.region ? note('Регион текущего входа уже добавлен.') :
+        button('Разрешить и добавить регион','pin',addRegion,'primary add-region')));
+}
+function render() {
+  const {enabled, days, interests} = data.settings;
+  const view=currentView();
+  const events = service ? data.events.filter(e=>e.service===service) : data.events;
+  const status=box('summary',h('span',{class:enabled?'on':'off'},enabled?'История включена':'История выключена'),
+    enabled&&h('span',{},'За '+days+' дней'), h('span',{},data.linked?'Mango ID подключён':'Без синхронизации с Mango ID'));
+  const heading=box('heading',box('title',h('h1',{},'Цифровой след'),status),enabled&&download());
+  const nav = box('navigation', h('nav',{'aria-label':'Цифровой след'},
+    Object.entries(views).map(([id,label])=>h('a',{href:'#'+id,'aria-current':view===id?'page':null},ico(id),label))),
+    view!=='settings'&&filters());
+  let content;
+  if (!enabled) content = settings(true);
+  else if (view==='settings') content = settings();
+  else if (view==='history') content = timeline(events);
+  else if (view==='devices') content = box('device-grid',devicePanel(events),mapPanel(events));
+  else content = box('dashboard',chart(events),securityPanel(events),timeline(events,true),
+    box('side', devicePanel(events,true),interests&&topics()));
+  pane.replaceChildren(header(),box('shell body',heading,enabled&&nav,
+    data.truncated && view!=='settings' && box('notice',ico('history'),'Данные могут быть неполными. История вмещает до 500 событий.'),
+    content,box('foot',ico('lock'),'Личный раздел Mango',h('span',{},'Обновлено в '+timeText(data.now)))));
+  setTheme();
+}
+window.addEventListener('hashchange',()=>{
+  if (data) {limit=25;render();window.scrollTo(0,0);}
+});
+// Do not restore a previous session's personal information with Back/Forward.
+window.addEventListener('pagehide',e=>{
+  if (e.persisted) {
+    data=null;
+    root.replaceChildren();
+  }
+});
+window.addEventListener('pageshow',e=>{if (e.persisted) location.reload();});
+pane.replaceChildren(header(),box('shell',box('blank',note('Загружаем настройки истории…'))));
+setTheme();
+request();
