@@ -1,8 +1,30 @@
 const adminURL=path=>(document.querySelector('meta[name=mango-admin-base]')?.content||'')+path;
 const form=document.querySelector('#upload-form'),choice=document.querySelector('#app-choice'),toggle=document.querySelector('#catalog-enabled'),list=document.querySelector('#admin-app-list'),status=document.querySelector('#upload-status'),progress=document.querySelector('#upload-progress'),cancel=document.querySelector('#cancel-upload');
 const csrf=document.querySelector('meta[name="csrf-token"]').content;let catalog,xhr;
+function appendManifestReview(info,app){
+ if(!app.android)return;
+ const details=document.createElement('details'),summary=document.createElement('summary'),inventory=document.createElement('p');
+ summary.textContent='Разрешения и изменения APK';
+ inventory.textContent=`Android SDK: минимум ${app.android.minSdk}, целевой ${app.android.targetSdk??'неизвестен'}. Разрешений: ${app.android.permissions?.length??'неизвестно'}.`;
+ details.append(summary,inventory);
+ const changes=app.manifestChanges;
+ const line=text=>{const p=document.createElement('p');p.textContent=text;details.append(p)};
+ if(!changes?.baselineAvailable)line('Предыдущий манифест не сохранён: сравнение появится после следующего обновления.');
+ else{
+  for(const [key,value] of Object.entries(changes.fields||{}))line(`${key}: ${value.before} → ${value.after}`);
+  for(const [name,label] of [['permissions','Разрешения'],['deepLinks','Ссылки запуска']]){
+   const diff=changes[name];
+   if(!diff){line(`${label}: в предыдущем выпуске данные не сохранены.`);continue}
+   const format=value=>typeof value==='string'?value:JSON.stringify(value);
+   if(!diff.added.length&&!diff.removed.length)line(`${label}: без изменений.`);
+   for(const value of diff.added)line(`${label} · добавлено: ${format(value)}`);
+   for(const value of diff.removed)line(`${label} · удалено: ${format(value)}`);
+  }
+ }
+ info.append(details);
+}
 async function request(path,data){const r=await fetch(adminURL(path),{method:data?'POST':'GET',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:data?JSON.stringify(data):undefined});const result=await r.json();if(!r.ok)throw Error(result.error||'Не удалось выполнить запрос.');return result}
-async function load(){catalog=await request('/api/apps/admin');toggle.checked=catalog.enabled;toggle.disabled=false;choice.replaceChildren(new Option('Новое приложение',''));list.replaceChildren();for(const app of catalog.apps){choice.add(new Option(app.title,app.id));const row=document.createElement('div');row.className='store-release';const info=document.createElement('div'),b=document.createElement('b'),p=document.createElement('p'),hash=document.createElement('small'),edit=document.createElement('button'),remove=document.createElement('button');b.textContent=app.title;p.textContent=`${app.version} · ${(app.size/1048576).toFixed(1)} МБ · ${app.published?'Опубликовано':'Черновик'}`;hash.textContent=(app.android?`${app.android.packageName} · код ${app.android.versionCode} · ${app.android.channel==='debug'?'Тестовый':'Релизный'} канал · `:'')+'SHA-256: '+app.sha256;info.append(b,p,hash);edit.textContent='Обновить';edit.onclick=()=>{choice.value=app.id;fill();form.scrollIntoView({behavior:'smooth'})};remove.textContent='Удалить';remove.className='store-danger';remove.onclick=async()=>{if(!confirm('Удалить '+app.title+' из каталога и отключить связанное обновление?'))return;try{await request('/api/apps/admin/delete',{id:app.id});await load()}catch(e){status.textContent=e.message}};row.append(info,edit,remove);list.append(row)}for(const [channel,release] of Object.entries(catalog.updates||{})){const summary=document.createElement('p');summary.textContent=`Обновление SocialNet · ${channel==='debug'?'тестовый':'релизный'} канал: ${release.version} (${release.android.versionCode})`;list.prepend(summary)}if(!catalog.apps.length)list.textContent='Пока нет выпусков. Загрузите первый APK.'}
+async function load(){catalog=await request('/api/apps/admin');toggle.checked=catalog.enabled;toggle.disabled=false;choice.replaceChildren(new Option('Новое приложение',''));list.replaceChildren();for(const app of catalog.apps){choice.add(new Option(app.title,app.id));const row=document.createElement('div');row.className='store-release';const info=document.createElement('div'),b=document.createElement('b'),p=document.createElement('p'),hash=document.createElement('small'),edit=document.createElement('button'),remove=document.createElement('button');b.textContent=app.title;p.textContent=`${app.version} · ${(app.size/1048576).toFixed(1)} МБ · ${app.published?'Опубликовано':'Черновик'}`;hash.textContent=(app.android?`${app.android.packageName} · код ${app.android.versionCode} · ${app.android.channel==='debug'?'Тестовый':'Релизный'} канал · `:'')+'SHA-256: '+app.sha256;info.append(b,p,hash);appendManifestReview(info,app);edit.textContent='Обновить';edit.onclick=()=>{choice.value=app.id;fill();form.scrollIntoView({behavior:'smooth'})};remove.textContent='Удалить';remove.className='store-danger';remove.onclick=async()=>{if(!confirm('Удалить '+app.title+' из каталога и отключить связанное обновление?'))return;try{await request('/api/apps/admin/delete',{id:app.id});await load()}catch(e){status.textContent=e.message}};row.append(info,edit,remove);list.append(row)}for(const [channel,release] of Object.entries(catalog.updates||{})){const summary=document.createElement('p');summary.textContent=`Обновление SocialNet · ${channel==='debug'?'тестовый':'релизный'} канал: ${release.version} (${release.android.versionCode})`;list.prepend(summary)}if(!catalog.apps.length)list.textContent='Пока нет выпусков. Загрузите первый APK.'}
 function fill(){const app=catalog.apps.find(a=>a.id===choice.value);for(const k of ['id','title','version','description'])form.elements[k].value=app?.[k]||'';form.elements.published.checked=app?.published??true;form.elements.id.readOnly=!!app}
 choice.onchange=fill;
 toggle.onchange=async()=>{toggle.disabled=true;const s=document.querySelector('#visibility-status');try{await request('/api/apps/admin/settings',{enabled:toggle.checked});s.textContent=toggle.checked?'Каталог виден на главной.':'Каталог скрыт с главной.'}catch(e){toggle.checked=!toggle.checked;s.textContent=e.message}finally{toggle.disabled=false}};
