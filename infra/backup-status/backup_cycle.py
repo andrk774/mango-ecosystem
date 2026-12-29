@@ -124,30 +124,55 @@ def completion(path, title, now):
         return result(title, False, 'Нет подтверждения успешного завершения')
 
 
-AUDIT_DATABASES = ('identity', 'journal', 'socialnet', 'messenger', 'cloudbox')
+AUDIT_LABELS = {
+    'identity': 'Mango ID',
+    'journal': 'Журнал имён',
+    'socialnet': 'SocialNet',
+    'messenger': 'Mango Messenger',
+    'cloudbox': 'CloudBox',
+}
+AUDIT_DATABASES = tuple(AUDIT_LABELS)
+
+
+def _audit_count(path, stamp):
+    text = read_regular(path, 65536, allow_empty=True).decode('utf8')
+    if not stamp - 1800 <= int(path.lstat().st_mtime) <= stamp:
+        raise ValueError('different audit run')
+    # A complete empty report is valid. Never count a partially parsed report.
+    seen = set()
+    missing = 0
+    for line in text.splitlines():
+        field, value = line.split('|')
+        if field in seen or not re.fullmatch('[a-z0-9_]+', field) or not re.fullmatch('[0-9]{1,12}', value):
+            raise ValueError('invalid lint summary')
+        seen.add(field)
+        if field == 'no_primary_key':
+            missing = int(value)
+    return missing
 
 
 def audit(live, now, key_limit):
     title = 'Ночной аудит пяти баз PostgreSQL'
     try:
         stamp = timestamp(int(read_regular(live/'audit.ok', 32)), now)
-        missing = 0
-        for name in AUDIT_DATABASES:
-            path = live/('lints-' + name + '.count')
-            text = read_regular(path, 65536, allow_empty=True).decode('utf8')
-            # An empty report is valid when the query found no issues.
-            if not stamp - 1800 <= int(path.lstat().st_mtime) <= stamp:
-                return result(title, False, 'Отчёты относятся к разным запускам')
-            seen = set()
-            for line in text.splitlines():
-                field, value = line.split('|')
-                if field in seen or not re.fullmatch('[a-z0-9_]+', field) or not re.fullmatch('[0-9]{1,12}', value):
-                    raise ValueError('invalid lint summary')
-                seen.add(field)
-                if field == 'no_primary_key':
-                    missing += int(value)
+    except INVALID:
+        return result(title, False, 'Нет отметки завершения аудита. Не подтверждены ' +
+                      ', '.join(AUDIT_LABELS.values()))
+    counts = {}
+    invalid = []
+    for name in AUDIT_DATABASES:
+        try:
+            counts[name] = _audit_count(live/('lints-' + name + '.count'), stamp)
+        except INVALID:
+            invalid.append(AUDIT_LABELS[name])
+    if invalid:
+        return result(title, False, f'Проверено {len(counts)}/5 баз. Нет корректных отчётов этого запуска для ' +
+                      ', '.join(invalid))
+    try:
+        missing = sum(counts.values())
         ok = now-stamp < DAY_WINDOW and missing <= key_limit
         detail = 'Проверено 5/5 баз ' + utc(stamp) + '. Без первичного ключа ' + str(missing)
+        detail += ' (' + ', '.join(f'{AUDIT_LABELS[k]} — {v}' for k, v in counts.items()) + ')'
         if now-stamp >= DAY_WINDOW:
             detail += '. Отчёт устарел'
         if missing > key_limit:

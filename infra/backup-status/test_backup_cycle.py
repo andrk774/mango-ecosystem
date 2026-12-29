@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -26,7 +27,6 @@ class CycleTests(unittest.TestCase):
         (self.root/'live').mkdir()
         for k in ('audit','drill'):
             (self.root/'live'/(k+'.ok')).write_text(str(self.now-20))
-        import os
         for name in ('identity','journal','socialnet','messenger','cloudbox'):
             path=self.root/'live'/('lints-'+name+'.count')
             path.write_text('' if name=='journal' else 'unused_index|2\n')
@@ -34,7 +34,6 @@ class CycleTests(unittest.TestCase):
         self.save()
 
     def test_audit_requires_all_databases_and_checks_threshold(self):
-        import os
         path=self.root/'live/lints-identity.count'
         path.write_text('no_primary_key|2\n')
         os.utime(path,(self.now-25,self.now-25))
@@ -44,6 +43,41 @@ class CycleTests(unittest.TestCase):
         self.assertFalse(cycle_checks(self.root,self.root,self.bundle,self.now,2)['pg-night-audit']['ok'])
         path.unlink()
         self.assertFalse(self.checks()['pg-night-audit']['ok'])
+
+    def test_audit_names_every_bad_report_without_exposing_input(self):
+        live = self.root/'live'
+        (live/'lints-journal.count').unlink()
+        stale = live/'lints-socialnet.count'
+        os.utime(stale, (self.now-4000, self.now-4000))
+        bad = live/'lints-cloudbox.count'
+        bad.write_text('no_primary_key|3\nprivate-input|1\n')
+        os.utime(bad, (self.now-22, self.now-22))
+        check = self.checks()['pg-night-audit']
+        self.assertFalse(check['ok'])
+        for text in ('2/5', 'Журнал имён', 'SocialNet', 'CloudBox'):
+            self.assertIn(text, check['detail'])
+        for text in ('Mango ID', 'Messenger', 'private-input', 'Без первичного ключа'):
+            self.assertNotIn(text, check['detail'])
+
+    def test_missing_audit_stamp_leaves_all_unconfirmed(self):
+        (self.root/'live/audit.ok').unlink()
+        check = self.checks()['pg-night-audit']
+        self.assertFalse(check['ok'])
+        for label in ('Mango ID', 'Журнал имён', 'SocialNet', 'Mango Messenger', 'CloudBox'):
+            self.assertIn(label, check['detail'])
+
+    def test_audit_total_threshold_and_distribution(self):
+        for name, value in [('identity', 1), ('messenger', 3)]:
+            path = self.root/'live'/('lints-'+name+'.count')
+            path.write_text(f'unused_index|5\nno_primary_key|{value}\n')
+            os.utime(path, (self.now-25, self.now-25))
+        for limit, expected in [(3, False), (4, True)]:
+            check = cycle_checks(self.root, self.root, self.bundle, self.now, limit)['pg-night-audit']
+            self.assertEqual(check['ok'], expected)
+            self.assertEqual('Превышен порог' in check['detail'], not expected)
+            for text in ('Без первичного ключа 4', 'Mango ID — 1', 'Журнал имён — 0',
+                         'SocialNet — 0', 'Mango Messenger — 3', 'CloudBox — 0'):
+                self.assertIn(text, check['detail'])
 
     def save(self):
         for name,d in [('backup-result.json',self.backup),('pc-copy-result.json',self.receipt),
