@@ -1,0 +1,89 @@
+--- a/src/ai-studio.js
++++ b/src/ai-studio.js
+@@ -169,3 +169,3 @@
+       }
+-      if(op==='action'||op==='actions')return send(200,await practiceOperation({redis,user,input,env,signal,readStatus,
++      if(op==='action'||op==='actions')return send(200,await practiceOperation({redis,user,input,env,signal,readStatus,session:session.csrf,
+         scope:url.searchParams.get('scope'),request:url.searchParams.get('request')}));
+--- a/src/practice-actions.js
++++ b/src/practice-actions.js
+@@ -10,2 +10,3 @@
+ import { digest, label, reject } from './ai-jobs.js';
++import { reviewAction } from './action-review.mjs';
+
+@@ -94,2 +95,12 @@
+   const k = key(user) + ':delivery:' + input.request;
++  // A retry may return an existing receipt but may never reissue the action.
++  const previous = JSON.parse(await redis.get(k));
++  if (previous) {
++    check(input.op === 'dispatch' && previous.hash === hash, 409);
++    return previous;
++  }
++  const review = await reviewAction({redis, session:ctx.session, owner:user, input,
++    target, payload, hash, title:operations.get(id).title});
++  if (review) return review;
++  signal.throwIfAborted();
+   if(target.kind==='device')return queueDevice(ctx,key(user),hash,payload);
+@@ -405,3 +416,3 @@
+   }
+-  if (input.op === 'dispatch') return dispatch(ctx, state);
++  if (input.op === 'review' || input.op === 'dispatch') return dispatch(ctx, state);
+   if (input.op === 'access') {
+--- a/public/practice/actions.js
++++ b/public/practice/actions.js
+@@ -402,5 +402,13 @@
+       if(attempted)return 'Повторная отправка отключена.';
+-      requireConfirm('Передать поля формы на портал Mango и выполнить показанное действие?\n'+a.origin+(a.kind==='device'?' · '+receiver:''));
++      const command={scenario:n,values,binding:a.binding,...(a.kind==='device'?{receiver}:{})};
++      requireConfirm('Передать поля формы на портал Mango для сверки? Выполнение потребует отдельного подтверждения.');
++      const preview=await send(signal,{op:'review',...command},request);
++      signal.throwIfAborted();
++      ensure(preview.origin===a.origin && preview.name===a.name && preview.title===operations.get(n).title &&
++        preview.receiver===(command.receiver||'') && JSON.stringify(data)===JSON.stringify(preview.data),
++        'Состав операции изменился. Обновите форму и проверьте данные ещё раз.');
++      requireConfirm(preview.title+'?\n'+preview.name+' · '+preview.origin+(preview.receiver?' · '+preview.receiver:'')+
++        '\nРазрешение действует две минуты и только для показанных данных.');
+       attempted=true;recheck.hidden=a.kind==='observe';area.replaceChildren();
+-      const r=await send(signal,{op:'dispatch',scenario:n,values,binding:a.binding,...(a.kind==='device'?{receiver}:{})},request);
++      const r=await send(signal,{op:'dispatch',...command,review:preview.token},request);
+       return show(r);
+--- a/test/practice-actions.test.js
++++ b/test/practice-actions.test.js
+@@ -74,3 +74,3 @@
+     const user = identity(randomUUID());
+-    const ctx = { user, redis, env: {}, signal: new AbortController().signal };
++    const ctx = { user, redis, env: {}, signal: new AbortController().signal, session:randomUUID() };
+     const view = () => practiceOperation(ctx);
+@@ -249,2 +249,17 @@
+     });
++    await assert.rejects(call(payload), {status:409});
++    const preview=await call({...payload,op:'review'});
++    assert.deepEqual(preview.data, {case:'C-77',reviewer:'Б'});
++    assert.equal(preview.origin,'https://review.invalid');
++    payload.review=preview.token;
++    await assert.rejects(call({...payload,values:data(206,{0:'C-78'})}), {status:409});
++    const original=ctx.session;
++    ctx.session=randomUUID();
++    await assert.rejects(call(payload), {status:409});
++    ctx.session=original;
++    const saved=ctx.env.MANGO_PRACTICE_CONNECTORS_FILE;
++    delete ctx.env.MANGO_PRACTICE_CONNECTORS_FILE;
++    await assert.rejects(call(payload), {status:403});
++    ctx.env.MANGO_PRACTICE_CONNECTORS_FILE=saved;
++    assert.equal(count,0);
+     assert.equal((await call(payload)).receipt, 'ack-1');
+@@ -261,3 +276,6 @@
+     await assert.rejects(call({ ...payload, values: data(206, { 0: 'Other' }) }), { status: 409 });
+-    assert.equal((await call({ ...payload, request: randomUUID() })).status, 'unconfirmed');
++    const next = {...payload,request:randomUUID()};
++    await assert.rejects(call(next), {status:409});
++    next.review=(await call({...next,op:'review'})).token;
++    assert.equal((await call(next)).status, 'unconfirmed');
+     assert.equal(count, 2);
+@@ -408,3 +426,5 @@
+       assert.doesNotThrow(() => project(id, overrides[id]), 'payload ' + id);
+-      const r = await call({ op: 'dispatch', scenario: id, values: data(id, overrides[id]), binding });
++      const cmd = {scenario:id, values:data(id,overrides[id]), binding, request:randomUUID()};
++      const reviewed = await call({op:'review',...cmd});
++      const r = await call({op:'dispatch',...cmd,review:reviewed.token});
+       assert.equal(r.receipt, 'ok-' + id);
