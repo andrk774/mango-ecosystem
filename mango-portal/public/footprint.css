@@ -349,3 +349,20 @@ dialog .muted {margin-block:16px 22px}
 .trail-social .copy {flex:1;min-width:0}
 .trail-social p {margin:4px 0 0}
 .trail-social:hover strong {text-decoration:underline}
+
+/* On-device address review and first steps after an incident. */
+.navigation {flex-wrap:wrap}
+.navigation nav {flex-wrap:wrap}
+.safety-grid {display:grid;grid-template-columns:1.1fr 1fr;gap:18px;align-items:start}
+.safety-card {display:grid;gap:15px;min-width:0}
+.safety-card label {display:grid;gap:6px;font-size:.9rem;font-weight:600;min-width:0}
+.safety-card input {background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:12px;cursor:text;min-width:0;width:100%;font-weight:400;font-size:1rem}
+.safety-card summary {cursor:pointer;font-weight:600;padding:12px 0;border-top:1px solid var(--line)}
+.safety-card ol {margin:0;padding-left:1.4rem}
+.safety-card li {margin-bottom:10px}
+.safety-actions {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.address-result:not(:empty) {display:grid;gap:10px;min-width:0}
+.address-result bdi {font-size:1.2rem;font-weight:650;overflow-wrap:anywhere;line-height:1.4}
+.address-alert {display:flex;gap:9px;padding:12px;border-radius:12px;background:var(--caution);color:var(--warn)}
+.address-alert .ico {flex:none;margin-top:3px}
+@media(max-width:800px){.safety-grid {grid-template-columns:minmax(0,1fr)}.safety-card {gap:12px}}

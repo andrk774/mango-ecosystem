@@ -30,6 +30,17 @@ test('HTTP lifecycle: authorization, CSRF, upload, visibility, persistence, rang
   const partial=await fetch(url+download,{headers:{Range:'bytes=0-3'}});assert.equal(partial.status,206);assert.equal((await partial.arrayBuffer()).byteLength,4);
   assert.equal((await fetch(url+download,{headers:{Range:'bytes=99999-'}})).status,416);
   assert.deepEqual(Buffer.from(await(await fetch(url+download)).arrayBuffer()),apk());
+  const stored=join(root,'files',saved.sha256+'.apk');
+  const modified=Buffer.from(apk());modified[modified.length-1]^=1;
+  await writeFile(stored,modified);
+  // A previously cached verdict cannot outlive a same-length change.
+  for(const options of [{},{headers:{Range:'bytes=0-3'}},{method:'HEAD'}]){
+   const denied=await fetch(url+download,options);
+   assert.equal(denied.status,503);
+   assert.equal(denied.headers.get('content-range'),null);
+  }
+  await writeFile(stored,apk());
+  assert.equal((await fetch(url+download,{headers:{Range:'bytes=0-3'}})).status,206);
   for(const status of [422,503]){
    scanError=Object.assign(new Error('Scanner denied'),{status});
    const blocked=await fetch(url+'/api/apps/admin/upload',{method:'POST',headers:{...headers,'X-App-Metadata':encodeURIComponent(JSON.stringify(app))},body:apk()});

@@ -141,6 +141,71 @@ def docker(*args, timeout=30):
     return result.stdout.decode('utf-8', errors='replace')
 
 
+CLIENTS = ('messenger-api', 'socialnet-api', 'socialnet-worker', 'cloudbox', 'portal', 'portal-admin')
+MAX_DATABASE_AGE = 48 * 3600
+
+
+def signature_health(loaded, headers, now):
+    """Compare daemon VERSION with the UTC timestamp and generation in CVD/CLD."""
+    m = re.fullmatch(r'ClamAV [^/]+/(\d{1,10})/[^/\r\n]+', loaded)
+    if not m:
+        return {'state': 'unknown'}
+    entries = []
+    for line in headers.splitlines():
+        fields = line.rstrip(' \0').split(':')
+        if (len(fields) == 9 and fields[0] == 'ClamAV-VDB' and
+                re.fullmatch(r'\d{1,10}', fields[2]) and re.fullmatch(r'\d{10}', fields[8])):
+            entries.append((int(fields[2]), int(fields[8])))
+    if not entries:
+        return {'state': 'unknown'}
+    disk, published = max(entries)
+    memory = int(m[1])
+    age = int(now - published)
+    state = ('unknown' if age < 0 else 'stale' if age >= MAX_DATABASE_AGE else
+             'mismatch' if disk != memory else 'current')
+    return {'state': state, 'loaded': memory, 'available': disk,
+            'age_seconds': age if age >= 0 else None, 'matched': disk == memory}
+
+
+def client_status(containers):
+    result = {}
+    for service in CLIENTS:
+        name = '/mango-ecosystem-' + service + '-1'
+        row = next((c for c in containers if c.get('Name') == name), None)
+        if row is None:
+            result[service] = 'unknown'
+            continue
+        env = dict(pair.split('=', 1) for pair in row['Config']['Env'] if '=' in pair)
+        network = 'mango-antivirus-private' in row['NetworkSettings']['Networks']
+        address = env.get('MANGO_ANTIVIRUS_ADDR', 'mango-antivirus:3310')
+        host = env.get('MANGO_ANTIVIRUS_HOST', 'mango-antivirus')
+        port = env.get('MANGO_ANTIVIRUS_PORT', '3310')
+        required = (env.get('MANGO_ANTIVIRUS_MODE') == 'required' and
+                    address == 'mango-antivirus:3310' and host == 'mango-antivirus' and port == '3310')
+        result[service] = ('offline' if not row['State']['Running'] else
+                           'network' if not network else 'required' if required else 'check')
+    return result
+
+
+def monitor(run, version):
+    # Diagnostics must not break administration of an otherwise available scanner.
+    signatures = {'state': 'unknown'}
+    clients = {}
+    try:
+        data = run('exec', CONTAINER, 'sh', '-ec',
+                   'for f in /var/lib/clamav/daily.cld /var/lib/clamav/daily.cvd; do '
+                   'if test -f "$f"; then head -c 512 "$f"; echo; fi; done', timeout=5)
+        signatures = signature_health(version, data, time.time())
+    except (OSError, RuntimeError, subprocess.TimeoutExpired, ValueError):
+        pass
+    try:
+        rows = json.loads(run('inspect', *('mango-ecosystem-' + s + '-1' for s in CLIENTS), timeout=5))
+        clients = client_status(rows)
+    except (OSError, RuntimeError, subprocess.TimeoutExpired, TypeError, ValueError, KeyError, AttributeError):
+        pass
+    return {'signatures': signatures, 'clients': clients}
+
+
 class Agent:
     def __init__(self, spool, release, gid=1000, runner=docker):
         self.spool, self.release, self.gid, self.run = Path(spool), Path(release), gid, runner
@@ -281,6 +346,7 @@ class Agent:
             status.update(configured=True, config=dict(config, revision=state['revision']), history=state['history'])
             self.run('exec', CONTAINER, 'clamdscan', '--ping', '1', timeout=8)
             status.update(healthy=True, version=self.run('exec', CONTAINER, 'clamdscan', '--version').strip()[:200])
+            status.update(monitor(self.run, status['version']))
         finally:
             status['at'] = stamp()
             atomic(self.spool / 'status.json', json.dumps(status, ensure_ascii=False), gid=self.gid)

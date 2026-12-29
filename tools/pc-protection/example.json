@@ -1,0 +1,25 @@
+{
+  "approvals": {
+    "license": false, "telemetry": false, "consent": false, "isolated": false,
+    "synthetic_only": true, "compatible": false, "separate_runs": false, "rollback_plan": false
+  },
+  "checks": { "install": false, "update": false, "restore": false },
+  "costs": {
+    "workstations": 5, "spares": 1, "pilot_seat_kop": 150000, "renewal_seat_kop": 230000,
+    "renewal_months": 12, "setup_min": 90, "hourly_kop": 120000
+  },
+  "limits": {
+    "min_files": 5, "max_p95_increase_ms": 15, "max_false_per_10000": 100,
+    "max_cpu_increase_pp": 3, "max_support_increase_min": 15,
+    "min_controls_detected": 2, "max_pilot_kop": 1200000
+  },
+  "controls": 2,
+  "baseline": {
+    "files": [[1,45,false],[2,89,false],[3,51,false],[4,81,false],[5,34,false]],
+    "cpu_pct": 9, "support_min": 20, "controls_detected": 2
+  },
+  "candidate": {
+    "files": [[1,48,false],[2,96,false],[3,56,false],[4,90,false],[5,47,false]],
+    "cpu_pct": 11, "support_min": 30, "controls_detected": 2
+  }
+}

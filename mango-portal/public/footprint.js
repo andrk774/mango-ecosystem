@@ -8,7 +8,7 @@ const kinds = {start:'История включена', login:'Вход в ак�
   password:'Изменён пароль',credential:'Обновлён способ входа',credential_removed:'Удалён способ входа',
   permission:'Разрешён доступ',permission_updated:'Изменены разрешения',permission_revoked:'Доступ отозван',
   security:'Вход заблокирован'};
-const views = {overview:'Обзор', history:'Хронология', devices:'Устройства', transfers:'Перед переводом', settings:'Настройки'};
+const views = {overview:'Обзор', history:'Хронология', devices:'Устройства', transfers:'Перед переводом', antifraud:'Защита', settings:'Настройки'};
 const icons = {
   bank:'M3 9 12 3l9 6H3Zm2 3v6m7-6v6m7-6v6M3 21h18',
   workspace:'M3 7h18v13H3zM9 7V4h6v3m-12 6h18',
@@ -506,6 +506,100 @@ function privacyToggle(){
   b.id='fp-screen';b.setAttribute('aria-pressed',String(screened));return b;
 }
 
+// Local inspection only. Never turn pasted addresses into clickable links.
+const mangoDomains = new Set(['mangoecosystem.ru','id.mangoecosystem.ru','cloud.mangoecosystem.ru',
+  'social.mangoecosystem.ru','messenger.mangoecosystem.ru']);
+function inspectAddress(raw, display='') {
+  const input=raw.trim();
+  if (!input || input.length>4096 || /[\u0000-\u0020\u007f\\\u200b-\u200f\u202a-\u202e\u2066-\u2069]/u.test(input))
+    throw Error('Введите полный адрес без пробелов и скрытых знаков.');
+  if (/^tel:\+?[0-9-]{3,20}$/i.test(input))
+    return {phone:input.slice(4)};
+  if (!/^https?:\/\/[^/?#]/i.test(input)) throw Error('Поддерживаются адреса http, https и телефонные ссылки tel. Запуск приложений отключён.');
+  let url;
+  try {url=new URL(input);} catch {throw Error('Не удалось разобрать ссылку. Проверьте адрес.');}
+  const host=url.hostname;
+  const original=input.split('/')[2].split(/[?#]/)[0].split('@').at(-1);
+  const warnings=[];
+  const http=url.protocol==='http:';
+  const ip=/^(?:\d+\.){3}\d+$/.test(host)||host.startsWith('[');
+  const hasIdentity=!!(url.username||url.password);
+  if (http) warnings.push('Соединение без HTTPS. Не вводите данные карты, пароль или код.');
+  if (ip) warnings.push('Вместо домена указан IP-адрес. По нему сложно проверить получателя.');
+  if (url.port) warnings.push('Адрес использует нестандартный порт.');
+  if (hasIdentity) warnings.push('Ссылка содержит данные перед @. Сайт назначения указан после этого знака.');
+  if (/(^|\.)xn--/i.test(host) || original.toLowerCase()!==url.host)
+    warnings.push('В написании адреса могут быть похожие буквы или особая кодировка. Сравните обе формы.');
+  if (display.trim()) {
+    try {
+      const label=display.trim();
+      const shown=new URL(/^https?:\/\//i.test(label)?label:'https://'+label);
+      if (shown.host!==url.host || shown.username || shown.password || !/^https?:$/.test(shown.protocol))
+        warnings.push('Подпись ссылки и фактический адрес различаются.');
+    } catch {warnings.push('Не удалось подтвердить домен из подписи.');}
+  }
+  const official=!http&&!url.port&&!hasIdentity&&mangoDomains.has(host);
+  if (!official && /mango|mang0|манго/i.test(original+' '+host)) warnings.push('Этот адрес не совпадает с известными адресами Mango.');
+  // Preserve encoding and ordering of all other parameters, including repeated keys.
+  const query=url.search.slice(1).split('&');
+  const keep=query.filter(p=>!(/^(?:utm_(?:source|medium|campaign|term|content|id)|gclid|fbclid|yclid|_openstat)$/i.test(p.split('=')[0])));
+  let clean='';
+  if (keep.length<query.length && !hasIdentity && !http && !ip && !url.port &&
+      ![...url.searchParams.keys()].some(k=>/auth|sign|x-amz|token|ticket|key|password|code|session|secret/i.test(k))){
+    url.search=keep.join('&');
+    clean=url.href;
+  }
+  return {host:url.host,original,official,warnings,clean};
+}
+
+function protection() {
+  const link=h('input',{type:'text',id:'check-url',inputmode:'url',autocomplete:'off',autocorrect:'off',autocapitalize:'none',spellcheck:'false',maxlength:4096,placeholder:'https://…'});
+  const label=h('input',{type:'text',id:'check-label',autocomplete:'off',spellcheck:'false',maxlength:253,placeholder:'Пример — mangoecosystem.ru'});
+  const out=h('section',{class:'address-result','aria-live':'polite'});
+  const clear=()=>out.replaceChildren();
+  const cancel=()=>{link.value='';label.value='';clear();link.focus();};
+  link.addEventListener('input',clear);
+  label.addEventListener('input',clear);
+  function inspect(){
+    clear();
+    let result;
+    try {result=inspectAddress(link.value,label.value);}
+    catch (e) {out.append(note(e.message));return;}
+    if(result.phone){
+      out.append(h('h3',{},'Вызов номера'),h('bdi',{dir:'ltr'},result.phone),
+        note('Звонок начнётся только после подтверждения в приложении телефона.'),
+        h('a',{class:'soft',href:'tel:'+result.phone},'Перейти к набору номера'));
+      return;
+    }
+    out.append(note('Адрес назначения'),h('bdi',{dir:'ltr'},result.host));
+    if(result.original!==result.host) out.append(note('Написание в ссылке'),h('bdi',{dir:'ltr'},result.original));
+    out.append(note(result.official?'Домен есть в списке Mango. Содержимое страницы и дальнейшие переходы не проверялись.':
+      'Репутация сайта · Нет данных. Не сообщайте пароли и коды незнакомому сайту.'));
+    for(const warn of result.warnings) out.append(box('address-alert',ico('alert'),h('span',{},warn)));
+    if(!result.official)out.append(h('a',{href:'https://mangoecosystem.ru/',class:'soft',rel:'noreferrer noopener'},'Открыть официальный сайт Mango'));
+    if(result.clean)out.append(button('Скопировать без рекламных меток','check',async()=>{
+      try{await navigator.clipboard.writeText(result.clean);notify('Ссылка скопирована без рекламных меток');}
+      catch{notify('Копирование недоступно в этом браузере',true);}
+    }));
+  }
+  for(const field of [link,label])field.addEventListener('keydown',e=>{if(e.key==='Enter')inspect();if(e.key==='Escape')cancel();});
+  const steps={
+    'Сообщил пароль или код':['На доверенном устройстве завершите незнакомые сеансы Mango ID.','Смените пароль и проверьте способы входа и резервную почту.','Проверьте разрешения приложений и предупредите контакты о подозрительных сообщениях.'],
+    'Потерял телефон':['На другом устройстве завершите сеанс потерянного телефона.','Свяжитесь с оператором для блокировки SIM-карты.','Воспользуйтесь штатным поиском устройства, затем проверьте настройки входа.'],
+    'Отправил деньги':['Сразу свяжитесь с банком через официальное приложение или по номеру на карте.','Уточните возможность остановки операции и заблокируйте скомпрометированную карту.','Сохраните номер операции и переписку. Никому не передавайте коды возврата.'],
+    'Открыл подозрительное вложение':['Закройте файл. Если он запускался, отключите устройство от сети.','С другого устройства проверьте активные сеансы. Сообщите о происшествии своей службе поддержки.','Выполните проверку штатным средством защиты и не пересылайте сам файл.'],
+    'Не доверяю этому чату':['Прекратите разговор. Не устанавливайте приложения по просьбе собеседника.','Самостоятельно откройте знакомое приложение или позвоните по ранее сохранённому номеру.','Проверьте просьбу другим способом связи, прежде чем отправлять данные или деньги.']
+  };
+  return box('safety-grid',
+    box('panel safety-card',h('h2',{},'Проверить ссылку'),note('Адрес разбирается только в браузере. Проверка не открывает сайт и не сохраняет ссылку в истории Mango.'),
+      h('label',{},'Ссылка',link),h('label',{},'Домен в подписи · необязательно',label),
+      box('safety-actions',button('Проверить','antifraud',inspect,'primary'),button('Очистить','close',cancel)),out),
+    box('panel safety-card',h('h2',{},'Кажется, меня обманули'),note('Выберите ситуацию. Эти действия можно выполнить до ответа поддержки.'),
+      Object.entries(steps).map(([title,items])=>h('details',{},h('summary',{},title),h('ol',{},items.map(item=>h('li',{},item))))),
+      root.dataset.devices&&h('a',{class:'soft',href:root.dataset.devices,rel:'noreferrer'},'Проверить сеансы Mango ID',ico('next')),
+      navLink('history','Открыть историю событий','text-link')));
+}
+
 function render() {
   const {enabled, days, interests} = data.settings;
   if(screened) {
@@ -520,16 +614,17 @@ function render() {
   const heading=box('heading',box('title',h('h1',{},'Цифровой след'),status),privacyToggle(),enabled&&download());
   const nav = box('navigation', h('nav',{'aria-label':'Цифровой след'},
     Object.entries(views).map(([id,label])=>h('a',{href:'#'+id,'aria-current':view===id?'page':null},ico(id),label))),
-    view!=='settings'&&view!=='transfers'&&filters());
+    view!=='settings'&&view!=='transfers'&&view!=='antifraud'&&filters());
   let content;
-  if (!enabled) content = view==='transfers' ? box('transfer-review',settings(true),transferLinks()) : settings(true);
+  if (view==='antifraud') content=protection();
+  else if (!enabled) content = view==='transfers' ? box('transfer-review',settings(true),transferLinks()) : settings(true);
   else if (view==='settings') content = settings();
   else if (view==='transfers') content = transferReview();
   else if (view==='history') content = box('side',timeline(events),accessLog());
   else if (view==='devices') content = box('device-grid',devicePanel(events),mapPanel(events));
   else content = box('dashboard',chart(events),securityPanel(events),timeline(events,true),
     box('side', devicePanel(events,true),interests&&topics()));
-  pane.replaceChildren(header(),box('shell body',heading,enabled&&nav,
+  pane.replaceChildren(header(),box('shell body',heading,enabled?nav:box('safety-actions',navLink(view==='antifraud'?'settings':'antifraud',view==='antifraud'?'Настройки истории':'Защита от мошенничества','soft')),
     data.truncated && view!=='settings' && box('notice',ico('history'),'Данные могут быть неполными. История вмещает до 500 событий.'),
     content,(!enabled||view==='settings'||view==='overview')&&socialTrail(),box('foot',ico('lock'),'Личный раздел Mango',h('span',{},'Обновлено в '+timeText(data.now)))));
   setTheme();

@@ -25,6 +25,23 @@ export async function enqueueAntivirus(directory,input,actor){
  try{await file.writeFile(JSON.stringify({...input,id,actor:String(actor).slice(0,200),requested_at:new Date().toISOString()}));await file.sync();await file.close();await rename(temporary,join(directory,'requests',id+'.json'))}catch(error){await file.close().catch(()=>{});await unlink(temporary).catch(()=>{});throw error}
  return id;
 }
+const serviceNames={'messenger-api':'Messenger','socialnet-api':'SocialNet','socialnet-worker':'Социальная сеть · фоновая обработка','cloudbox':'CloudBox','portal':'Портал','portal-admin':'Панель управления'};
+const states=new Map([['offline','Остановлен'],['network','Проверить сеть'],['check','Проверить настройки'],['required','Обязательная проверка']]);
+function monitoring(status,fresh){
+ const sig=fresh&&status?.healthy?status.signatures:null;
+ const number=value=>Number.isSafeInteger(value)&&value>=0?String(value):'—';
+ const age=Number.isSafeInteger(sig?.age_seconds)&&sig.age_seconds>=0?Math.floor(sig.age_seconds/3600)+' ч '+Math.floor(sig.age_seconds/60)%60+' мин':'—';
+ const label=new Map([['current','Базы актуальны'],['stale','База старше 48 часов'],['mismatch','Версии различаются']]).get(sig?.state)||'Свежесть не подтверждена';
+ const ok=sig?.state==='current'&&sig.matched===true;
+ const clients=Object.entries(serviceNames).map(([id,name])=>{
+  const state=fresh&&status?.healthy?status.clients?.[id]:null;
+  return '<div><dt>'+name+'</dt><dd class="'+(state==='required'?'av-ok':'av-warning')+'">'+(states.get(state)||'Нет данных')+'</dd></div>';
+ }).join('');
+ return '<section class="lab-card"><div class="av-heading"><h2>Сигнатуры</h2><span class="badge '+(ok?'av-ok':'av-warning')+'">'+label+'</span></div>'+
+ '<dl class="status-grid"><div><dt>Загруженная версия</dt><dd>'+number(sig?.loaded)+'</dd></div><div><dt>Версия на диске</dt><dd>'+number(sig?.available)+'</dd></div><div><dt>Возраст выпуска</dt><dd>'+age+'</dd></div></dl>'+
+ (sig?.matched===false?'<p class="av-warning">Сканер использует другую версию базы. Проверьте загрузку сигнатур после обновления.</p>':'')+
+ '<h2>Подключённые сервисы</h2><p>Показаны режим проверки и подключение к сети ClamAV. Для проверки конкретной загрузки нужен отдельный тест.</p><dl class="status-grid">'+clients+'</dl></section>';
+}
 export function antivirusPage(status,csrf,{error='',job=null}={}){
  const c=status?.config??{},fresh=recent(status),ready=fresh&&status?.configured;
  const labels={max_file_mb:'Максимальный размер файла, МБ',scan_timeout_ms:'Время сканирования файла, мс',max_archive_files:'Файлов внутри архива',max_recursion:'Глубина вложенных архивов'};
@@ -33,6 +50,7 @@ export function antivirusPage(status,csrf,{error='',job=null}={}){
  return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ClamAV — Mango</title><link rel="stylesheet" href="/configuration.css"><link rel="stylesheet" href="/antivirus.css"></head><body><main class="antivirus-admin"><p class="eyebrow">MANGO · БЕЗОПАСНОСТЬ ФАЙЛОВ</p><h1>Антивирус ClamAV</h1><p class="intro">Общая служба проверки вложений Messenger, SocialNet, CloudBox и портала.</p>
  <section class="lab-card"><div class="av-heading"><h2>Состояние</h2><span class="badge ${fresh&&status?.healthy?'av-ok':'av-warning'}">${!fresh?'Нет свежих данных':status.healthy?'Работает':'Проверка недоступна'}</span></div><dl class="status-grid"><div><dt>Движок и база</dt><dd>${e(status?.version||'Нет данных')}</dd></div><div><dt>Источник обновлений</dt><dd>${c.mirror==='microsoft'?'Microsoft':'Официальный ClamAV'}</dd></div><div><dt>Проверено</dt><dd>${e(status?.at||'Нет данных')}</dd></div></dl><p>Если антивирус недоступен или проверка не завершена, загрузка не публикуется. Содержимое сквозного шифрования серверу недоступно.</p><a class="secondary" href="/admin/antivirus">Обновить состояние</a>${!ready?'<p class="av-warning">Управление станет доступно после подключения серверного агента. Проверка существующих загрузчиков работает независимо.</p>':''}</section>
  ${error?`<p class="av-error" role="alert">${e(error)}</p>`:''}${job?`<section class="lab-card" role="status"><h2>Действие ${e(job.id)}</h2><p>${e(job.message||'Запрос принят. Обновите состояние через несколько секунд.')}</p><a class="secondary" href="/admin/antivirus?job=${encodeURIComponent(job.id)}">Проверить результат</a></section>`:''}
+ ${monitoring(status,fresh)}
  <div class="av-columns"><section class="lab-card"><h2>Обновление баз</h2><p>Проверить источник и загрузить доступную подписанную базу. Рабочая база сохраняется при ошибке обновления.</p><form method="post" action="/admin/antivirus">${hidden}<fieldset ${ready?'':'disabled'}>${reason}<div class="actions"><button name="action" value="update">Проверить обновления</button><button name="action" value="reload" class="secondary">Перечитать базы</button></div></fieldset></form></section>
  <section class="lab-card"><h2>Параметры сканирования</h2><form method="post" action="/admin/antivirus">${hidden}<fieldset ${ready?'':'disabled'}><label>Зеркало баз<select name="mirror"><option value="official" ${c.mirror==='official'?'selected':''}>Официальный ClamAV</option><option value="microsoft" ${c.mirror==='microsoft'?'selected':''}>Microsoft — резервный источник</option></select></label>${Object.entries(antivirusLimits).map(([k,[lo,hi]])=>`<label>${labels[k]}<input type="number" name="${k}" min="${lo}" max="${hi}" step="1" required value="${e(c[k]??lo)}"></label>`).join('')}${reason}<p class="hint">Сохранение перезапускает общую службу. Пока она загружает базы, новые загрузки могут временно отклоняться; файлы можно отправить повторно.</p><button name="action" value="configure">Сохранить и перезапустить ClamAV</button></fieldset></form></section></div>
  <section class="lab-card"><h2>Последние действия</h2><ul class="av-history">${(status?.history??[]).slice(-20).reverse().map(x=>`<li><strong>${e(x.action)} · ${e(x.result)}</strong><time>${e(x.at)}</time><p>${e(x.reason)}</p></li>`).join('')||'<li>Действий пока нет.</li>'}</ul></section></main></body></html>`;

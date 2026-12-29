@@ -87,5 +87,39 @@ class AgentTests(unittest.TestCase):
             self.assertEqual(len(calls), 2)
 
 
+class MonitorTests(unittest.TestCase):
+    def test_freshness_independent_of_ping(self):
+        from admin_agent import signature_health
+        loaded = 'ClamAV 1.5.5/28225/Tue Dec 29 06:25:39 2026'
+        header = 'ClamAV-VDB:29 Dec 2026 06-25 +0000:28225:355842:90:X:X:svc.clamav-publisher:1798525539'
+        now = 1798525541
+        self.assertEqual(signature_health(loaded, header, now)['state'], 'current')
+        self.assertEqual(signature_health(loaded, header, now + 48*3600)['state'], 'stale')
+        self.assertEqual(signature_health(loaded, header, now - 60)['state'], 'unknown')
+        self.assertEqual(signature_health(loaded, 'invalid', now)['state'], 'unknown')
+        self.assertEqual(signature_health('ClamAV test', header, now)['state'], 'unknown')
+        mismatch = signature_health(loaded, header+'\n'+header.replace('28225','28226'), now)
+        self.assertEqual(mismatch['state'], 'mismatch')
+        self.assertFalse(mismatch['matched'])
+
+    def test_status_exposes_no_configuration_and_flags_drift(self):
+        from admin_agent import client_status, monitor
+        row = {'Name':'/mango-ecosystem-portal-1', 'Config':{'Env':['OTHER=test-secret', 'MANGO_ANTIVIRUS_MODE=required']},
+               'NetworkSettings':{'Networks':{'mango-antivirus-private':{}}}, 'State':{'Running':True}}
+        result = client_status([row])
+        self.assertNotIn('test-secret', json.dumps(result))
+        self.assertEqual(result['portal'], 'required')
+        self.assertEqual(result['socialnet-api'], 'unknown')
+        row['Config']['Env'].append('MANGO_ANTIVIRUS_HOST=other')
+        self.assertEqual(client_status([row])['portal'], 'check')
+        row['NetworkSettings']['Networks'] = {}
+        self.assertEqual(client_status([row])['portal'], 'network')
+        row['State']['Running'] = False
+        self.assertEqual(client_status([row])['portal'], 'offline')
+        def unavailable(*args, **kwargs):
+            raise RuntimeError()
+        self.assertEqual(monitor(unavailable, 'n/a'), {'signatures':{'state':'unknown'},'clients':{}})
+
+
 if __name__ == '__main__':
     unittest.main()

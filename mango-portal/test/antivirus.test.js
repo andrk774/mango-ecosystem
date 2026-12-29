@@ -25,6 +25,8 @@ test('INSTREAM sends complete bytes and requires an explicit clean response',asy
  const options={env:{MANGO_ANTIVIRUS_HOST:'127.0.0.1',MANGO_ANTIVIRUS_PORT:String(server.address().port)},timeout:1000};
  try{
   await scanFile(file,options);assert.deepEqual(received,content);
+  await assert.rejects(scanFile(file,{...options,expectedSha256:'0'.repeat(64)}),{status:503});
+  answer='stream: OK\0stream: Test.Signature FOUND';await assert.rejects(scanFile(file,options),{status:503});
   answer='stream: Test.Signature FOUND';await assert.rejects(scanFile(file,options),{status:422});
   for(const limit of ['MaxScanTime','MaxScanSize']){answer='stream: Heuristics.Limits.Exceeded.'+limit+' FOUND';await assert.rejects(scanFile(file,options),{status:503});}
   answer='stream: size limit exceeded ERROR';await assert.rejects(scanFile(file,options),{status:503});

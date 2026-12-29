@@ -43,3 +43,17 @@ test('only the central owner with same-origin CSRF may enqueue changes; stale st
   state={...state,at:new Date(Date.now()-100000).toISOString()};assert.equal((await call('owner','POST')).status,503);assert.equal(jobs.length,1);
  }finally{await new Promise(r=>server.close(r))}
 });
+
+test('owner view separates service, signatures, client policy and missing observations',async()=>{
+ const {antivirusPage}=await import('../src/antivirus-admin.js');
+ const state={configured:true,healthy:true,at:new Date().toISOString(),
+  signatures:{loaded:28225,available:28226,state:'mismatch',matched:false,age_seconds:3700},
+  clients:{'messenger-api':'required',cloudbox:'network',portal:'<script>never</script>'}};
+ const html=antivirusPage(state,'csrf');
+ for(const text of ['Версии различаются','28225','28226','1 ч 1 мин','Проверить сеть','Обязательная проверка'])assert.ok(html.includes(text),text);
+ assert(!html.includes('never'));
+ state.signatures.state='stale';
+ assert.match(antivirusPage(state,'csrf'),/База старше 48 часов/);
+ state.at='2020-01-01T12:00:00Z';
+ assert.doesNotMatch(antivirusPage(state,'csrf'),/28225|Базы актуальны|Обязательная проверка/);
+});

@@ -1,7 +1,7 @@
 import {randomUUID, createHash} from 'node:crypto';
 import {scanFile,AntivirusError} from './antivirus.js';
 import {mkdir, open, unlink, stat, readdir} from 'node:fs/promises';
-import {createReadStream} from 'node:fs';
+import {openVerifiedApk} from './apk-integrity.js';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {equal} from './security.js';
@@ -128,7 +128,7 @@ export function createLab({redis,owners,origin,agentToken,directory=join(tmpdir(
       if(!await labEnabled(redis)||!allowed(await readPolicy(redis),owners,job))return json(res,403,{error:'No access'});
       const meta=await get('apk:'+job.apk);if(!meta||meta.actor!==job.actor)return json(res,404,{error:'APK expired'});
       const file=join(directory,job.apk+'.apk');
-      try{const s=await stat(file);res.writeHead(200,{'Content-Type':'application/vnd.android.package-archive','Content-Length':s.size,'X-APK-SHA256':meta.sha256});createReadStream(file).on('error',()=>res.destroy()).pipe(res);}catch{return json(res,404,{error:'APK unavailable'});}return;
+      try{const apk=await openVerifiedApk(file,meta);res.writeHead(200,{'Content-Type':'application/vnd.android.package-archive','Content-Length':meta.size,'X-APK-SHA256':meta.sha256});const stream=apk.createReadStream();res.once('close',()=>stream.destroy());stream.on('error',()=>res.destroy()).pipe(res);}catch{return json(res,404,{error:'APK unavailable'});}return;
     }
     return json(res,404,{error:'Not found'});
   }
@@ -229,7 +229,7 @@ export function createLab({redis,owners,origin,agentToken,directory=join(tmpdir(
           const hash=createHash('sha256');let size=0,header=Buffer.alloc(0);
           for await(const part of req){size+=part.length;if(size>maxAPK)throw Error('APK слишком большой');if(header.length<4)header=Buffer.concat([header,part.subarray(0,4-header.length)]);hash.update(part);await handle.writeFile(part);}
           if(size!==length||header.toString('hex')!=='504b0304')throw Error('Ожидается APK в формате ZIP');
-          await handle.close();handle=null;await scan(file);const sha256=hash.digest('hex');await put('apk:'+id,{size,sha256,actor:session.sub});file=null;json(res,201,{id,size,sha256});
+          await handle.close();handle=null;const sha256=hash.digest('hex');await scan(file,{expectedSha256:sha256});await put('apk:'+id,{size,sha256,actor:session.sub});file=null;json(res,201,{id,size,sha256});
         }finally{await handle?.close();if(file)await unlink(file).catch(()=>{});await redis.del(key('upload-lock'));}return true;
       }
       json(res,404,{error:'Not found'});return true;

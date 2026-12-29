@@ -1,7 +1,7 @@
-import {mkdir,readFile,writeFile,rename,unlink,open,statfs,stat} from 'node:fs/promises';
+import {mkdir,readFile,writeFile,rename,unlink,open,statfs} from 'node:fs/promises';
 import {publicReleases} from './socialnet-releases.js';
 import {scanFile} from './antivirus.js';
-import {createReadStream} from 'node:fs';
+import {openVerifiedApk} from './apk-integrity.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {pipeline} from 'node:stream/promises';
 import {inflateRawSync} from 'node:zlib';
@@ -72,8 +72,7 @@ export function createStore({directory,owners,origin,updateOrigin='https://socia
  async function smallBody(req){let s='';for await(const c of req){s+=c;if(Buffer.byteLength(s)>8192)throw error(413,'Запрос слишком большой.')}try{return JSON.parse(s)}catch{throw error(400,'Некорректный запрос.')}}
  async function sendApk(req,res,app,attachment=false){
   const file=join(app.source==='socialnet'?releases:files,app.sha256+'.apk');
-  const size=(await stat(file)).size;
-  if(size!==app.size||size<1)throw error(503,'Файл обновления временно недоступен.');
+  const size=app.size;
   const tag='"'+app.sha256+'"';
   let start=0,end=size-1,status=200;
   if(req.headers.range&&(!req.headers['if-range']||req.headers['if-range']===tag)){
@@ -90,13 +89,16 @@ export function createStore({directory,owners,origin,updateOrigin='https://socia
    }
    status=206;
   }
+  const apk=await openVerifiedApk(file,app);
+  try{
   res.writeHead(status,{
    'Content-Type':'application/vnd.android.package-archive','Content-Length':end-start+1,
    'Accept-Ranges':'bytes','ETag':tag,'Cache-Control':'private, no-store',
    ...(attachment?{'Content-Disposition':'attachment; filename="'+app.id+'-'+app.sha256.slice(0,10)+'.apk"'}:{}),
    ...(status===206?{'Content-Range':`bytes ${start}-${end}/${size}`}:{})
   });
-  if(req.method==='HEAD')res.end();else await pipeline(createReadStream(file,{start,end}),res);
+  if(req.method==='HEAD')res.end();else await pipeline(apk.createReadStream({start,end}),res);
+  }finally{await apk.close()}
   return true;
  }
  async function route(req,res,url,session){
@@ -154,8 +156,9 @@ export function createStore({directory,owners,origin,updateOrigin='https://socia
      try{
       for await(const chunk of req){size+=chunk.length;if(size>available)throw error(413,'Хранилище APK заполнено. Удалите ненужный выпуск.');h.update(chunk);await f.writeFile(chunk)}
       // APK archives need the daemon's 180-second scan budget plus transfer/queue time.
-      await f.sync();await f.close();await scan(tmp,{timeout:240000});const android=await inspectApk(tmp,{details:true});
-      const sha256=h.digest('hex'),previous=data.apps.find(a=>a.id===m.id);
+      await f.sync();await f.close();const sha256=h.digest('hex');
+      await scan(tmp,{timeout:240000,expectedSha256:sha256});const android=await inspectApk(tmp,{details:true});
+      const previous=data.apps.find(a=>a.id===m.id);
       const publishedBaseline=previous?.publishedBaseline||(previous?.published&&previous.android?{android:previous.android,sha256:previous.sha256}:null);
       if(previous?.android){
        if(previous.android.packageName!==android.packageName||previous.android.channel!==android.channel)throw error(400,'Для другого приложения или канала создайте отдельную карточку.');
