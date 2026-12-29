@@ -137,7 +137,9 @@ export function createFootprint({redis,issuer,identity=null,now=Date.now}) {
     });
     return {settings,events:rows,now:now(),linked,truncated:!!state?.truncated,
       access:await store.access(s.sub,state?.alias),
-      topics:[...counts].map(([id,count])=>({label:topics.get(id),count})).sort((a,b)=>b.count-a.count)};
+      ...(state?.review?{review:state.review}:{}),
+      ...(state?.recovery?.length?{recovery:state.recovery}:{}),
+      topics:[...counts].map(([id,count])=>({id,label:topics.get(id),count})).sort((a,b)=>b.count-a.count)};
   }
   const importing=new Map();
   async function sync(s,loaded) {
@@ -228,7 +230,30 @@ export function createFootprint({redis,issuer,identity=null,now=Date.now}) {
         events=[];
       } else {
         if (!state) denied();
-        if (action==='ack') {
+        if (action==='recovery') {
+          if (!exact(body,'step','done') || !['access','password','bank','support','review'].includes(body.step) || typeof body.done!=='boolean') invalid();
+          const steps=new Set(state.recovery||[]);
+          if (body.done) steps.add(body.step);
+          else steps.delete(body.step);
+          if(steps.size) state.recovery=[...steps];
+          else delete state.recovery;
+        } else if (action==='privacy-clear') {
+          if (!exact(body,'category','confirm') || body.confirm!==true ||
+              !(body.category==='region'||topics.has(body.category))) invalid();
+          for (const e of events) {
+            if(body.category==='region') {
+              delete e.region;
+              delete e.markedAt;
+              delete e.markRead;
+            } else if (e.kind==='launch' && e.service===body.category) delete e.topic;
+          }
+        } else if (action==='privacy-review') {
+          if (!exact(body,'days','checked') || ![7,30,90].includes(body.days) ||
+              !exact(body.checked,'sessions','sharing','history') ||
+              !Object.values(body.checked).every(value=>value===true)) invalid();
+          const at=now();
+          state.review={at,next:at+body.days*day};
+        } else if (action==='ack') {
           if (!exact(body,'id') || typeof body.id!=='string') invalid();
           const alerts=regionAlerts(state,events);
           const event=events.find(e=>e.id===body.id && (e.risk>=40 || alerts.has(e.id)));

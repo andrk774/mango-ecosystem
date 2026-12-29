@@ -62,6 +62,47 @@ test('Anti-Fraud uses a Unix socket and pseudonyms only', async t=>{
   assert.match(seen.event_id,/^[a-f0-9]{64}$/);
   assert.ok(!JSON.stringify(seen).includes(user.sub));
 });
+test('privacy cleanup scopes to one owner, removes only chosen attributes and respects future consent',options, async t=>{
+  const {trail}=await fixture(t);
+  const settings={...on,interests:true,location:true};
+  const erase=(category,extra={})=>trail.change(user,windows,'privacy-clear',{category,confirm:true,...extra});
+  await assert.rejects(erase('region'),{status:409});
+  for(const person of [user,other]) {
+    await activate(trail,person,settings);
+    await trail.change(person,windows,'region',{lat:55,lon:35});
+    for(const service of ['cloudbox','messenger'])await trail.record(person,'launch',windows,service);
+  }
+  for(const args of [['portal'],['region',{confirm:false}],['cloudbox',{sub:other.sub}]])
+    await assert.rejects(erase(...args),{status:422});
+  const state=await erase('cloudbox');
+  assert.equal(state.events.length,3);
+  assert.deepEqual(state.topics,[{id:'messenger',label:'Общение',count:1}]);
+  assert.ok(state.events.some(e=>e.region));
+  const noMap=await erase('region');
+  assert.equal(noMap.events.some(e=>e.region),false);
+  assert.equal(noMap.settings.location,true);
+  assert.deepEqual(noMap.topics,state.topics);
+  const untouched=await trail.read(other);
+  assert.equal(untouched.topics.length,2);
+  assert.ok(untouched.events.some(e=>e.region));
+  const checked={sessions:true,sharing:true,history:true};
+  const review=(days,changes={})=>trail.change(user,windows,'privacy-review',{days,checked:{...checked,...changes}});
+  await assert.rejects(review(30,{sharing:false}),{status:422});
+  await assert.rejects(review(10),{status:422});
+  const r=await review(90);
+  assert.equal(r.review.next-r.review.at,90*86400000);
+  assert.deepEqual((await trail.read(user)).review,r.review);
+  assert.equal((await trail.read(other)).review,undefined);
+  const step=(step,done)=>trail.change(user,windows,'recovery',{step,done});
+  await assert.rejects(step('unauthorized',true),{status:422});
+  await assert.rejects(step('access',1),{status:422});
+  await Promise.all([step('access',true),step('bank',true)]);
+  assert.deepEqual((await trail.read({...user,id:'device-two'})).recovery.sort(),['access','bank']);
+  assert.equal((await trail.read(other)).recovery,undefined);
+  assert.deepEqual((await step('access',false)).recovery,['bank']);
+  assert.equal((await trail.change(user,windows,'clear',{confirm:true})).review,undefined);
+  assert.equal((await trail.read(user)).recovery,undefined);
+});
 test('default off, opt-in topics, rounded location, erasure and TTL',options, async t=>{
   const {trail,redis,issuer}=await fixture(t);
   await trail.record(user,'login',windows);
@@ -81,7 +122,7 @@ test('default off, opt-in topics, rounded location, erasure and TTL',options, as
   await trail.record(user,'launch',windows,'cloudbox');
   const r=await trail.read(user);
   assert.deepEqual(r.events.find(e=>e.current).region,{lat:55,lon:35});
-  assert.deepEqual(r.topics,[{label:'Файлы и документы',count:1}]);
+  assert.deepEqual(r.topics,[{id:'cloudbox',label:'Файлы и документы',count:1}]);
   const raw=await redis.get(eventKey);
   for (const secret of [user.id,user.sub,user.csrf,'private-ua']) assert.ok(!raw.includes(secret));
   await activate(trail);

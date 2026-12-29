@@ -140,6 +140,20 @@ input[role=switch]:checked::after {transform:translateX(20px)}
 .safety-summary p {font-size:.93rem;margin-top:9px}
 .safety.attention .safety-summary strong {color:var(--gold)}
 .inverted {margin-top:auto;align-self:flex-start}
+.privacy-inspect {display:grid;gap:14px;align-content:start}
+.privacy-inspect h3 {font-size:1.02rem;margin-top:8px}
+.privacy-inspect input[type=checkbox] {accent-color:var(--accent);height:18px;width:18px;vertical-align:middle}
+.privacy-inspect label {padding:5px 0;cursor:pointer}
+.retention-row {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:12px 0;border-top:1px solid var(--line);min-width:0}
+.retention-row .side {min-width:0;gap:3px;flex:1 1 155px}
+.privacy-inspect .text-link {justify-self:start;text-decoration:underline;text-underline-offset:3px}
+.preferences {align-self:start}
+.privacy-inspect .quiz-options {display:grid;gap:10px;align-items:start}
+.privacy-inspect .quiz-options button {justify-content:flex-start;text-align:left;height:auto;white-space:normal}
+.privacy-inspect .quiz-options button:disabled {opacity:.8}
+.privacy-inspect .lesson-result {padding:14px;background:var(--tint);border-radius:14px}
+.privacy-inspect .lesson-result:empty {display:none}
+.privacy-inspect .soft,.privacy-inspect .primary {height:auto;min-height:42px;white-space:normal}
 .help-page main {width:min(760px,92%);margin:0 auto;padding:30px 0 60px;display:grid;gap:18px}
 .help-page .brand {font-size:1.35rem;font-weight:850;color:var(--teal);justify-self:start}
 .help-page .primary {align-self:flex-start;display:inline-block;margin-top:24px;text-align:center}

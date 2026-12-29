@@ -16,7 +16,7 @@ const files=new Map(['footprint.js','footprint.css','footprint-admin.js','footpr
 const endpoints=new Map([
   [base,'GET'],[base+'/notice','GET'],[base+'/export','GET'],[base+'/admin','GET'],[base+'/admin/review','POST'],
   [clearAudit,'POST'],
-  ...['ack','clear','settings','launch','region'].map(action=>[base+'/'+action,'POST'])
+  ...['ack','clear','settings','launch','region','privacy-clear','privacy-review','recovery'].map(action=>[base+'/'+action,'POST'])
 ]);
 function render(admin,csrf,mount,issuer) {
   const devices=admin?'':esc(issuer+'/account/account-security/device-activity');

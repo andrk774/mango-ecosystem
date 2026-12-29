@@ -162,6 +162,83 @@ function setting(name, label, help, checked) {
   return h('label',{class:'switch'},box('copy',h('strong',{},label),note(help)),
     h('input',{type:'checkbox',role:'switch',name,checked}));
 }
+function privacyOverview() {
+  const expiry=new Map(), granted=new Map();
+  for(const e of [...data.events].sort((a,b)=>b.at-a.at)){
+    const k=kinds[e.kind]||'Другие события';
+    const at=e.at+data.settings.days*86400000;
+    const v=expiry.get(k)||{n:0,soon:0,at};
+    v.n++;v.soon+=Number(at<=data.now+86400000);v.at=Math.min(v.at,at);expiry.set(k,v);
+    if(['permission','permission_updated','permission_revoked'].includes(e.kind)&&!granted.has(e.service))
+      granted.set(e.service,e);
+  }
+  const regions=data.events.filter(e=>e.region).length;
+  const line=(name,text,action)=>box('retention-row',box('side',h('strong',{},name),note(text)),action);
+  const due=[...expiry].filter(([,v])=>v.soon>0);
+  const erase=(key,what)=>button('Убрать','trash',()=>confirmation('Убрать '+what+'?',
+    'История переходов и настройки сохранятся. Если сбор включён, новые действия снова появятся в статистике.',
+    'Подтвердить',()=>request('privacy-clear',{category:key,confirm:true},'Данные убраны')));
+  return h('section',{class:'panel privacy-inspect'},h('h2',{},'Что хранится в истории'),
+    note('Показаны категории и сроки. Значения полей скрыты.'),h('h3',{},'Ближайшая очистка'),
+    note(due.length?'В течение суток исчезнут записи по категориям «'+due.map(([name,v])=>name+' · '+v.soon).join('», «')+'».':'На ближайшие сутки плановой очистки нет.'),
+    [...expiry].sort(([,a],[,b])=>a.at-b.at).map(([name,v])=>line(name+' · '+v.n,
+      'Первая запись истечёт '+dateText(v.at)+' в '+timeText(v.at))),
+    h('h3',{},'Отметки и интересы'),
+    line('Отметки на карте · '+regions,'Исходные события сохраняются.',regions>0&&erase('region','все отметки на карте')),
+    (data.topics||[]).map(t=>line(t.label+' · '+t.count,'Данные для анализа интересов.',t.id&&erase(t.id,'интерес «'+t.label+'»'))),
+    !data.topics?.length&&note('Нет сохранённых интересов.'),
+    h('h3',{},'Выданные разрешения'),
+    note('Последнее событие по каждому приложению за период. Текущие права проверяйте в Mango ID.'),
+    granted.size?[...granted].map(([key,e])=>line(services[key]||'Приложение',
+      (e.kind==='permission_revoked'?'Доступ отозван':(e.scopes||[]).filter(k=>Object.hasOwn(scopes,k)).map(k=>scopes[k]).join(', ')||'Категории не указаны')+' · '+dateText(e.at))):
+      note('За период нет событий о разрешениях.'));
+}
+function privacyReview() {
+  const previous=data.review;
+  const when=at=>dateText(at,{day:'numeric',month:'long',year:'numeric'});
+  const list=[['sessions','Проверил активные сеансы'],['sharing','Проверил доступ приложений'],['history','Проверил историю и срок хранения']];
+  const checks=list.map(([name,text])=>h('label',{},h('input',{type:'checkbox',name,required:true}),' '+text));
+  const days=h('select',{'aria-label':'Повторная проверка'},[7,30,90].map(n=>h('option',{value:n,selected:n===30},'Через '+n+' дней')));
+  return h('form',{class:'panel privacy-inspect',submit:e=>{
+    e.preventDefault();
+    const fields=new FormData(e.currentTarget);
+    request('privacy-review',{days:Number(days.value),checked:Object.fromEntries(list.map(([k])=>[k,fields.has(k)]))},'Дата проверки сохранена');
+  }},h('h2',{},'Проверка приватности'),
+  previous&&note('Последняя проверка '+when(previous.at)+'. Следующая — '+when(previous.next)+'.'),
+  root.dataset.devices&&h('a',{class:'text-link',href:root.dataset.devices,rel:'noreferrer',target:'_blank'},'Открыть сеансы Mango ID ↗'),
+  root.dataset.devices&&h('a',{class:'text-link',href:root.dataset.devices.replace(/account-security\/device-activity$/,'applications'),rel:'noreferrer',target:'_blank'},'Открыть приложения Mango ID ↗'),
+  checks,note('Напоминание появится в обзоре. При очистке всей истории дата сбросится.'),days,
+  h('button',{type:'submit',class:'primary'},'Отметить проверку'));
+}
+function previewImpact(form,initial,days,duration) {
+  const preview=h('p',{class:'muted',role:'status'});
+  function update(){
+    const flags=new FormData(form);
+    const selected=Number(duration.value);
+    const impact=data.events.filter(e=>e.at<=data.now-selected*86400000);
+    const groups=[...new Set(impact.map(e=>kinds[e.kind]||'События'))];
+    preview.textContent=initial||flags.has('enabled')?[
+      'Владелец видит историю. Сотрудникам с доступом видны предупреждения под псевдонимом.',
+      !data.settings.location&&flags.has('location')?'Станет доступно ручное добавление примерного региона.':'',
+      !data.settings.interests&&flags.has('interests')?'Новые переходы начнут учитываться в интересах.':'',
+      selected<days&&impact.length?'Будет удалено записей — '+impact.length+' ('+groups.join(', ')+').':''
+    ].filter(Boolean).join(' '):'Вся личная история и дата проверки будут удалены.';
+  }
+  form.insertBefore(preview,form.querySelector('.save'));
+  form.addEventListener('change',update);update();
+}
+function alertSummary(events) {
+  const groups=new Map();
+  for(const e of events.filter(warning)){
+    const key=JSON.stringify([e.service,e.kind,e.reasons||[]]);
+    const row=groups.get(key)||{last:e.at,n:0,label:(services[e.service]||'Mango')+' · '+(e.reasons?.[0]||kinds[e.kind]||'Сигнал')};
+    row.n++;row.last=Math.max(row.last,e.at);groups.set(key,row);
+  }
+  const repeated=[...groups.values()].filter(g=>g.n>1).sort((a,b)=>b.last-a.last);
+  return repeated.length?section('Повторные предупреждения',repeated.map(g=>box('retention-row',h('strong',{},g.label),
+    note('Всего '+g.n+' · Последнее '+dateText(g.last)+' в '+timeText(g.last))))):null;
+}
+
 function settings(initial = false) {
   const {enabled, interests, location, days} = data.settings;
   const duration = h('select',{name:'days',id:'retention'},[7,30,90].map(n=>h('option',{value:n,selected:days===n},n+' дней')));
@@ -197,11 +274,12 @@ function settings(initial = false) {
     switcher.addEventListener('change',sync);
     sync();
   }
+  previewImpact(form,initial,days,duration);
   return box('settings-grid'+(initial?' welcome':''),
     initial ? box('intro',seal(),box('intro-text',h('h2',{},'История под вашим контролем'),
       h('p',{},'Смотрите, когда вы входили в аккаунт и какие сервисы открывали. Здесь же появятся предупреждения о необычных входах.'),
       h('p',{},'История начнётся после включения. Администраторы видят только предупреждения под псевдонимом.'))):form,
-    initial ? form : box('side',
+    initial ? form : box('side',privacyReview(),privacyOverview(),
       box('panel',h('h2',{},'Копия ваших данных'),note('ZIP содержит JSON и таблицу CSV. Файлы содержат личные данные и не защищены паролем.'),
         box('actions trail-files',download(),...['csv','zip'].map(format=>
           button(format.toUpperCase(),'download',()=>request('export',format))))),
@@ -320,7 +398,8 @@ function securityPanel(events) {
         'Здесь появятся события с оценкой риска от 40 из 100.')),
     top && root.dataset.devices && (top.kind==='login'||top.kind==='failed')?
       h('a',{class:'inverted',href:root.dataset.devices,rel:'noreferrer'},'Проверить сеансы Mango ID'):
-      button(top?'Проверить события':'Открыть хронологию',null,()=>{onlyWarnings=Boolean(top);location.hash='history';},'inverted'));
+      top?button('Открыть план восстановления',null,()=>{location.hash='antifraud';},'inverted'):
+        button('Открыть хронологию',null,()=>{onlyWarnings=false;location.hash='history';},'inverted'));
 }
 function topics() {
   const topics = data.topics || [];
@@ -541,12 +620,27 @@ function inspectAddress(raw, display='') {
     } catch {warnings.push('Не удалось подтвердить домен из подписи.');}
   }
   const official=!http&&!url.port&&!hasIdentity&&mangoDomains.has(host);
+  let transition=url;
+  const visited=new Set([url.origin+url.pathname]);
+  if(['vk.ru','vk.com','m.vk.ru','m.vk.com'].includes(host)&&url.pathname==='/blank.php'&&url.searchParams.has('rkn'))
+    warnings.push('Промежуточная страница VK. Параметр rkn не подтверждает владельца, регистрацию или безопасность. Конечная страница неизвестна.');
+  for(let i=0;i<5;i++){
+    const target=[...transition.searchParams].find(([k,v])=>/^(?:url|to|u|next|continue|redirect|redirect_uri|redirect_url|return_url|back|target|dest)$/i.test(k)&&/^(?:https?:)?\/\//i.test(v));
+    if(!target)break;
+    try{transition=new URL(target[1],transition);}catch{warnings.push('Вложенный адрес разобрать не удалось.');break;}
+    if(visited.has(transition.origin+transition.pathname)){
+      warnings.push('Возможна петля переходов. Адрес повторяется. Очистите поле и вернитесь к исходному сайту.');break;
+    }
+    visited.add(transition.origin+transition.pathname);
+    warnings.push('В параметрах указан возможный переход на '+transition.host+'. Реальное перенаправление не проверялось.');
+    if(i===4)warnings.push('Разбор остановлен на пятом вложенном адресе.');
+  }
   if (!official && /mango|mang0|манго/i.test(original+' '+host)) warnings.push('Этот адрес не совпадает с известными адресами Mango.');
   // Preserve encoding and ordering of all other parameters, including repeated keys.
   const query=url.search.slice(1).split('&');
   const keep=query.filter(p=>!(/^(?:utm_(?:source|medium|campaign|term|content|id)|gclid|fbclid|yclid|_openstat)$/i.test(p.split('=')[0])));
   let clean='';
-  if (keep.length<query.length && !hasIdentity && !http && !ip && !url.port &&
+  if (keep.length<query.length && !warnings.length && !hasIdentity && !http && !ip && !url.port &&
       ![...url.searchParams.keys()].some(k=>/auth|sign|x-amz|token|ticket|key|password|code|session|secret/i.test(k))){
     url.search=keep.join('&');
     clean=url.href;
@@ -557,6 +651,105 @@ function inspectAddress(raw, display='') {
 let clearInspection;
 document.addEventListener('visibilitychange',()=>{if(document.hidden)clearInspection?.()});
 window.addEventListener('pagehide',()=>clearInspection?.());
+function appAction(text){
+  const value=text.trim();
+  if(value.length>4096||/[\u0000-\u0020\u007f]/.test(value))return null;
+  if(/^sms(?:to)?:/i.test(value))return ['Сообщения','Создание СМС. Проверьте номер и возможную плату.'];
+  if(/^mailto:/i.test(value))return ['Почта','Создание письма. Проверьте адрес, копии и тему.'];
+  if(/^tg:\/\//i.test(value))return ['Telegram',/^tg:\/\/resolve[/?]/i.test(value)?'Переход к аккаунту, боту или каналу.':'Открытие внутренней ссылки. Точное действие неизвестно.'];
+  if(/^whatsapp:\/\/send[?/]/i.test(value))return ['WhatsApp','Подготовка сообщения для отправки.'];
+  if(/^market:\/\/details[?/]/i.test(value))return ['Магазин приложений','Переход на страницу приложения. Перед установкой проверьте разработчика.'];
+  return null;
+}
+function recoveryPanel(){
+  const list=[['access','Завершить чужие сеансы с доверенного устройства'],['password','Сменить пароль и проверить способы входа'],
+    ['bank','Если затронуты деньги, связаться с банком по номеру с карты'],
+    ['support','Предупредить поддержку затронутого сервиса'],['review','Повторно проверить доступ и операции']];
+  const panel=h('section',{class:'panel privacy-inspect'},h('h2',{},'План восстановления'),
+    note('При угрозе списания сразу звоните в банк. Отметки не выполняют действий за вас.'),
+    note(data.settings.enabled?'Галочки сохраняются в личной истории и видны на ваших устройствах. Снимите их, чтобы удалить отметки.':
+      'История выключена. Отметки доступны только до ухода с этой страницы.'));
+  const done=new Set(data.recovery||[]);
+  const status=h('p',{role:'status'});
+  function update(){status.textContent='Отмечено '+done.size+' из '+list.length;}
+  for(const [step,label] of list){
+    const field=h('input',{type:'checkbox',checked:done.has(step)});
+    field.addEventListener('change',async()=>{
+      if(!data.settings.enabled){
+        if(field.checked)done.add(step);else done.delete(step);
+        update();return;
+      }
+      const checked=field.checked;
+      field.checked=!checked;
+      await request('recovery',{step,done:checked},checked?'Шаг отмечен':'Отметка снята');
+      pane.querySelector('[data-step="'+step+'"]')?.focus({preventScroll:true});
+    });
+    field.dataset.step=step;
+    panel.append(h('label',{},field,' '+label));
+  }
+  update();panel.append(status,h('a',{class:'soft',href:'/safety#contacts'},'Как связаться с поддержкой'));
+  return panel;
+}
+function practicePanel(){
+  const card=h('section',{class:'panel privacy-inspect'},h('h2',{},'Тренировка безопасности'));
+  const stage=box('quiz-options');
+  const guide=[
+    'Помощь ребёнку в интернете',
+    '1. Сначала спросите, что произошло. Поблагодарите ребёнка за обращение и не обвиняйте его.',
+    '2. Не просите передавать вам пароль или одноразовый код. Ребёнок может сам открыть настройки вместе с вами.',
+    '3. При угрозе прекратите переписку. Вместе заблокируйте отправителя и отправьте жалобу в приложении. Не пересылайте личные фотографии.',
+    '4. При непосредственной опасности обратитесь в местные экстренные службы.',
+    '5. Договоритесь, к кому ещё можно обратиться и когда вместе проверить результат.'
+  ];
+  const download=button('Скачать памятку для родителей','download',()=>{
+    const url=URL.createObjectURL(new Blob(['\uFEFF'+guide.join('\n\n')],{type:'text/plain;charset=utf-8'}));
+    h('a',{href:url,download:'Mango-помощь-ребёнку.txt'}).click();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+  });
+  const tasks=[
+    ['В чате «поддержка» просит код для разблокировки. Как проверить запрос?',
+      ['Отправить код в чат','Открыть поддержку из приложения','Ответить на указанный номер'],1,
+      'Выйдите из переписки и откройте поддержку самостоятельно. Имя, аватар и номер можно подменить.'],
+    ['Учебная реакция стоит 80 ₽. Канал «Север» получит выплату после удержания комиссии. Кому вы отправляете реакцию и сколько спишут?',
+      ['Каналу «Север» · 80 ₽','Автору комментария · 80 ₽','Каналу «Север» · 0 ₽'],0,
+      'Комиссия получателя не меняет показанную сумму списания. Настоящего платежа здесь нет.'],
+    ['Коллеге нужно прочитать один документ из папки «Квартал». Что выдать?',
+      ['Доступ редактора ко всей папке','Общедоступную ссылку на папку','Чтение одного файла по приглашению'],2,
+      'Оставьте только нужное право на один файл. После завершения работы отзовите доступ.'],
+    ['Учебный файл «План.pdf» помещён в карантин. Файл нужен сегодня. Как поступить?',
+      ['Отключить защиту','Оставить файл закрытым и запросить пересмотр'],1,
+      'Сначала дождитесь результата пересмотра. Восстанавливать файл до проверки рискованно.']
+  ];
+  let score=0;
+  function start(){
+    stage.replaceChildren(note('Четыре вымышленные ситуации. Правильные ответы считаются только на этой странице. Файлы и обращения не отправляются.'),
+      button('Начать тренировку',null,()=>{score=0;show(0);},'primary'));
+  }
+  function show(i){
+    const [prompt,options,correct,explanation]=tasks[i];
+    const answer=box('lesson-result');
+    answer.setAttribute('role','status');
+    const controls=options.map((option,n)=>button(option,null,()=>{
+      for(const b of controls)b.disabled=true;
+      if(n===correct)score++;
+      answer.append(h('strong',{},n===correct?'Верно':'Правильный ответ — '+options[correct]),h('p',{},explanation));
+      const last=i===tasks.length-1;
+      const next=button(last?'Оформить учебный пересмотр':'Дальше',null,()=>{
+        if(!last)return show(i+1);
+        stage.replaceChildren(h('h3',{},'Учебное обращение принято'),
+          note('Реальных изменений нет. Правильных ответов — '+score+' из '+tasks.length+'.'),button('Пройти снова',null,start));
+        stage.querySelector('button').focus();
+      },'primary');
+      stage.append(next);next.focus();
+    }));
+    stage.replaceChildren(note('Шаг '+(i+1)+' из '+tasks.length),h('h3',{},prompt),...controls,answer);
+    controls[0].focus();
+  }
+  start();
+  card.append(stage,h('details',{},h('summary',{},guide[0]),guide.slice(1).map(note)),download);
+  return card;
+}
+
 function protection() {
   const link=h('input',{type:'text',id:'check-url',inputmode:'url',autocomplete:'off',autocorrect:'off',autocapitalize:'none',spellcheck:'false',maxlength:4096,placeholder:'https://…'});
   const label=h('input',{type:'text',id:'check-label',autocomplete:'off',spellcheck:'false',maxlength:253,placeholder:'Пример — mangoecosystem.ru'});
@@ -568,6 +761,11 @@ function protection() {
   function inspect(){
     clear();
     let result;
+    const action=appAction(link.value);
+    if(action){
+      out.append(h('h3',{},action[0]),note(action[1]),note('Приложение не запущено. Данные ссылки остаются на устройстве.'));
+      return;
+    }
     try {result=inspectAddress(link.value,label.value);}
     catch (e) {out.append(note(e.message));return;}
     if(result.phone){
@@ -628,7 +826,8 @@ function protection() {
       Object.entries(steps).map(([title,items])=>h('details',{},h('summary',{},title),h('ol',{},items.map(item=>h('li',{},item))))),
       root.dataset.devices&&h('a',{class:'soft',href:root.dataset.devices,rel:'noreferrer'},'Проверить сеансы Mango ID',ico('next')),
       h('a',{class:'text-link',href:'/safety'},'Памятка без входа в аккаунт'),
-      navLink('history','Открыть историю событий','text-link')));
+      navLink('history','Открыть историю событий','text-link')),
+    recoveryPanel(),practicePanel());
 }
 
 function render() {
@@ -653,12 +852,13 @@ function render() {
   else if (!enabled) content = view==='transfers' ? box('transfer-review',settings(true),transferLinks()) : settings(true);
   else if (view==='settings') content = settings();
   else if (view==='transfers') content = transferReview();
-  else if (view==='history') content = box('side',timeline(events),accessLog());
+  else if (view==='history') content = box('side',alertSummary(events),timeline(events),accessLog());
   else if (view==='devices') content = box('device-grid',devicePanel(events),mapPanel(events));
   else content = box('dashboard',chart(events),securityPanel(events),timeline(events,true),
     box('side', devicePanel(events,true),interests&&topics()));
   pane.replaceChildren(header(),box('shell body',heading,enabled?nav:box('safety-actions',navLink(view==='antifraud'?'settings':'antifraud',view==='antifraud'?'Настройки истории':'Защита от мошенничества','soft')),
     data.truncated && view!=='settings' && box('notice',ico('history'),'Данные могут быть неполными. История вмещает до 500 событий.'),
+    view==='overview'&&data.review&&data.review.next<=data.now&&box('notice',ico('lock'),navLink('settings','Пора повторить проверку приватности','text-link')),
     content,(!enabled||view==='settings'||view==='overview')&&socialTrail(),box('foot',ico('lock'),'Личный раздел Mango',h('span',{},'Обновлено в '+timeText(data.now)))));
   setTheme();
 }
