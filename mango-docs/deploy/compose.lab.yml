@@ -73,6 +73,9 @@ services:
     entrypoint: [/bin/sh, /opt/mango-docs/app-entrypoint.sh]
     environment:
       CB_LISTEN: :8080
+      MANGO_ANTIVIRUS_ADDR: ${MANGO_ANTIVIRUS_ADDR:-}
+      MANGO_ANTIVIRUS_SCOPE: ${MANGO_ANTIVIRUS_SCOPE:-}
+      MANGO_ANTIVIRUS_TARGETS: ${MANGO_ANTIVIRUS_TARGETS:-}
       CB_PUBLIC_URL: http://127.0.0.1:18081
       CB_DOCS_PUBLIC_URL: http://127.0.0.1:18081
       CB_DOCS_ENGINE_PUBLIC_URL: http://127.0.0.1:18082

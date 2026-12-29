@@ -15,6 +15,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/andrk774/cloudbox/internal/antivirus"
 	"log"
 	"log/slog"
 	"net/http"
@@ -49,6 +50,7 @@ func main() {
 	if err := cfg.ValidateAuth(); err != nil {
 		log.Fatal(err)
 	}
+	antivirus.Configure(cfg.DataDir, cfg.AuthMode == "ecosystem" || cfg.MangoIssuer != "")
 	setupLogging(cfg.LogFormat)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
