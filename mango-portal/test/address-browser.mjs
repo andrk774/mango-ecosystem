@@ -70,6 +70,10 @@ try{
       await byText('Убрать');
       await page.getByText(/Убрать интерес/).waitFor();
       await page.keyboard.press('Escape');
+      await page.locator('#fp-screen').click();
+      await page.getByText('Кто видит данные').waitFor();
+      assert.doesNotMatch(await page.locator('body').innerText(),/SocialNet|Общение|Разрешён доступ|В течение суток/);
+      assert.equal(await page.locator('#retention').count(),0);
     }
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     assert.deepEqual(requests,[]);assert.deepEqual(errors,[]);

@@ -836,7 +836,12 @@ function render() {
   const {enabled, days, interests} = data.settings;
   if(screened) {
     pane.replaceChildren(header(),box('shell body',box('panel blank',ico('lock'),
-      h('h2',{},'Личные данные скрыты'),note('Режим действует на этой странице до обновления.'),privacyToggle())));
+      h('h2',{},'Личные данные скрыты'),note('Режим действует на этой странице до обновления.'),
+      h('div',{class:'screened-guide'},h('h3',{},'Кто видит данные'),
+        note('История, интересы и регионы доступны владельцу.'),
+        note('Предупреждения под псевдонимом доступны сотрудникам с правом просмотра.'),
+        note('Подключённые приложения получают только разрешённые категории данных.')),
+      privacyToggle())));
     setTheme();return;
   }
   const view=currentView();
