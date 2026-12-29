@@ -13,9 +13,14 @@ try{
     await page.route('**/*',async r=>{
       const url=r.request().url();
       if(url==='https://demo.test/favicon.svg')return r.fulfill({status:204});
-      if(url==='https://demo.test/footprint')return r.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="UTF-8"><main id="footprint" data-devices="https://demo.test/account"></main><style>'+await resources('css')+'</style><script type="module">'+await resources('js')+'</script>'});
+      if(url==='https://demo.test/footprint')return r.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="UTF-8"><main id="footprint" data-devices="https://demo.test/account/account-security/device-activity"></main><style>'+await resources('css')+'</style><script type="module">'+await resources('js')+'</script>'});
       if(url==='https://demo.test/api/footprint')return r.fulfill({json:{now:Date.now(),settings:{enabled,days:30,interests:true},
-        events:enabled?[{kind:'permission',service:'socialnet',scopes:['profile','email'],at:Date.now()-29.5*86400000}]:[],
+        events:enabled?[
+          {kind:'permission',service:'socialnet',scopes:['profile','email','other'],at:Date.now()-29.5*86400000},
+          {kind:'permission_revoked',service:'messenger',at:Date.now()-86400000},
+          {kind:'permission',service:'cloudbox',scopes:['phone'],at:Date.now()-3*86400000},
+          {kind:'permission_revoked',service:'socialnet',at:Date.now()-2*86400000},
+        ]:[],
         topics:enabled?[{id:'messenger',label:'Общение',count:1}]:[],linked:true}});
       requests.push(url);return r.abort();
     });
@@ -64,6 +69,25 @@ try{
     if(enabled){
       await page.evaluate(()=>location.hash='settings');
       await page.getByText('Проверка приватности',{exact:true}).waitFor();
+      const filter=page.locator('#permission-category');
+      assert.equal(await page.locator('.permission-view a').getAttribute('href'),'https://demo.test/account/applications');
+      const cards=page.locator('.permission-card');
+      assert.equal(await cards.count(),3);
+      await filter.selectOption('email');
+      assert.equal(await cards.count(),1);
+      await cards.locator('summary').click();
+      const old=await cards.innerText();
+      assert.match(old,/SocialNet/);assert.match(old,/Доступ отозван/);
+      assert.match(old,/могло сохранить/);
+      assert.match(old,/Профиль, Электронная почта/);
+      assert.doesNotMatch(old,/other|CloudBox|Телефон/);
+      assert.equal(await cards.locator('li').count(),2);
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await filter.selectOption('address');assert.equal(await cards.count(),0);
+      await filter.selectOption('phone');assert.match(await cards.innerText(),/CloudBox/);
+      await filter.selectOption('');
+      await cards.first().locator('summary').click();
+      assert.match(await cards.first().innerText(),/нет сведений о составе/);
       assert.match(await page.locator('body').innerText(),/В течение суток/);
       await page.locator('#retention').selectOption('7');
       await page.getByText(/Будет удалено записей — 1/).waitFor();

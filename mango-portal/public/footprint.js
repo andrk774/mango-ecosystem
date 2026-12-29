@@ -162,15 +162,62 @@ function setting(name, label, help, checked) {
   return h('label',{class:'switch'},box('copy',h('strong',{},label),note(help)),
     h('input',{type:'checkbox',role:'switch',name,checked}));
 }
+function permissionHistory() {
+  const descriptions={
+    profile:'Имя и фотография могут использоваться для отображения профиля.',
+    email:'Адрес и признак подтверждения почты позволяют сопоставить аккаунт и связаться с вами.',
+    phone:'Номер может использоваться для связи и подтверждения контакта.',
+    address:'Почтовый адрес может быть передан для заполнения данных получателя.',
+    offline_access:'Приложение может обновлять доступ, когда вы не пользуетесь им.'
+  };
+  const records=new Map();
+  for(const e of [...data.events].sort((a,b)=>b.at-a.at)){
+    if(!['permission','permission_updated','permission_revoked'].includes(e.kind))continue;
+    if(!records.has(e.service))records.set(e.service,[]);
+    records.get(e.service).push(e);
+  }
+  if(!records.size)return note('За период нет событий о разрешениях.');
+  const list=h('div',{'aria-live':'polite',id:'permission-matches'});
+  const filter=h('select',{id:'permission-category',change:draw},
+    h('option',{value:''},'Все категории'),Object.entries(scopes).map(([k,v])=>h('option',{value:k},v)));
+  const fields=e=>Object.keys(scopes).filter(k=>e.scopes?.includes(k));
+  const date=e=>dateText(e.at,{year:'numeric',month:'long',day:'numeric'})+' в '+timeText(e.at);
+  function draw(){
+    const cards=[];
+    for(const [key,events] of records){
+      const seen=new Set(events.flatMap(fields));
+      if(filter.value&&!seen.has(filter.value))continue;
+      const last=events[0], revoked=last.kind==='permission_revoked';
+      const known=fields(last), remaining=[...seen].filter(k=>!known.includes(k));
+      const labels=keys=>keys.map(k=>scopes[k]).join(', ');
+      cards.push(h('details',{class:'permission-card'},h('summary',{},
+        h('strong',{},services[key]||'Приложение'),note(kinds[last.kind]+' · '+date(last))),
+        known.length?note('В последнем событии — '+labels(known)):!revoked&&note('Состав последнего разрешения неизвестен.'),
+        !!remaining.length&&note('В более ранних событиях — '+labels(remaining)+'. Приложение могло сохранить эти сведения.'),
+        revoked&&!seen.size&&note('За этот период нет сведений о составе прежнего доступа.'),
+        [...seen].map(k=>box('retention-row',box('side',h('strong',{},scopes[k]),note(descriptions[k])))),
+        h('h4',{},'История согласий'),
+        h('ol',{},events.map(e=>h('li',{},date(e)+' · '+kinds[e.kind]+
+          (e.kind==='permission_revoked'?'':' · '+(labels(fields(e))||'Категории не указаны')))))));
+    }
+    list.replaceChildren(note('Приложений в истории — '+cards.length),...cards);
+  }
+  draw();
+  return box('permission-view',note('Фильтр охватывает все сохранённые события, включая отозванные разрешения. Состав текущего доступа проверяйте в Mango ID.'),
+    h('label',{for:'permission-category'},'Категория данных'),filter,list,
+    note('Пояснения описывают возможности разрешений. Фактическое получение и использование данных проверить здесь нельзя.'),
+    h('h4',{},'Перед отключением'),
+    note('При отзыве согласия для следующего входа может понадобиться повторное разрешение. Уже сохранённые сведения останутся в приложении. Для завершения работы на устройстве отдельно проверьте сеансы.'),
+    root.dataset.devices?.endsWith('/account/account-security/device-activity')&&
+      h('a',{class:'soft',rel:'noreferrer',href:root.dataset.devices.replace(/account-security\/device-activity$/,'applications')},'Открыть приложения Mango ID',ico('next')));
+}
 function privacyOverview() {
-  const expiry=new Map(), granted=new Map();
+  const expiry=new Map();
   for(const e of [...data.events].sort((a,b)=>b.at-a.at)){
     const k=kinds[e.kind]||'Другие события';
     const at=e.at+data.settings.days*86400000;
     const v=expiry.get(k)||{n:0,soon:0,at};
     v.n++;v.soon+=Number(at<=data.now+86400000);v.at=Math.min(v.at,at);expiry.set(k,v);
-    if(['permission','permission_updated','permission_revoked'].includes(e.kind)&&!granted.has(e.service))
-      granted.set(e.service,e);
   }
   const regions=data.events.filter(e=>e.region).length;
   const line=(name,text,action)=>box('retention-row',box('side',h('strong',{},name),note(text)),action);
@@ -187,11 +234,7 @@ function privacyOverview() {
     line('Отметки на карте · '+regions,'Исходные события сохраняются.',regions>0&&erase('region','все отметки на карте')),
     (data.topics||[]).map(t=>line(t.label+' · '+t.count,'Данные для анализа интересов.',t.id&&erase(t.id,'интерес «'+t.label+'»'))),
     !data.topics?.length&&note('Нет сохранённых интересов.'),
-    h('h3',{},'Выданные разрешения'),
-    note('Последнее событие по каждому приложению за период. Текущие права проверяйте в Mango ID.'),
-    granted.size?[...granted].map(([key,e])=>line(services[key]||'Приложение',
-      (e.kind==='permission_revoked'?'Доступ отозван':(e.scopes||[]).filter(k=>Object.hasOwn(scopes,k)).map(k=>scopes[k]).join(', ')||'Категории не указаны')+' · '+dateText(e.at))):
-      note('За период нет событий о разрешениях.'));
+    h('h3',{},'Выданные разрешения'),permissionHistory());
 }
 function privacyReview() {
   const previous=data.review;

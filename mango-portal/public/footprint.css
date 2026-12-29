@@ -412,3 +412,9 @@ dialog .muted {margin-block:16px 22px}
 .qr-options {gap:6px}
 .qr-options button {text-align:left;justify-content:flex-start;white-space:normal}
 .qr-options button[aria-pressed=true] {color:var(--teal);background:var(--tint);outline:1px solid var(--teal)}
+.permission-view select{display:block;width:100%;min-height:44px;margin:8px 0 15px;padding:9px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:inherit;font:inherit}
+.permission-card{padding:14px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.permission-card summary{cursor:pointer;min-height:44px}
+.permission-card summary p{margin:5px 0}
+.permission-card ol{padding-inline-start:20px;line-height:1.6}
+.permission-view a{white-space:normal;overflow-wrap:anywhere}
