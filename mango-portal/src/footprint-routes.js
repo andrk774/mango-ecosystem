@@ -10,7 +10,8 @@ const personal='/footprint';
 const admin='/admin/footprint';
 const base='/api/footprint';
 const clearAudit=base+'/admin/audit/clear';
-const files=new Map(['footprint.js','footprint.css','footprint-admin.js','footprint-admin.css','footprint-links.js']
+const files=new Map(['footprint.js','footprint.css','footprint-admin.js','footprint-admin.css','footprint-links.js',
+  'footprint-qr.js','footprint-reader.js','footprint-decoder.js']
   .map(file=>['/'+file, new URL('../public/'+file,import.meta.url)]));
 const endpoints=new Map([
   [base,'GET'],[base+'/notice','GET'],[base+'/export','GET'],[base+'/admin','GET'],[base+'/admin/review','POST'],
@@ -27,6 +28,33 @@ function render(admin,csrf,mount,issuer) {
 <script type="module" src="${esc(mount)}/${name}.js"></script></head><body>
 <main id="${name}" data-csrf="${esc(csrf)}" data-mount="${esc(mount)}" data-devices="${devices}"></main>
 <noscript>Для просмотра этого раздела включите JavaScript.</noscript></body></html>`;
+}
+function renderHelp(issuer) {
+  const sessions=esc(issuer+'/account/account-security/device-activity');
+  return `<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Помощь с безопасностью · Mango</title><link rel="stylesheet" href="/footprint.css"></head>
+<body class="help-page"><main>
+<a class="brand" href="/">Mango</a>
+<section class="intro"><h1>Как защитить аккаунт</h1>
+<p>Если вы потеряли телефон или заметили чужой вход, откройте Mango ID на другом устройстве. После входа завершите незнакомые сеансы и сеанс потерянного телефона.</p>
+<a class="primary" href="${sessions}">Проверить сеансы Mango ID ↗</a></section>
+<section class="panel"><h2>Что произошло?</h2>
+<details><summary>Просят перевести деньги для разблокировки</summary>
+<p>Прекратите разговор. Не переводите деньги и не сообщайте код. Самостоятельно откройте <a href="${esc(issuer+'/account/')}">личный кабинет Mango ID</a> и проверьте, доступен ли вход. Если уже заплатили, позвоните в банк по номеру с карты и сообщите об операции.</p></details>
+<details><summary>Потерял телефон</summary>
+<p>Завершите его сеанс по кнопке выше. Через оператора заблокируйте SIM-карту. Воспользуйтесь штатным поиском устройства и заблокируйте экран удалённо. Смените пароль с доверенного устройства.</p></details>
+<details><summary>Посторонние пишут от моего имени</summary>
+<p>С другого устройства смените пароль и завершите чужие сеансы. Предупредите близких по другому каналу. Для SocialNet откройте <a href="https://social.mangoecosystem.ru/support">раздел обращений</a>. Для отправки обращения потребуется вход.</p></details>
+<details><summary>Уже сообщил код</summary>
+<p>Если это код входа, смените пароль и проверьте сеансы. Если это код платежа, откройте приложение банка, проверьте операции и немедленно обратитесь в банк.</p></details>
+</section>
+<section class="panel" id="contacts"><h2>Как проверить, кто звонит</h2>
+<p>Номер на экране можно подменить. Завершите разговор и откройте нужный сервис сами. Никому не сообщайте пароли и коды из СМС.</p>
+<ul><li><a href="${esc(issuer+'/account/')}">Mango ID · управление аккаунтом</a></li>
+<li><a href="https://social.mangoecosystem.ru/help">SocialNet · справка</a></li>
+<li><a href="https://social.mangoecosystem.ru/support">SocialNet · мои обращения</a></li></ul></section>
+</main></body></html>`;
 }
 async function parse(req) {
   if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']||'')) fail(415,'Ожидается JSON.');
@@ -49,7 +77,8 @@ export function createFootprintRoutes({redis,issuer,send,owners,origin,consoleMo
   async function route(req,res,url,session) {
     const path=url.pathname;
     const page=path===personal||path===admin;
-    if (!page&&!endpoints.has(path)&&!files.has(path)) return false;
+    const help=path==='/safety'&&!consoleMode;
+    if (!page&&!help&&!endpoints.has(path)&&!files.has(path)) return false;
     const answer=(status,body,type='application/json; charset=utf-8')=>{
       res.writeHead(status,{'Content-Type':type,'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer',
         'X-Content-Type-Options':'nosniff','Permissions-Policy':path===personal?'geolocation=(self)':'geolocation=()'});
@@ -61,6 +90,7 @@ export function createFootprintRoutes({redis,issuer,send,owners,origin,consoleMo
       const staff=path===admin||path===base+'/admin'||path.startsWith(base+'/admin/');
       const method=endpoints.get(path)||'GET';
       if (req.method!==method) {res.setHeader('Allow',method);return answer(405,{error:'Метод не поддерживается.'});}
+      if (help) return answer(200,renderHelp(issuer),'text/html; charset=utf-8');
       if (files.has(path)) return answer(200,readFileSync(files.get(path),'utf8'),
         path.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8');
       if (!consoleMode && consoleDestination && staff) {

@@ -193,6 +193,14 @@ test('real HTTP, mounted console and privacy endpoints',options,async t=>{
   assert.equal((await call(api)).status,401);
   assert.equal((await call(clearAudit,{confirm:true})).status,401);
   assert.equal((await call('/footprint')).status,303);
+  const help=await call('/safety?test=do-not-echo');
+  assert.equal(help.status,200);
+  assert.equal(help.headers.get('referrer-policy'),'no-referrer');
+  assert.match(help.headers.get('cache-control'),/no-store/);
+  const instructions=await help.text();
+  assert.ok(instructions.includes(issuer+'/account/account-security/device-activity'));
+  assert.doesNotMatch(instructions,/do-not-echo|<script|data-csrf/);
+  assert.equal((await call('/safety',{})).status,405);
   current={...user,isOps:true};
   assert.equal((await call(api+'/admin')).status,403);
   assert.equal((await call(clearAudit,{confirm:true})).status,403);

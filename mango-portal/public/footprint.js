@@ -318,7 +318,9 @@ function securityPanel(events) {
         events.length ? 'Нет новых предупреждений' : 'Ожидаем события'),
       h('p',{},top ? 'Наибольший риск — '+top.risk+' из 100. '+(top.reasons?.[0]||'Проверьте, узнаёте ли вы этот вход.') :
         'Здесь появятся события с оценкой риска от 40 из 100.')),
-    button(top?'Проверить события':'Открыть хронологию',null,()=>{onlyWarnings=Boolean(top);location.hash='history';},'inverted'));
+    top && root.dataset.devices && (top.kind==='login'||top.kind==='failed')?
+      h('a',{class:'inverted',href:root.dataset.devices,rel:'noreferrer'},'Проверить сеансы Mango ID'):
+      button(top?'Проверить события':'Открыть хронологию',null,()=>{onlyWarnings=Boolean(top);location.hash='history';},'inverted'));
 }
 function topics() {
   const topics = data.topics || [];
@@ -552,6 +554,9 @@ function inspectAddress(raw, display='') {
   return {host:url.host,original,official,warnings,clean};
 }
 
+let clearInspection;
+document.addEventListener('visibilitychange',()=>{if(document.hidden)clearInspection?.()});
+window.addEventListener('pagehide',()=>clearInspection?.());
 function protection() {
   const link=h('input',{type:'text',id:'check-url',inputmode:'url',autocomplete:'off',autocorrect:'off',autocapitalize:'none',spellcheck:'false',maxlength:4096,placeholder:'https://…'});
   const label=h('input',{type:'text',id:'check-label',autocomplete:'off',spellcheck:'false',maxlength:253,placeholder:'Пример — mangoecosystem.ru'});
@@ -567,7 +572,8 @@ function protection() {
     catch (e) {out.append(note(e.message));return;}
     if(result.phone){
       out.append(h('h3',{},'Вызов номера'),h('bdi',{dir:'ltr'},result.phone),
-        note('Звонок начнётся только после подтверждения в приложении телефона.'),
+        note('Номер звонящего можно подменить. Проверьте его по независимому источнику.'),
+        h('a',{class:'text-link',href:'/safety#contacts'},'Официальные каналы Mango и SocialNet'),
         h('a',{class:'soft',href:'tel:'+result.phone},'Перейти к набору номера'));
       return;
     }
@@ -584,23 +590,50 @@ function protection() {
   }
   for(const field of [link,label])field.addEventListener('keydown',e=>{if(e.key==='Enter')inspect();if(e.key==='Escape')cancel();});
   const steps={
-    'Сообщил пароль или код':['На доверенном устройстве завершите незнакомые сеансы Mango ID.','Смените пароль и проверьте способы входа и резервную почту.','Проверьте разрешения приложений и предупредите контакты о подозрительных сообщениях.'],
+    'Сообщил пароль или код входа':['На доверенном устройстве завершите незнакомые сеансы Mango ID.','Смените пароль и проверьте способы входа и резервную почту.','Проверьте разрешения приложений и предупредите контакты о подозрительных сообщениях.'],
+    'Передал код подтверждения платежа':['Откройте приложение банка самостоятельно. Проверьте сумму, статус и получателя операции.','Позвоните в банк по номеру на карте. Уточните возможность отмены платежа и блокировки карты.','Никому не передавайте следующий код, даже если вам предлагают возврат.'],
     'Потерял телефон':['На другом устройстве завершите сеанс потерянного телефона.','Свяжитесь с оператором для блокировки SIM-карты.','Воспользуйтесь штатным поиском устройства, затем проверьте настройки входа.'],
     'Отправил деньги':['Сразу свяжитесь с банком через официальное приложение или по номеру на карте.','Уточните возможность остановки операции и заблокируйте скомпрометированную карту.','Сохраните номер операции и переписку. Никому не передавайте коды возврата.'],
     'Открыл подозрительное вложение':['Закройте файл. Если он запускался, отключите устройство от сети.','С другого устройства проверьте активные сеансы. Сообщите о происшествии своей службе поддержки.','Выполните проверку штатным средством защиты и не пересылайте сам файл.'],
     'Не доверяю этому чату':['Прекратите разговор. Не устанавливайте приложения по просьбе собеседника.','Самостоятельно откройте знакомое приложение или позвоните по ранее сохранённому номеру.','Проверьте просьбу другим способом связи, прежде чем отправлять данные или деньги.']
   };
-  return box('safety-grid',
-    box('panel safety-card',h('h2',{},'Проверить ссылку'),note('Адрес разбирается только в браузере. Проверка не открывает сайт и не сохраняет ссылку в истории Mango.'),
+  const host=box('qr-reader');
+  const address=box('inspection',note('Адрес разбирается только в браузере. Проверка не открывает сайт и не сохраняет ссылку в истории Mango.'),
       h('label',{},'Ссылка',link),h('label',{},'Домен в подписи · необязательно',label),
-      box('safety-actions',button('Проверить','antifraud',inspect,'primary'),button('Очистить','close',cancel)),out),
+      box('safety-actions',button('Проверить','antifraud',inspect,'primary'),button('Очистить','close',cancel)),out);
+  let wipe;
+  clearInspection=()=>{wipe?.();link.value='';label.value='';clear();};
+  const switcher=box('qr-mode');
+  const select=async qr=>{
+    clearInspection?.();
+    address.hidden=qr;
+    host.hidden=!qr;
+    linkMode.setAttribute('aria-pressed',String(!qr));
+    qrMode.setAttribute('aria-pressed',String(qr));
+    if(qr&&!wipe){
+      host.replaceChildren(note('Загружаем сканер…'));
+      try{
+        const {showReader}=await import('./footprint-qr.js');
+        if(host.isConnected&&!host.hidden&&!wipe)wipe=showReader(host,{h,box,note,button,inspect:inspectAddress});
+      }catch{host.replaceChildren(note('Сканер пока недоступен. Повторите попытку.'));}
+    }
+  };
+  const linkMode=button('Ссылка',null,()=>{if(address.hidden)select(false)});
+  const qrMode=button('QR-код',null,()=>{if(host.hidden||!wipe)select(true)});
+  switcher.append(linkMode,qrMode);
+  select(false);
+  return box('safety-grid',
+    box('panel safety-card',h('h2',{},'Проверить ссылку или QR-код'),switcher,address,host),
     box('panel safety-card',h('h2',{},'Кажется, меня обманули'),note('Выберите ситуацию. Эти действия можно выполнить до ответа поддержки.'),
       Object.entries(steps).map(([title,items])=>h('details',{},h('summary',{},title),h('ol',{},items.map(item=>h('li',{},item))))),
       root.dataset.devices&&h('a',{class:'soft',href:root.dataset.devices,rel:'noreferrer'},'Проверить сеансы Mango ID',ico('next')),
+      h('a',{class:'text-link',href:'/safety'},'Памятка без входа в аккаунт'),
       navLink('history','Открыть историю событий','text-link')));
 }
 
 function render() {
+  clearInspection?.();
+  clearInspection=undefined;
   const {enabled, days, interests} = data.settings;
   if(screened) {
     pane.replaceChildren(header(),box('shell body',box('panel blank',ico('lock'),
