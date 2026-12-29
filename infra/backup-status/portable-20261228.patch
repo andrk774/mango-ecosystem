@@ -1,0 +1,22 @@
+--- a/portable.py
++++ b/portable.py
+@@ -13,4 +13,4 @@
+            'hits,reads,temp_bytes,calls,micros,probe_ms,tps,mean_ms,hit_pct,profile,similar_at,ready')
+-# Reviewed export_points retry fix. Never learn the expected digest from the running host.
+-MAIN_HASH='72195372d6639a303f8720f0b337e0b0b891cfadafda4ac1e460e476615fe37d'
++# Reviewed restore role provisioning on 2026-12-28. Capture paths unchanged. Never learn the expected digest from the running host.
++MAIN_HASH='6a17ebbaf55a25441686bd2873227c78e813113d92fe78f9796b9bee7040d188'
+ PSQL = ['docker','exec','-i',STATS,'psql','-XqAt','-v','ON_ERROR_STOP=1']
+--- a/portable.sha
++++ b/portable.sha
+@@ -1 +1 @@
+-4f16aadf758a0495191ef1c8b2d99295e04a2228a8daebc2b62eafefb8407811
++b04c95912cc931b02876b548892ea830c3dbd2094e278ccf54ecf64901a24d79
+--- a/PORTABLE-SHA
++++ b/PORTABLE-SHA
+@@ -1,3 +1,3 @@
+-4f16aadf758a0495191ef1c8b2d99295e04a2228a8daebc2b62eafefb8407811  portable.py
+-084e39a5b7acb2aac771dc4092762bd8a24893dae01622264bab5ef198f6ff40  portable.sha
++b04c95912cc931b02876b548892ea830c3dbd2094e278ccf54ecf64901a24d79  portable.py
++8678ea94b87c36022b061c9656b6903c3fe4897c9d1dca9f41070f34bd709219  portable.sha
+ 07c5aeef18577f8b829affcdbc5987194cb19982001e03ca6d389201969d012d  install_portable.py
