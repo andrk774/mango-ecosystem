@@ -1,11 +1,11 @@
-FROM node:24.22.1-alpine AS live
+FROM node:26.15.1-alpine AS live
 WORKDIR /app/tools/live
 COPY tools/live/package*.json ./
 RUN npm ci --legacy-peer-deps --ignore-scripts --no-audit
 COPY tools/live ./
 RUN mkdir -p /app/src && node build.cjs
 
-FROM node:24.22.1-alpine
+FROM node:26.15.1-alpine
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev --ignore-scripts
