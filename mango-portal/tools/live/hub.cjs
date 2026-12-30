@@ -1,3 +1,4 @@
+const {capacity,workspace}=require('./limits.cjs')
 const {WebSocketServer} = require('ws')
 const {OpenFeature,InMemoryProvider} = require('@openfeature/server-sdk')
 const {BasicTracerProvider, SimpleSpanProcessor} = require('@opentelemetry/sdk-trace-base')
@@ -55,7 +56,8 @@ function frame(write){
   return enc.toUint8Array(e)
 }
 function install({server,origin,session,team,percent}){
-  const rooms=new Map()
+  const rooms=new Map(),slots=capacity()
+  let queuedBytes=0
   const wss=new WebSocketServer({noServer:true,maxPayload:maxBytes+32,perMessageDeflate:false})
   async function access(req,space){
     const user=await session(req)
@@ -72,7 +74,7 @@ function install({server,origin,session,team,percent}){
       rooms.set(space,room)
     }
     room.peers.add(socket)
-    let pending=0,chain=Promise.resolve(),credit=100,start=Date.now()
+    let pending=0,inFlight=0,chain=Promise.resolve(),credit=100,start=Date.now()
     const validate=async()=>{
       if((await access(req,space)).id!==auth.id)throw Error('Session expired')
     }
@@ -86,8 +88,15 @@ function install({server,origin,session,team,percent}){
     socket.on('error',()=>socket.terminate())
     socket.on('message',(bytes,binary)=>{
       if(Date.now()-start>1000){credit=100;start=Date.now()}
-      if(!binary||--credit<0||++pending>24)return socket.close(1008)
+      if(socket.readyState!==1)return
+      const count=bytes.length
+      if(!binary||--credit<0||pending>=24||inFlight+count>3*maxBytes||queuedBytes+count>16*maxBytes)
+        return socket.close(1008)
+      pending++
+      inFlight+=count
+      queuedBytes+=count
       chain=chain.then(async()=>{
+        if(socket.readyState!==1)return
         await validate()
         if(socket.readyState!==1)return
         const reader=dec.createDecoder(bytes)
@@ -96,6 +105,7 @@ function install({server,origin,session,team,percent}){
         if(type!==0)throw Error('Protocol')
         const kind=dec.readVarUint(reader)
         if(kind===0){
+          if(socket.bufferedAmount>2*maxBytes)return socket.close(1008)
           socket.send(frame(e=>sync.readSyncStep1(reader,e,room.doc)))
           return
         }
@@ -122,7 +132,7 @@ function install({server,origin,session,team,percent}){
           }
         }catch(err){span.setStatus({code:2});throw err}
         finally{copy.destroy();span.end()}
-      }).catch(()=>socket.close(1008)).finally(()=>pending--)
+      }).catch(()=>socket.close(1008)).finally(()=>{pending--;inFlight-=count;queuedBytes-=count})
     })
     socket.member=auth.id
     socket.send(frame(e=>sync.writeSyncStep1(e,room.doc)))
@@ -130,11 +140,19 @@ function install({server,origin,session,team,percent}){
   server.on('upgrade',async(req,socket,head)=>{
     socket.on('error',()=>socket.destroy())
     const match=/^\/work\/live\/([1-9]\d{0,12})$/.exec(req.url)
-    if(!match||req.headers.origin!==origin||wss.clients.size>=96||rooms.size>=48)return socket.destroy()
+    if(!match||req.headers.origin!==origin||req.method!=='GET')return socket.destroy()
+    const lease=slots.begin()
+    if(!lease)return socket.destroy()
+    socket.once('close',lease.release)
+    const deadline=setTimeout(()=>socket.destroy(),10000)
+    deadline.unref()
+    socket.once('close',()=>clearTimeout(deadline))
     const space=Number(match[1])
     try{
       const auth=await access(req,space)
+      if(socket.destroyed||!lease.confirm(auth.id,space))return socket.destroy()
       wss.handleUpgrade(req,socket,head,ws=>{
+        clearTimeout(deadline)
         try{attach(ws,req,space,auth)}catch{ws.close(1011)}
       })
     }catch{socket.destroy()}
@@ -155,7 +173,7 @@ function install({server,origin,session,team,percent}){
     if(/^\/work\/live\/fonts\/[a-zA-Z]+\/[a-zA-Z0-9_-]+\.woff2$/.test(path)){
       try{return send(200,loadFont(path.slice(11)),'font/woff2')}catch{return send(404,'')}
     }
-    const space=Number(url.searchParams.get('space'))
+    const space=workspace(url)
     if(path!=='/work/live'||!Number.isSafeInteger(space)||space<=0)return send(404,'Нет такой доски')
     try{
       const auth=await access(req,space)
