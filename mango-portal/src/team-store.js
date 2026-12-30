@@ -249,5 +249,16 @@ export function openTeam(directory,{rooms=[],aliases={},outgoing=false}={}){
    return {};
   });
  }
- return {account,state,mutate,letter,limit,reserveAI,relay,close:()=>db.close()};
+ function live(id,space){
+  membership(id,space);
+  db.exec('CREATE TABLE IF NOT EXISTS shared_docs(space INTEGER PRIMARY KEY REFERENCES spaces(id) ON DELETE CASCADE, data BLOB NOT NULL CHECK(length(data)<=524288))');
+  return {id,read(){membership(id,space);return get('SELECT data FROM shared_docs WHERE space=?',space)?.data;},
+   write(data){
+    change(()=>{
+     membership(id,space);
+     run('INSERT INTO shared_docs(space,data) VALUES(?,?) ON CONFLICT(space) DO UPDATE SET data=excluded.data',space,data);
+    });
+   }};
+ }
+ return {live,membership,account,state,mutate,letter,limit,reserveAI,relay,close:()=>db.close()};
 }

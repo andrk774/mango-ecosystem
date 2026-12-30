@@ -169,7 +169,7 @@ function calendar(){
 }
 function board(){
  return hero('Общая доска','Перетаскивайте карточки или нажмите для редактирования. Обновление каждые 8 секунд.',action('newcard','Добавить идею','','primary'))+
- `<div class="tools">${selectSpace()}${action('ideas','Итоги в Mango AI')}</div><div id="canvas"><div id="sheet">${state.cards.map(c=>`<button class="sticky ${esc(c.color)}" data-id="${c.id}" data-do="card"><span>${esc(c.body)}</span><small>${esc(c.author)}</small></button>`).join('')||empty('▤','Нажмите «Добавить идею», чтобы начать.')}</div></div>`;
+ `<div class="tools">${selectSpace()}<a href="/work/live?space=${space}">Заметки и рисунки ↗</a>${action('ideas','Итоги в Mango AI')}</div><div id="canvas"><div id="sheet">${state.cards.map(c=>`<button class="sticky ${esc(c.color)}" data-id="${c.id}" data-do="card"><span>${esc(c.body)}</span><small>${esc(c.author)}</small></button>`).join('')||empty('▤','Нажмите «Добавить идею», чтобы начать.')}</div></div>`;
 }
 function materialPicker(){
  const rows=kind==='Mail'?[...state.inbox.map(m=>[m.id,'Входящие · '+m.subject]),...state.sent.map(m=>[m.id,'Отправленные · '+m.subject])]:
@@ -196,7 +196,7 @@ function ai(){
  </div>
  <label>Тема или вопрос<textarea name="question" rows="1" maxlength="600" required>${esc(question)}</textarea></label>
  <div class="line"><div class="actions"><button class="primary" value="local">${icon('ai')}Сделать выдержку</button>${state.gateway?'<button value="gateway">Спросить модель</button>':''}</div>
- <small>Используется только выбранный текст</small></div></form>
+ <small>Перед отправкой модели скроем распознанные контакты и номера. Проверьте текст вручную.</small></div></form>
  ${answer?`<div class="panel stack"><h2>Результат</h2><pre>${esc(answer)}</pre>${action('share','В черновик письма')}</div>`:''}`;
 }
 function render(){

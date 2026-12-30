@@ -1,0 +1,14 @@
+body{margin:0;background:#f4f6fc;color:#182039;font:16px system-ui,sans-serif}
+body>header,body>main{display:flex;align-items:center;padding:14px 22px;gap:16px;flex-wrap:wrap}
+body>header{background:white;border-bottom:1px solid #e5e7f0}
+body>header a{color:#5147b4;text-decoration:none;font-weight:600}
+body>header output{margin-left:auto;color:#4d566f;font-size:14px}
+body>main{align-items:stretch;height:calc(100dvh - 90px);flex-wrap:nowrap}
+body>main>section,#drawing{background:white;border:1px solid #e3e6f2;box-shadow:0 3px 9px #132b5906;border-radius:16px;overflow:hidden}
+body>main>section{width:clamp(230px,24vw,380px);padding:18px;display:flex;gap:12px;flex-direction:column}
+#note{resize:none;flex:1;min-height:110px;border:0;border-radius:8px;background:#fafbff;color:#1c253b;padding:10px;font:16px/1.6 system-ui,sans-serif}
+body>main>section label:first-child{font-weight:700;font-size:19px}
+.offline,body>main>section small{font-size:14px;line-height:1.45}
+body>main>section small{color:#56607c;font-size:12px}
+#drawing{min-width:0;flex:1;position:relative}
+@media(max-width:820px){body>main{height:auto;flex-direction:column;padding:10px}body>main>section{width:auto}#drawing{flex:none;height:76dvh}body>header{gap:8px;padding:10px}body>header output{width:100%}}

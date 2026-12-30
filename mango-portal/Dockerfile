@@ -1,9 +1,18 @@
+FROM node:24.22.1-alpine AS live
+WORKDIR /app/tools/live
+COPY tools/live/package*.json ./
+RUN npm ci --legacy-peer-deps --ignore-scripts --no-audit
+COPY tools/live ./
+RUN mkdir -p /app/src && node build.cjs
+
 FROM node:24.22.1-alpine
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev --ignore-scripts
 COPY src ./src
 COPY public ./public
+COPY --from=live /app/src/live-hub.cjs ./src/live-hub.cjs
+COPY --from=live /app/public/live ./public/live
 RUN mkdir -p /app/apk-store && chown node:node /app/apk-store
 USER node
 EXPOSE 8080

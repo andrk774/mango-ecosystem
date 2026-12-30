@@ -75,6 +75,7 @@ const configuration=createConfiguration({redis,owners:opsOwners,origin,agentToke
 const ops=createOps({redis,consoleMode,owners:opsOwners,origin,readStatus:()=>JSON.parse(readFileSync('/run/mango-ops/status.json','utf8'))});
 const antivirusAdmin=createAntivirusAdmin({owners:opsOwners,origin});
 const team=createTeam(origin);
+let live;
 const footprint=createFootprintRoutes({
   redis,issuer,send:fetch,owners:opsOwners,origin,consoleMode,mount,consoleDestination
 });
@@ -155,6 +156,7 @@ const server = http.createServer(async (req,res)=>{
       if(access!==200)return send(res,403,'Доступ к управлению запрещён','text/plain; charset=utf-8');
       return send(res,200,adminOverview());
     }
+    if(live&&await live(req,res,url,session))return;
     if(!consoleMode&&await team(req,res,url,session))return;
     if(await configuration(req,res,url,session))return;
     if(await antivirusAdmin(req,res,url,session))return;
@@ -179,5 +181,17 @@ const server = http.createServer(async (req,res)=>{
   }catch{console.error('request_failed',req.method,req.url?.split('?')[0]);send(res,503,'Операция не завершена. Повторите вход или попробуйте позднее.');}
 });
 server.requestTimeout=600000;server.headersTimeout=10000;
+if(!consoleMode){
+  const {default:hub}=await import('./live-hub.cjs');
+  live=hub.install({server,origin,team,
+    session:async req=>{
+      const id=cookies(req)[sessionCookie];
+      if(!id)return null;
+      const raw=await redis.get(sessionKey(id));
+      return raw?requestSession(JSON.parse(raw),id,opsOwners):null;
+    },
+    percent:async()=>Number(await redis.get(prefix+'collaboration-percent')??process.env.TEAM_LIVE_PERCENT??100)
+  });
+}
 server.listen(Number(process.env.PORT||8080),'0.0.0.0');
 for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>server.close(()=>redis.quit().then(()=>process.exit(0))));

@@ -38,6 +38,8 @@ jobs:
           cache: npm
           cache-dependency-path: mango-portal/package-lock.json
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix tools/live --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+      - run: node tools/live/build.cjs
       - run: npm run check
       - run: npm test
       - name: Check the antivirus operator
@@ -45,3 +47,16 @@ jobs:
         run: python3 -m unittest test_admin_agent.py
       - name: Build the production portal image
         run: docker build -t mango-portal:ci .
+  presidio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install --disable-pip-version-check presidio-analyzer==2.2.366
+      - run: python mango-portal/tools/live/presidio_check.py
