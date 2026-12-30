@@ -3,7 +3,7 @@ ENV KC_DB=postgres KC_HEALTH_ENABLED=true KC_METRICS_ENABLED=true
 COPY themes /opt/keycloak/themes
 COPY providers /opt/keycloak/providers
 RUN /opt/keycloak/bin/kc.sh build
-FROM python:3.12-alpine AS admin-navigation
+FROM python:3.15-alpine AS admin-navigation
 COPY --from=builder /opt/keycloak/lib/lib/main/org.keycloak.keycloak-themes-26.8.2.jar /tmp/themes.jar
 COPY scripts/prepare-admin-navigation.py /tmp/prepare-admin-navigation.py
 RUN python /tmp/prepare-admin-navigation.py --jar /tmp/themes.jar --output /theme
