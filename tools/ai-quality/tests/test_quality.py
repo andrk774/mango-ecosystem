@@ -1,7 +1,9 @@
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 import httpx
-from mango_ai_quality.cli import chunks,encoding,grade
+from mango_ai_quality.cli import chunks,encoding,grade,load_profile
 from mango_ai_quality.provider import Provider
 
 
@@ -18,6 +20,31 @@ class QualityTests(unittest.TestCase):
         for answer in ['', '{}', '{"count":4}', '{"count":3,"invented":true}', '```json\n{"count":3}\n```']:
             self.assertFalse(grade(case,answer))
         self.assertTrue(grade(case,'{ "count": 3 }'))
+
+    def test_grade_checks_json_types_and_unique_keys_recursively(self):
+        case = {'expected': {'items': [{'count': 1, 'active': False}]}}
+        self.assertTrue(grade(case, '{"items":[{"active":false,"count":1.0}]}'))
+        for answer in ('{"items":[{"active":false,"count":true}]}',
+                       '{"items":[{"active":0,"count":1}]}',
+                       '{"items":[{"active":false,"count":42,"count":1}]}',
+                       '{"items":[],"items":[{"active":false,"count":1}]}'):
+            with self.subTest(answer=answer):
+                self.assertFalse(grade(case, answer))
+
+    def test_profile_rejects_missing_fields_and_ambiguous_expectations(self):
+        case = {'id': 'sum', 'input': 'one', 'expected': {'count': 1}}
+        good = {'project': 'demo', 'system': 'count', 'cases': [case]}
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'profile.json'
+            path.write_text(json.dumps(good))
+            self.assertEqual(load_profile(path), good)
+            for raw in (json.dumps(good).replace('"count": 1', '"count": 0, "count": 1'),
+                        json.dumps({**good, 'system': None}), json.dumps({**good, 'cases': [None]}),
+                        json.dumps({**good, 'cases': [case, case]}), json.dumps({**good, 'cases': [{}]}),
+                        json.dumps(good).replace('"count": 1', '"count": NaN')):
+                path.write_text(raw)
+                with self.assertRaises(ValueError):
+                    load_profile(path)
 
     def test_openai_wire_and_empty_response(self):
         for text in ['Ответ','']:

@@ -2,6 +2,7 @@ import argparse
 import hashlib
 import importlib.metadata
 import json
+import math
 import os
 from pathlib import Path
 import sys
@@ -31,25 +32,64 @@ def chunks(text, limit, enc):
     return result
 
 
+def _unique_object(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError('Duplicate JSON key')
+    return result
+
+
+def _finite_number(text):
+    number = float(text)
+    if not math.isfinite(number):
+        raise ValueError('Invalid JSON number')
+    return number
+
+
+def _parse_json(text):
+    return json.loads(text, object_pairs_hook=_unique_object,
+                      parse_constant=_finite_number, parse_float=_finite_number)
+
+
+def _matches(actual, expected):
+    # Python bool is a subclass of int. In JSON these are different types.
+    if isinstance(actual, bool) or isinstance(expected, bool):
+        return actual is expected
+    if isinstance(actual, dict):
+        return (isinstance(expected, dict) and actual.keys() == expected.keys()
+                and all(_matches(value, expected[key]) for key, value in actual.items()))
+    if isinstance(actual, list):
+        return (isinstance(expected, list) and len(actual) == len(expected)
+                and all(_matches(a, b) for a, b in zip(actual, expected)))
+    return actual == expected
+
+
 def grade(case, answer):
     try:
-        obj=json.loads(answer)
-    except (ValueError,TypeError): return False
-    if not isinstance(obj,dict): return False
-    expected=case['expected']
-    return obj==expected
+        obj = _parse_json(answer)
+        return isinstance(obj, dict) and _matches(obj, case['expected'])
+    except (ValueError, TypeError, RecursionError):
+        return False
 
 
 def load_profile(path):
-    profile=json.loads(Path(path).read_text(encoding='utf-8-sig'))
-    cases=profile.get('cases',[])
-    if not 1<=len(cases)<=50: raise ValueError('Profile must contain 1–50 synthetic cases')
-    ids=set()
+    profile = _parse_json(Path(path).read_text(encoding='utf-8-sig'))
+    if not isinstance(profile, dict) or not all(
+        isinstance(profile.get(k), str) and profile[k].strip() for k in ('project', 'system')
+    ):
+        raise ValueError('Profile must specify project and system instructions')
+    cases = profile.get('cases')
+    if not isinstance(cases, list) or not 1 <= len(cases) <= 50:
+        raise ValueError('Profile must contain 1–50 synthetic cases')
+    ids = set()
     for case in cases:
-        if case['id'] in ids: raise ValueError('Duplicate case ID')
-        ids.add(case['id'])
-        if not isinstance(case['expected'],dict) or not isinstance(case['input'],str) or len(case['input'])>16000:
+        if (not isinstance(case, dict) or not isinstance(case.get('id'), str) or not case['id'].strip()
+                or not isinstance(case.get('expected'), dict) or not isinstance(case.get('input'), str)
+                or len(case['input']) > 16000):
             raise ValueError('Invalid case')
+        if case['id'] in ids:
+            raise ValueError('Duplicate case ID')
+        ids.add(case['id'])
     return profile
 
 
