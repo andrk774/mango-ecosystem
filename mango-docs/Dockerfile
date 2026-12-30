@@ -6,7 +6,7 @@ COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/cloudbox ./cmd/cloudbox \
  && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/cloudbox-sync ./cmd/cloudbox-sync
 
-FROM alpine:3.22
+FROM alpine:3.25
 # ffmpeg — миниатюры видео, poppler-utils — миниатюры и поиск по PDF, postgresql-client — бэкапы
 RUN apk add --no-cache ca-certificates tzdata ffmpeg poppler-utils postgresql16-client \
  && adduser -D -H -u 1000 cloudbox \
