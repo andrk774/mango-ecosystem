@@ -45,3 +45,16 @@ oaieval mango/openai mango-socialnet --registry_path ./registry
 Источники: [OpenAI SDK](https://github.com/openai/openai-python), [Anthropic SDK](https://github.com/anthropics/anthropic-sdk-python), [tiktoken](https://github.com/openai/tiktoken), [Evals Completion Functions](https://github.com/openai/evals/blob/main/docs/completion-fns.md).
 
 Проверки не устанавливают отсутствие уязвимостей, готовность E2EE, резервного восстановления или мобильной доставки уведомлений.
+
+## Сравнение двух моделей в Promptfoo
+
+В каталоге `tools/ai-quality` установите Python-зависимости по инструкции выше и Node.js 24. В PowerShell укажите путь к Python виртуальной среды через `$env:PYTHON = $aiPython`. Модуль сравнения использует те же профили, лимиты и строгую проверку JSON.
+
+```sh
+npm ci --prefix compare --ignore-scripts
+node compare/eval.mjs ../../mango-docs/tools/ai-quality.json
+```
+
+Без имён моделей проверка локальная. Два тестовых источника возвращают эталон и заведомо неверный ответ. В отчёте ожидаются все успешные проверки у первого и ноль у второго. Этот режим проверяет механизм оценки. Качество реальных моделей он не измеряет.
+
+Для платного прогона укажите два разных аргумента вида `openai:MODEL` или `anthropic:MODEL` после пути к профилю. Используйте только синтетические профили. Первая десятка примеров отправляется обоим провайдерам, максимум 20 запросов. Диагностика содержит названия моделей, количество совпадений и номера несовпавших примеров с единицы. Несовпадение хотя бы у одной модели завершает команду с ошибкой. Ответы и тексты профиля обрабатываются внутри Python-адаптера. В Promptfoo поступают только номера и результаты проверок.
