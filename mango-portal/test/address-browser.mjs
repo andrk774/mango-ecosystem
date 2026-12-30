@@ -51,6 +51,13 @@ try{
     await page.locator('#check-label').fill('');
     await run('https://example.invalid/cart?v=3&utm_source=shop');
     assert.equal(await page.locator('.address-result button').count(),1);
+    // Compare decoded query keys but preserve the exact bytes, order and duplicates of other fields.
+    await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:value=>window.copied=value}}));
+    await run('https://example.invalid/cart?v=%2f&%75tm_sour%63e=shop&v=3&gclid=2&odd%=ok#order');
+    await page.locator('.address-result button').click();
+    assert.equal(await page.evaluate(()=>window.copied),'https://example.invalid/cart?v=%2f&v=3&odd%=ok#order');
+    await run('https://example.invalid/cart?%75tm_source=shop&%74oken=example');
+    assert.equal(await page.locator('.address-result button').count(),0);
     await input.fill('https://cloud.mangoecosystem.ru');
     assert.equal(await page.locator('.address-result').innerText(),'');
     await input.press('Escape');assert.equal(await input.inputValue(),'');

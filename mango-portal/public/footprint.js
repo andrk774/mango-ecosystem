@@ -681,7 +681,12 @@ function inspectAddress(raw, display='') {
   if (!official && /mango|mang0|манго/i.test(original+' '+host)) warnings.push('Этот адрес не совпадает с известными адресами Mango.');
   // Preserve encoding and ordering of all other parameters, including repeated keys.
   const query=url.search.slice(1).split('&');
-  const keep=query.filter(p=>!(/^(?:utm_(?:source|medium|campaign|term|content|id)|gclid|fbclid|yclid|_openstat)$/i.test(p.split('=')[0])));
+  const tracking=/^(?:utm_(?:source|medium|campaign|term|content|id)|gclid|fbclid|yclid|_openstat)$/i;
+  const keep=query.filter(part=>{
+    // Decode only the name for comparison. Keep malformed fields unchanged.
+    try{return !tracking.test(decodeURIComponent(part.split('=',1)[0]));}
+    catch{return true;}
+  });
   let clean='';
   if (keep.length<query.length && !warnings.length && !hasIdentity && !http && !ip && !url.port &&
       ![...url.searchParams.keys()].some(k=>/auth|sign|x-amz|token|ticket|key|password|code|session|secret/i.test(k))){
